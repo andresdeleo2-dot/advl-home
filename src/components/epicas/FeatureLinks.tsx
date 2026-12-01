@@ -4,7 +4,7 @@ import { useEffect, useState, type CSSProperties, type FormEvent, type KeyboardE
 import type { EpicaLink } from '@/lib/supabase'
 import { getFaviconUrl } from '@/lib/utils'
 import { MAX_FEATURE_LINKS } from '@/lib/features'
-import { LINK_TYPES, hexA, safeUrl, typeColor } from './core'
+import { LINK_TYPES, hexA, isObsidianUrl, linkTarget, obsidianNota, obsidianPista, safeUrl, typeColor } from './core'
 
 /* Links por Feature (dashboards, hojas, carpetas…): pastillas compactas para las tarjetas y
  * listas, tarjetas ricas para la franja del feature seleccionado, y el alta/edición inline.
@@ -55,6 +55,7 @@ export function FeatureLinksStyles() {
 export function normalizeLinkUrl(input: string): string | null {
   const s = (input || '').trim()
   if (!s) return null
+  if (isObsidianUrl(s)) return s   // nota de Obsidian (obsidian://open?vault=…&file=…)
   let withScheme: string
   if (/^[a-z][a-z\d+.-]*:\/\//i.test(s)) withScheme = s
   else if (/^[a-z][a-z\d+.-]*:(?!\d)/i.test(s)) return null   // otro esquema; "host:puerto" sí pasa
@@ -68,18 +69,20 @@ export function normalizeLinkUrl(input: string): string | null {
 
 function parts(url: string): { host: string; path: string } | null {
   const n = normalizeLinkUrl(url)
-  if (!n) return null
+  if (!n || isObsidianUrl(n)) return null
   const u = new URL(n)
   return { host: u.hostname.toLowerCase().replace(/^www\./, ''), path: u.pathname.toLowerCase() }
 }
 
 export function linkDomain(url: string): string {
+  if (isObsidianUrl(url)) return `Obsidian · ${obsidianPista(url)}`
   return parts(url)?.host || ''
 }
 
 /** Tipo sugerido por la URL (el usuario lo puede cambiar). Supabase va antes que Dashboard
  *  porque su consola vive en supabase.com/dashboard/… */
 export function detectLinkType(url: string): string {
+  if (isObsidianUrl(url)) return 'Obsidian'
   const p = parts(url)
   if (!p) return 'Otro'
   const { host, path } = p
@@ -92,6 +95,7 @@ export function detectLinkType(url: string): string {
 
 /** Nombre corto por defecto: lo que se guarda si el usuario deja "Nombre" vacío. */
 export function suggestLinkName(url: string): string {
+  if (isObsidianUrl(url)) return obsidianNota(url)
   const p = parts(url)
   if (!p) return ''
   const { host, path } = p
@@ -110,15 +114,15 @@ export function suggestLinkName(url: string): string {
 }
 
 const linkName = (l: EpicaLink) => (l.l || '').trim() || suggestLinkName(l.url) || l.type || 'Link'
-const isHttp = (u: string) => /^https?:/i.test(u)
 
 /* ─── Piezas ───────────────────────────────────────────────── */
 
 /** Favicon (de Google, igual que Accesos); si no carga, un punto del color del tipo. */
 function Favicon({ url, type, size }: { url: string; type: string; size: number }) {
   const [failed, setFailed] = useState(false)
-  const src = getFaviconUrl(safeUrl(url))
+  const src = isObsidianUrl(url) ? null : getFaviconUrl(safeUrl(url))
   useEffect(() => { setFailed(false) }, [src])
+  if (isObsidianUrl(url)) return <span aria-hidden style={{ display: 'inline-flex', width: size, height: size, alignItems: 'center', justifyContent: 'center', flexShrink: 0, fontSize: Math.round(size * 0.85), lineHeight: 1 }}>📓</span>
   if (!src || failed) {
     const d = Math.max(6, Math.round(size * 0.5))
     return <span aria-hidden style={{ display: 'inline-flex', width: size, height: size, alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><span style={{ width: d, height: d, borderRadius: 99, background: typeColor(type) }} /></span>
@@ -134,7 +138,7 @@ export function LinkPill({ link, maxWidth = 110 }: { link: EpicaLink; maxWidth?:
   const name = linkName(link)
   const dom = linkDomain(link.url)
   return (
-    <a className="fl-pill" href={href} target={isHttp(href) ? '_blank' : undefined} rel="noopener noreferrer"
+    <a className="fl-pill" href={href} target={linkTarget(href)} rel="noopener noreferrer"
       title={dom ? `${name} · ${dom}` : name} onClick={ev => ev.stopPropagation()}
       style={{ display: 'inline-flex', alignItems: 'center', gap: 5, minHeight: 26, boxSizing: 'border-box', padding: '3px 9px 3px 6px', borderRadius: 99, background: '#fff', border: '1px solid rgba(15,35,64,0.12)', textDecoration: 'none', color: NAVY, font: '600 11px/1.2 var(--font-ui)', flexShrink: 0 }}>
       <Favicon url={link.url} type={link.type} size={14} />
@@ -202,7 +206,7 @@ export function LinkCard({ link, editing, onEdit, onRemove }: { link: EpicaLink;
     )
   }
   return (
-    <a className="fl-card" href={href} target={isHttp(href) ? '_blank' : undefined} rel="noopener noreferrer" title={`${name}${dom ? ` · ${dom}` : ''} — abrir en otra pestaña`} style={shell}>
+    <a className="fl-card" href={href} target={linkTarget(href)} rel="noopener noreferrer" title={`${name}${dom ? ` · ${dom}` : ''} — abrir en otra pestaña`} style={shell}>
       {body}
       <span aria-hidden className="fl-arrow" style={{ fontSize: 13, color: 'rgba(20,35,61,0.45)', opacity: 0.55, flexShrink: 0 }}>↗</span>
     </a>
@@ -234,7 +238,7 @@ function LinkForm({ initial, taken, onSubmit, onCancel }: {
   const submit = (ev: FormEvent) => {
     ev.preventDefault()
     if (!url.trim()) { setError('Pega un link primero'); return }
-    if (!norm) { setError('Ese link no es válido · usa una dirección http(s), p. ej. https://…'); return }
+    if (!norm) { setError('Ese link no es válido · usa una dirección http(s) (https://…) o de Obsidian (obsidian://…)'); return }
     if (taken.some(t => (normalizeLinkUrl(t) || t) === norm)) { setError('Ese link ya está en este feature'); return }
     onSubmit({ l: (name.trim() || suggested).slice(0, 80), url: norm, type })
   }

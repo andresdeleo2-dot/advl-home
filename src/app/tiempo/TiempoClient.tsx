@@ -12,7 +12,7 @@ import {
 } from '@/lib/tiempo'
 import HoraInicioInput from '@/components/HoraInicioInput'
 import type { Epica, EpicaTask, EpicaSubtask, EpicaTaskLink, EpicaTaskComment, EpicaProgressEntry, EpicaMilestone, EpicaRoutine, EpicaLink, EpicaFeature } from '@/lib/supabase'
-import { taskStyle, fmtDue, safeUrl, uid, isoToLocalInput, cap, typeColor, completeRecurring, hexA, calcCalibration, effCalFactor, PersonaPicker, type PersonaOpt } from '@/components/epicas/core'
+import { taskStyle, fmtDue, safeUrl, uid, isoToLocalInput, cap, typeColor, completeRecurring, hexA, calcCalibration, effCalFactor, PersonaPicker, obsidianHeredadas, linkTarget, isObsidianUrl, type PersonaOpt } from '@/components/epicas/core'
 import PersonaExpediente from '@/components/PersonaExpediente'
 import type { Persona, Vida } from '@/lib/persona-card'
 
@@ -3799,8 +3799,8 @@ function FocusExtras({ due, plan, links, comentarios, onPatch, onAddLink, onAddC
         {links.length > 0 && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
             {links.map((l, i) => (
-              <a key={i} href={safeUrl(l.url)} target={(l.url || '').startsWith('http') ? '_blank' : undefined} rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, textDecoration: 'none', fontSize: 13, fontWeight: 500, color: '#E7C56B', background: 'rgba(231,197,107,0.10)', border: '1px solid #4a443c', borderRadius: 999, padding: '6px 12px', maxWidth: '100%' }}>
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>🔗 {l.label || l.url}</span>
+              <a key={i} href={safeUrl(l.url)} target={linkTarget(l.url)} rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, textDecoration: 'none', fontSize: 13, fontWeight: 500, color: '#E7C56B', background: 'rgba(231,197,107,0.10)', border: '1px solid #4a443c', borderRadius: 999, padding: '6px 12px', maxWidth: '100%' }}>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{isObsidianUrl(l.url) ? '📓' : '🔗'} {l.label || l.url}</span>
               </a>
             ))}
           </div>
@@ -4427,7 +4427,7 @@ function MeetingDescription({ raw }: { raw: string }) {
     if (m.index > last) parts.push(<span key={key++}>{s.slice(last, m.index)}</span>)
     const url = m[1] || m[3]
     const label = m[1] ? (m[2].replace(/<[^>]*>/g, '').trim() || m[1]) : m[3]
-    parts.push(<a key={key++} href={safeUrl(url)} target="_blank" rel="noopener noreferrer" style={linkStyle}>{label}</a>)
+    parts.push(<a key={key++} href={safeUrl(url)} target={linkTarget(url)} rel="noopener noreferrer" style={linkStyle}>{label}</a>)
     last = m.index + m[0].length
   }
   if (last < s.length) parts.push(<span key={key++}>{s.slice(last)}</span>)
@@ -5724,7 +5724,7 @@ function TaskDetail({ info, epicas, allTasks, resumenReady, remindReady, comenta
               {epLinksOpen && (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: '10px 12px', borderTop: '1px solid rgba(15,35,64,0.08)' }}>
                   {epLinks.map((l, li) => (
-                    <a key={li} href={safeUrl(l.url)} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, textDecoration: 'none', fontSize: 12, fontWeight: 600, color: '#16365F', background: '#fff', border: '1px solid rgba(15,35,64,0.12)', borderRadius: 99, padding: '5px 11px' }}>
+                    <a key={li} href={safeUrl(l.url)} target={linkTarget(l.url)} rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, textDecoration: 'none', fontSize: 12, fontWeight: 600, color: '#16365F', background: '#fff', border: '1px solid rgba(15,35,64,0.12)', borderRadius: 99, padding: '5px 11px' }}>
                       <span style={{ width: 7, height: 7, borderRadius: 99, background: typeColor(l.type), flexShrink: 0 }} />{l.l}
                     </a>
                   ))}
@@ -5962,7 +5962,7 @@ function TaskDetail({ info, epicas, allTasks, resumenReady, remindReady, comenta
             </div>
           </div>
 
-          <div style={{ marginTop: 14 }}><TaskLinks links={t.links || []} onChange={ls => setLinks(() => ls)} /></div>
+          <div style={{ marginTop: 14 }}><TaskLinks links={t.links || []} onChange={ls => setLinks(() => ls)} heredadas={obsidianHeredadas(epObj, t.featureId)} /></div>
 
           <NLbl>Comentarios</NLbl>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -6064,7 +6064,7 @@ function TaskDetail({ info, epicas, allTasks, resumenReady, remindReady, comenta
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
                   {(s.links || []).map((l, li) => (
                     <span key={li} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, color: '#A87A2C', background: 'rgba(194,147,58,0.10)', border: '1px solid rgba(194,147,58,0.28)', borderRadius: 99, padding: '6px 6px 6px 12px' }}>
-                      <a href={safeUrl(l.url)} target={(l.url || '').startsWith('http') ? '_blank' : undefined} rel="noreferrer" style={{ color: 'inherit', textDecoration: 'none' }}>🔗 {l.label || l.url}</a>
+                      <a href={safeUrl(l.url)} target={linkTarget(l.url)} rel="noreferrer" style={{ color: 'inherit', textDecoration: 'none' }}>{isObsidianUrl(l.url) ? '📓' : '🔗'} {l.label || l.url}</a>
                       <button onClick={() => upd({ links: (s.links || []).filter((_, j) => j !== li) })} style={{ border: 'none', background: 'transparent', color: 'rgba(168,122,44,0.75)', cursor: 'pointer', fontSize: 12, lineHeight: 1, padding: '0 2px' }}>✕</button>
                     </span>
                   ))}

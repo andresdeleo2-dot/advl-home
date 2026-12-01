@@ -15,10 +15,10 @@ export type FeatureRow = {
   links?: unknown   // jsonb; ausente hasta correr sql/epicas-25-feature-links.sql
 }
 
-const LINK_TYPES = ['Dashboard', 'Supabase', 'Excel', 'Drive', 'Otro']
+const LINK_TYPES = ['Dashboard', 'Supabase', 'Excel', 'Drive', 'Obsidian', 'Otro']
 export const MAX_FEATURE_LINKS = 12
 
-/** Solo http(s), con tope de cantidad y largo: lo que entra aquí se pinta como <a href> en la app. */
+/** Solo http(s) u obsidian://, con tope de cantidad y largo: lo que entra aquí se pinta como <a href> en la app. */
 export function sanitizeFeatureLinks(v: unknown): EpicaLink[] {
   if (!Array.isArray(v)) return []
   const out: EpicaLink[] = []
@@ -26,7 +26,7 @@ export function sanitizeFeatureLinks(v: unknown): EpicaLink[] {
     if (!x || typeof x !== 'object') continue
     const o = x as Record<string, unknown>
     const url = String(o.url ?? '').trim().slice(0, 2000)
-    if (!/^https?:\/\//i.test(url)) continue
+    if (!/^(https?|obsidian):\/\//i.test(url)) continue   // web o nota de Obsidian
     const type = LINK_TYPES.includes(String(o.type)) ? String(o.type) : 'Otro'
     out.push({ l: String(o.l ?? '').trim().slice(0, 80), url, type })
     if (out.length >= MAX_FEATURE_LINKS) break

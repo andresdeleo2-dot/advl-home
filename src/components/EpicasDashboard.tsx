@@ -48,6 +48,9 @@ import {
   EpicDraft,
   GripIcon,
   LINK_TYPES,
+  obsidianHeredadas,
+  isObsidianUrl,
+  linkTarget,
   PICK_STATUSES,
   PREFS_KEY,
   PRIO_RANK,
@@ -4526,7 +4529,7 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
           {t.links && t.links.length > 0 && (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 5 }}>
               {t.links.map((l, li) => (
-                <a key={li} href={safeUrl(l.url)} target={(l.url || '').startsWith('http') ? '_blank' : undefined} rel="noreferrer" onClick={ev => ev.stopPropagation()} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10.5, fontWeight: 600, color: '#A87A2C', background: 'rgba(194,147,58,0.10)', border: '1px solid rgba(194,147,58,0.28)', borderRadius: 99, padding: '2px 8px' }}>🔗 {l.label || l.url}</a>
+                <a key={li} href={safeUrl(l.url)} target={linkTarget(l.url)} rel="noreferrer" onClick={ev => ev.stopPropagation()} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10.5, fontWeight: 600, color: '#A87A2C', background: 'rgba(194,147,58,0.10)', border: '1px solid rgba(194,147,58,0.28)', borderRadius: 99, padding: '2px 8px' }}>{isObsidianUrl(l.url) ? '📓' : '🔗'} {l.label || l.url}</a>
               ))}
             </div>
           )}
@@ -5048,7 +5051,7 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
           {t.links && t.links.length > 0 && (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 5 }}>
               {t.links.map((l, li) => (
-                <a key={li} href={safeUrl(l.url)} target={(l.url || '').startsWith('http') ? '_blank' : undefined} rel="noreferrer" onClick={ev => ev.stopPropagation()} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10.5, fontWeight: 600, color: '#A87A2C', background: 'rgba(194,147,58,0.10)', border: '1px solid rgba(194,147,58,0.28)', borderRadius: 99, padding: '2px 8px' }}>🔗 {l.label || l.url}</a>
+                <a key={li} href={safeUrl(l.url)} target={linkTarget(l.url)} rel="noreferrer" onClick={ev => ev.stopPropagation()} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10.5, fontWeight: 600, color: '#A87A2C', background: 'rgba(194,147,58,0.10)', border: '1px solid rgba(194,147,58,0.28)', borderRadius: 99, padding: '2px 8px' }}>{isObsidianUrl(l.url) ? '📓' : '🔗'} {l.label || l.url}</a>
               ))}
             </div>
           )}
@@ -8750,7 +8753,7 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
                           {links.map((l, li) => {
                             const c = typeColor(l.type)
                             return (
-                              <a key={li} href={safeUrl(l.url)} target="_blank" rel="noopener noreferrer"
+                              <a key={li} href={safeUrl(l.url)} target={linkTarget(l.url)} rel="noopener noreferrer"
                                 style={{ display: 'inline-flex', alignItems: 'center', gap: 6, textDecoration: 'none', fontSize: 12, fontWeight: 600, color: '#16365F', background: '#fff', border: '1px solid rgba(15,35,64,0.12)', borderRadius: 99, padding: '5px 11px' }}>
                                 <span style={{ width: 7, height: 7, borderRadius: 99, background: c, flexShrink: 0 }} />
                                 {l.l || (l as { label?: string }).label || l.url}
@@ -9256,7 +9259,7 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
 
                 {/* LINKS — editables aquí mismo (agregar / editar / ordenar / quitar) */}
                 <div style={{ marginBottom: 16 }}>
-                  <TaskLinks links={t.links || []} onChange={ls => setTaskLinks(ep, i, ls)} />
+                  <TaskLinks links={t.links || []} onChange={ls => setTaskLinks(ep, i, ls)} heredadas={obsidianHeredadas(ep, t.featureId)} />
                 </div>
 
                 {/* COMENTARIOS — se agregan aquí mismo, sin abrir "Editar" */}
@@ -10989,7 +10992,7 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
                     <div key={li} style={{ display: 'flex', gap: 7, alignItems: 'center' }}>
                       <input defaultValue={l.label} onBlur={ev => setLink(li, 'label', ev.target.value)} placeholder="Etiqueta" style={{ flex: '0 0 110px', width: 110, boxSizing: 'border-box', border: '1px solid rgba(15,35,64,0.14)', borderRadius: 8, padding: '7px 9px', fontSize: 12.5, color: '#14233D', outline: 'none' }} />
                       <input defaultValue={l.url} onBlur={ev => setLink(li, 'url', ev.target.value)} placeholder="https://…" style={{ flex: 1, minWidth: 0, boxSizing: 'border-box', border: '1px solid rgba(15,35,64,0.14)', borderRadius: 8, padding: '7px 9px', fontSize: 12.5, color: '#14233D', outline: 'none' }} />
-                      {l.url && <a href={safeUrl(l.url)} target="_blank" rel="noreferrer" title="Abrir" style={{ flexShrink: 0, textDecoration: 'none', color: '#A87A2C', fontSize: 14 }}>↗</a>}
+                      {l.url && <a href={safeUrl(l.url)} target={linkTarget(l.url)} rel="noreferrer" title="Abrir" style={{ flexShrink: 0, textDecoration: 'none', color: '#A87A2C', fontSize: 14 }}>↗</a>}
                       <button aria-label="Quitar link" onClick={() => patch({ links: links.filter((_, j) => j !== li) })} style={{ flexShrink: 0, cursor: 'pointer', border: '1px solid rgba(15,35,64,0.1)', background: '#fff', borderRadius: 8, height: 30, width: 30, color: 'rgba(20,35,61,0.5)' }}>✕</button>
                     </div>
                   ))}
@@ -11173,7 +11176,7 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
                           {links.map((l, li) => {
                             const c = typeColor(l.type)
                             return (
-                              <a key={li} href={safeUrl(l.url)} target="_blank" rel="noopener noreferrer"
+                              <a key={li} href={safeUrl(l.url)} target={linkTarget(l.url)} rel="noopener noreferrer"
                                 style={{ display: 'inline-flex', alignItems: 'center', gap: 6, textDecoration: 'none', fontSize: 12, fontWeight: 600, color: '#16365F', background: '#fff', border: '1px solid rgba(15,35,64,0.12)', borderRadius: 99, padding: '5px 11px' }}>
                                 <span style={{ width: 7, height: 7, borderRadius: 99, background: c, flexShrink: 0 }} />
                                 {l.l || (l as { label?: string }).label || l.url}
@@ -11482,7 +11485,7 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
                   </>)
                 })()}
 
-                <TaskLinks links={taskDraft.links || []} onChange={ls => setTaskDraft(d => ({ ...d, links: ls }))} />
+                <TaskLinks links={taskDraft.links || []} onChange={ls => setTaskDraft(d => ({ ...d, links: ls }))} heredadas={obsidianHeredadas(epics.find(x => x.id === (taskEditTarget || taskEdit?.epicId)), taskDraft.featureId)} />
 
                 {(() => { const st = taskDraft.subtasks || []; const done = st.filter(s => s.done).length; return (
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>

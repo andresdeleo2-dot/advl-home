@@ -16,7 +16,7 @@ export const TASK_STATUSES = ['Por hacer', 'En curso', 'Esperando', 'Terminada']
 // como columna del tablero ni en el enfoque, y sólo se ve en el backlog al pedirlo.
 export const ARCHIVED = 'Archivada'
 export const PICK_STATUSES = [...TASK_STATUSES, ARCHIVED]
-export const LINK_TYPES = ['Dashboard', 'Supabase', 'Excel', 'Drive', 'Otro']
+export const LINK_TYPES = ['Dashboard', 'Supabase', 'Excel', 'Drive', 'Obsidian', 'Otro']
 export const SWATCHES = ['#2E5A9E', '#3E8E8E', '#C2933A', '#7A6FB0', '#B07A56', '#5B6B86']
 
 export function statusStyle(s: string) {
@@ -49,7 +49,7 @@ export function iniciativaStyle(s: string) {
   return m[s] || m['pendiente']
 }
 export function typeColor(t: string) {
-  const m: Record<string, string> = { Dashboard: '#C2933A', Supabase: '#3E8E8E', Excel: '#5B6B86', Drive: '#2E5A9E', Otro: '#7A6FB0' }
+  const m: Record<string, string> = { Dashboard: '#C2933A', Supabase: '#3E8E8E', Excel: '#5B6B86', Drive: '#2E5A9E', Obsidian: '#7C4DDB', Otro: '#7A6FB0' }
   return m[t] || '#7A6FB0'
 }
 
@@ -367,7 +367,8 @@ export function dueTone(due: string, done: boolean, hoy?: string) {
 }
 export function primaryDash(e: Epica) {
   const prim = (e.links || []).find(l => l.primary)
-  return prim ? (prim.url || '#') : ((e.links || [])[0]?.url || '#')
+  // «Abrir dashboard» no debe abrir Obsidian: si no hay principal, el primer link que no sea nota.
+  return prim ? (prim.url || '#') : ((e.links || []).find(l => !isObsidianUrl(l.url))?.url || '#')
 }
 
 /* ─── Plan de hoy ─────────────────────────────────────────────── */
@@ -383,13 +384,54 @@ export function isoToLocalInput(iso?: string): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
 }
 /** URL segura para un href de link de tarea: bloquea javascript:/data:/vbscript: (XSS),
- *  deja pasar http(s)/mailto/tel y antepone https:// a un dominio escrito sin protocolo. */
+ *  deja pasar http(s)/mailto/tel/obsidian:// y antepone https:// a un dominio escrito sin protocolo. */
 export function safeUrl(u?: string | null): string {
   const s = (u || '').trim()
   if (!s) return '#'
-  if (/^(https?:|mailto:|tel:)/i.test(s)) return s
+  if (/^(https?:|mailto:|tel:|obsidian:\/\/)/i.test(s)) return s
   if (/^[\w.-]+\.[a-z]{2,}([/?#]|$)/i.test(s)) return 'https://' + s   // dominio sin protocolo
   return '#'   // cualquier otro esquema (javascript:, data:, …) → inerte
+}
+
+/* ─── Notas de Obsidian ─────────────────────────────────────
+   Un link «obsidian://open?vault=…&file=…» abre la nota en la app de Obsidian (Mac o celular).
+   Se guardan en los mismos `links` de la épica, el feature o la tarea (sin columnas nuevas);
+   la tarea muestra además las notas de su feature y de su épica («heredadas»). */
+export const OBSIDIAN_VAULT = 'Revan Vault'
+export const isObsidianUrl = (u?: string | null) => /^obsidian:\/\//i.test((u || '').trim())
+/** Link que abre la nota `ruta` (relativa a la bóveda, con o sin .md). */
+export function obsidianUrl(ruta: string): string {
+  return `obsidian://open?vault=${encodeURIComponent(OBSIDIAN_VAULT)}&file=${encodeURIComponent(ruta.replace(/\.md$/i, ''))}`
+}
+/** Ruta de la nota dentro de la bóveda (o lo que se busca), leída del link. '' si no es de Obsidian. */
+export function obsidianRuta(u?: string | null): string {
+  if (!isObsidianUrl(u)) return ''
+  try {
+    const q = new URL((u || '').trim()).searchParams
+    return q.get('file') || q.get('path') || q.get('query') || ''
+  } catch { return '' }
+}
+/** Nombre de la nota (lo que se escribe en Obsidian con ⌘O para encontrarla). */
+export function obsidianNota(u?: string | null): string {
+  const r = obsidianRuta(u)
+  return r.split('/').filter(Boolean).pop()?.replace(/\.md$/i, '') || r
+}
+/** Cómo encontrarla a mano en Obsidian: ⌘O + nombre de la nota, o la búsqueda (⌘⇧F) si el link es de búsqueda. */
+export function obsidianPista(u?: string | null): string {
+  if (!isObsidianUrl(u)) return ''
+  return /^obsidian:\/\/search/i.test((u || '').trim()) ? `busca (⌘⇧F) «${obsidianRuta(u)}»` : `⌘O «${obsidianNota(u)}»`
+}
+/** target del <a>: pestaña nueva solo para la web; obsidian://, mailto: y tel: abren su app. */
+export const linkTarget = (u?: string | null) => (/^https?:/i.test((u || '').trim()) ? '_blank' : undefined)
+export type ObsidianHeredada = { label: string; url: string; de: string }
+/** Notas de Obsidian que la tarea hereda: primero las de su feature, luego las de su épica. */
+export function obsidianHeredadas(ep?: { name: string; links?: Epica['links']; features?: Epica['features'] } | null, featureId?: string | null): ObsidianHeredada[] {
+  if (!ep) return []
+  const out: ObsidianHeredada[] = []
+  const f = featureId ? (ep.features || []).find(x => x.id === featureId) : undefined
+  for (const l of f?.links || []) if (isObsidianUrl(l.url)) out.push({ label: l.l || obsidianNota(l.url), url: l.url, de: `feature ${f!.t}` })
+  for (const l of ep.links || []) if (isObsidianUrl(l.url)) out.push({ label: l.l || obsidianNota(l.url), url: l.url, de: `épica ${ep.name}` })
+  return out.filter((x, i) => out.findIndex(y => y.url === x.url) === i)
 }
 /** Color hex (#rgb o #rrggbb) → rgba con la alpha dada. Para tintar con el color de la épica. */
 export function hexA(hex: string, a: number): string {
