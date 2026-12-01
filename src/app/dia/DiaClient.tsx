@@ -7,8 +7,9 @@ import type { Epica, EpicaMilestone, EpicaTask } from '@/lib/supabase'
 import { todayISO, uid, completeRecurring, WEEK_EST_MIN } from '@/components/epicas/core'
 import { waNumero } from '@/lib/cumple'
 import { useDictado, juntar } from '@/lib/useDictado'
-import { Preguntale, SaludDia, TuSemana, type PanelExtra, type Gente } from '@/app/panel/PanelDia'
+import { Preguntale, SaludDia, TuSemana, type PanelExtra } from '@/app/panel/PanelDia'
 import { Bandeja, itemsDe, type CamposTarea, type AccionesBandeja } from './Bandeja'
+import { TuGente } from './TuGente'
 import {
   obsidianUrl, saludEpicas, esperandoAOtros, racha, sumarDias, resolverPlan, diasHasta, textoRecordatorio,
   type DiaGet, type DiaData, type DiaTarjeta, type DiaDecision, type DiaPrioridad, type DiaRespuesta, type EstadoRespuesta, type SaludEpica, type DiaAprendido, type CerebroDatos, type CerebroTarea, type DiaSalud,
@@ -629,7 +630,8 @@ export default function DiaClient() {
 
         {dia && fecha === hoy && modo === 'ritual' && data && (
           <Bandeja data={data} hoy={hoy} respuestas={respuestas} epicas={epicas} acc={accBandeja} tapada={!!ficha || !!epicaPop}
-            creadas={<CreadasDiario creadas={creadas} todas={todas} creando={creando} hoy={hoy} abrir={abrirTarea} terminar={terminarTarea} quitar={quitarCreada} />} alTerminar={() => { setModo('tus3'); window.scrollTo({ top: 0 }) }} volver={() => ir('hoy')}
+            creadas={{ ids: creadas.map(x => x.id), pintar: ver => <CreadasDiario creadas={creadas} ver={ver} todas={todas} creando={creando} hoy={hoy} abrir={abrirTarea} terminar={terminarTarea} quitar={quitarCreada} /> }}
+            alTerminar={() => { setModo('tus3'); window.scrollTo({ top: 0 }) }} volver={() => ir('hoy')}
             avisar={(texto, id) => mostrarAviso({ texto, deshacer: () => { accBandeja.deshacer(id).catch(e => mostrarAviso({ texto: e instanceof Error ? e.message : String(e) })) } })} />
         )}
         {dia && fecha === hoy && modo === 'tus3' && data && (
@@ -938,7 +940,7 @@ function VistaHoy(p: {
             </section>
       ) }] : []),
       { k: 'salud', w: 2.4, n: <SaludDia extra={p.extra} /> },
-      { k: 'gente', w: (p.extra?.gente?.length || 1) * 1.1 + 1, n: <TuGente gente={p.extra?.gente} hoy={hoy} /> },
+      { k: 'gente', w: (p.extra?.gente?.length || 1) * 1.1 + 1, n: <TuGente gente={p.extra?.gente} hoy={hoy} epicas={epicas} abrirTarea={p.abrirTarea} aviso={texto => p.aviso({ texto })} /> },
       { k: 'preguntale', w: 3.2, n: <Preguntale /> },
       { k: 'anoche', w: 1, n: <AnocheBoveda cambios={data?.cambios || []} aprendido={dia.aprendido || []} /> },
     ]
@@ -948,7 +950,7 @@ function VistaHoy(p: {
     }
     return out
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ancho, todasEpicas, salud, tres, pend, esperando, p.extra, p.cumples, hoy, data, dia.aprendido, p.abrirTarea])
+  }, [ancho, todasEpicas, salud, tres, pend, esperando, p.extra, p.cumples, hoy, data, dia.aprendido, p.abrirTarea, epicas])
 
   const noCorrio = !dia.resumen && dia.disponible
   return (
@@ -1080,15 +1082,18 @@ function FilaTarea({ titulo, meta, color, hecha, marcar, abrir, children }: {
 
 /** Lo agendado hoy que no está en tus 3. */
 /** Pendientes nuevos del diario que ya quedaron en tus épicas. Tócala para su ficha; «Quitar» la borra (con deshacer). */
-function CreadasDiario({ creadas, todas, creando, hoy, abrir, terminar, quitar }: {
+function CreadasDiario({ creadas, ver, todas, creando, hoy, abrir, terminar, quitar }: {
   creadas: { c: DiaTarjeta; id: string }[]; todas: Map<string, { e: Epica; t: EpicaTask }>; creando: boolean; hoy: string
+  /** Las que pasan el filtro de épica de «Por decidir» (null = sin filtro). */
+  ver?: Set<string> | null
   abrir: (id: string) => void; terminar: (id: string) => Promise<void>; quitar: (itemId: string, tareaId: string) => Promise<void>
 }) {
-  const filas = creadas.map(x => ({ ...x, hit: todas.get(x.id) })).filter(x => x.hit)
-  if (!filas.length && !creando) return null
+  const todasFilas = creadas.map(x => ({ ...x, hit: todas.get(x.id) })).filter(x => x.hit)
+  const filas = ver ? todasFilas.filter(x => ver.has(x.id)) : todasFilas
+  if (!filas.length && (!creando || ver)) return null
   return (
     <section className="md-creadas">
-      <div className="md-lbl"><span>Ya las puse en tus épicas</span><span>{creando ? 'Creando…' : filas.length}</span></div>
+      <div className="md-lbl"><span>Ya las puse en tus épicas</span><span>{creando ? 'Creando…' : ver ? `${filas.length} de ${todasFilas.length}` : filas.length}</span></div>
       <p className="md-meta md-creadas-sub">Salieron de tu diario. Toca una para ver y cambiar su ficha; si no va, quítala.</p>
       {filas.length > 0 && (
         <div className="md-card md-lista">
@@ -1629,34 +1634,6 @@ function FChip({ on, n, dot, onClick, children }: { on: boolean; n?: number; dot
     <button type="button" className="md-fchip" data-on={on} onClick={onClick} disabled={!on && n === 0}>
       {dot && <i style={{ background: dot }} />}{children}{n != null && <span>{n}</span>}
     </button>
-  )
-}
-
-/** Tu gente: cumpleaños, aniversarios de momentos y planes que vienen (Mi Vida). */
-function TuGente({ gente, hoy }: { gente?: Gente[]; hoy: string }) {
-  if (!gente) return null
-  const COLOR = { cumple: 'var(--md-verde)', plan: 'var(--md-azul)', momento: 'var(--md-ambar)' }
-  const cuando = (g: Gente) => g.dias === 0 ? 'hoy' : g.dias === 1 ? 'mañana' : g.dias < 7 ? DN[fechaDe(g.fecha).getDay()] : `${corta(g.fecha)} · en ${g.dias} días`
-  return (
-    <section>
-      <div className="md-lbl"><span>Tu gente · lo que viene</span><a className="md-link" href="https://mi-vida-neon.vercel.app/vida?vista=personas" target="_blank" rel="noopener noreferrer">Personas ↗</a></div>
-      {gente.length === 0
-        ? <div className="md-card"><p className="md-sub">Sin cumpleaños, aniversarios ni planes en las próximas semanas. <a className="md-link" href="https://mi-vida-neon.vercel.app/vida?vista=planes" target="_blank" rel="noopener noreferrer">Armar un plan ↗</a></p></div>
-        : (
-          <div className="md-card md-lista">
-            {gente.map(g => {
-              const tel = g.tipo === 'cumple' ? waNumero(g.celular) : null
-              return (
-                <div key={g.id} className="md-row" data-hoy={g.fecha === hoy}>
-                  <span className="md-dot" style={{ background: COLOR[g.tipo] }} />
-                  <div className="md-grow">{g.titulo}<div className="md-meta"><span className={g.dias <= 1 ? 'md-fuerte' : ''}>{cuando(g)}</span>{g.detalle ? ` · ${g.detalle}` : ''}</div></div>
-                  {g.tipo === 'cumple' && g.dias <= 1 && <a className="md-btn md-chico" href={`https://wa.me/${tel || ''}?text=${encodeURIComponent('¡Feliz cumpleaños! 🎉')}`} target="_blank" rel="noopener noreferrer">{g.dias === 0 ? 'Felicitar' : 'Preparar'}</a>}
-                </div>
-              )
-            })}
-          </div>
-        )}
-    </section>
   )
 }
 

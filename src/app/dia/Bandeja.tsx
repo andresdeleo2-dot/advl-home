@@ -7,7 +7,7 @@
  * quedó en Obsidian cada cosa que decidiste. */
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import type { Epica, EpicaTask } from '@/lib/supabase'
+import type { Epica, EpicaFeature, EpicaTask } from '@/lib/supabase'
 import { obsidianUrl, sumarDias, resolverPlan, type DiaData, type DiaTarjeta, type DiaDecision, type DiaPreguntaCerebro, type DiaRespuesta, type DiaAprendido, type DiaIdeaInbox } from '@/lib/dia'
 import { useDictado, juntar } from '@/lib/useDictado'
 
@@ -64,6 +64,68 @@ export function itemsDe(data: DiaData | null): Item[] {
   ]
 }
 
+/* ── Épica y feature de cada cosa por decidir (para filtrar y para decir de qué es) ── */
+
+/** null = no es de ninguna épica (notas del inbox, preguntas sueltas). */
+export type Ubic = { e: Epica; f: EpicaFeature | null } | null
+/** Filtro de la bandeja. epica: null = todas, '' = sin épica. feat: null = todos, '' = sin feature. */
+type FiltroEp = { epica: string | null; feat: string | null }
+const SIN_FE: FiltroEp = { epica: null, feat: null }
+const pasaFe = (fe: FiltroEp, u: Ubic) => fe.epica === null
+  || (fe.epica === '' ? !u : !!u && u.e.id === fe.epica && (fe.feat === null || (fe.feat === '' ? !u.f : u.f?.id === fe.feat)))
+
+const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+/** Palabras que no dicen de qué trata una nota («General», «Otros», «Del diario»…). */
+const NO_CUENTAN = new Set(['general', 'generales', 'otro', 'otros', 'otra', 'otras', 'personal', 'personales', 'idea', 'ideas', 'nuevo', 'nuevos', 'nueva', 'nuevas', 'diario', 'para', 'del', 'las', 'los', 'con', 'como', 'que'])
+/** Palabras de un nombre sin acentos ni plural, para comparar «inmueble-dep-601-eugenia» con «Inmuebles › Eugenia». */
+const palabras = (s: string) => norm(s).split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !NO_CUENTAN.has(w)).map(w => (w.length > 4 && w.endsWith('s') ? w.slice(0, -1) : w))
+const pegado = (s: string) => norm(s).replace(/[^a-z0-9]/g, '')
+
+/** Dónde va cada cosa. Tarjetas: su tarea (o la épica que propuso Claude). Decisiones y preguntas no traen épica:
+ *  se toma la de una tarjeta que salió de la misma nota y, si no hay, la del nombre de la nota
+ *  («engrana-erp» → Proyectos › ERP). Si no queda claro, «sin épica»: mejor eso que adivinar mal. */
+export function ubicador(epicas: Epica[] | null, data: DiaData, respuestas: Map<string, DiaRespuesta>) {
+  const vivas = (epicas || []).filter(e => !e.archived)
+  const tareas = new Map<string, { e: Epica; t: EpicaTask }>()
+  for (const e of vivas) for (const t of e.tasks || []) if (t.id) tareas.set(t.id, { e, t })
+  const featDe = (e: Epica, id?: string) => (id && (e.features || []).find(f => f.id === id)) || null
+  /** undefined = esa tarea ya no existe (se borró). */
+  const deTarea = (id?: string | null): Ubic | undefined => { const h = id ? tareas.get(id) : undefined; return h ? { e: h.e, f: featDe(h.e, h.t.featureId) } : undefined }
+  const deTarjeta = (c: DiaTarjeta): Ubic => {
+    const u = deTarea(respuestas.get(c.id)?.tarea_id) || deTarea(c.tareaId)   // las que se crearon solas guardan su tarea en la respuesta
+    if (u) return u
+    const e = vivas.find(x => x.id === c.epicaId) || (c.epica ? vivas.find(x => norm(x.name) === norm(c.epica!)) : undefined)
+    return e ? { e, f: null } : null
+  }
+  const porNota = new Map<string, Ubic>()
+  for (const c of data.tarjetas) if (c.nota && !porNota.get(c.nota)) { const u = deTarjeta(c); if (u) porNota.set(c.nota, u) }
+  const coincide = (nombre: string, ws: Set<string>, junto: string) => {
+    const p = palabras(nombre); if (!p.length) return false
+    const j = pegado(nombre)
+    return p.every(w => ws.has(w)) || (j.length >= 5 && junto.includes(j))
+  }
+  const porNombre = (nota: string): Ubic => {
+    const ws = new Set(palabras(nota)), junto = pegado(nota)
+    const feats = vivas.flatMap(e => (e.features || []).filter(f => coincide(f.t, ws, junto)).map(f => ({ e, f })))
+    if (feats.length === 1) return feats[0]
+    if (feats.length > 1 && feats.every(x => x.e.id === feats[0].e.id)) return { e: feats[0].e, f: null }
+    const eps = vivas.filter(e => coincide(e.name, ws, junto))
+    return eps.length === 1 ? { e: eps[0], f: null } : null
+  }
+  const deNota = (nota?: string): Ubic => {
+    if (!nota) return null
+    if (!porNota.has(nota)) porNota.set(nota, porNombre(nota))
+    return porNota.get(nota) ?? null
+  }
+  return {
+    item: (it: Item): Ubic => it.kind === 'tarjeta'
+      ? (it.c.tipo === 'mover' ? null : deTarjeta(it.c) || deNota(it.c.nota))
+      : deNota(it.kind === 'decision' ? it.d.nota : it.q.nota),
+    tarea: deTarea,
+  }
+}
+const nombreUbic = (u: Ubic) => (u ? [u.e.name, u.f?.t].filter(Boolean).join(' › ') : '')
+
 /** Secciones de la bandeja, en el orden en que conviene decidir. */
 const SECCIONES: { f: Exclude<Filtro, 'todo'>; t: string; sub: string; color: string }[] = [
   { f: 'nuevo', t: 'Pendientes nuevos', sub: 'Salieron de tu diario. Palomea los que ya hiciste; «Hoy» o «Mañana» los vuelve tarea.', color: '#b5651d' },
@@ -78,20 +140,29 @@ export function Bandeja({ data, hoy, respuestas, epicas, acc, alTerminar, volver
   acc: AccionesBandeja; alTerminar: () => void; volver: () => void; abrirEn?: string | null; avisar?: Avisar
   /** La ficha completa de una tarea está abierta encima (tras «Guardar tarea»): la de aquí espera, para no tapar ni robar el teclado. */
   tapada?: boolean
-  /** Lo que ya se creó solo en tus épicas (pendientes nuevos del diario), para revisarlo arriba. */
-  creadas?: React.ReactNode
+  /** Lo que ya se creó solo en tus épicas (pendientes nuevos del diario), para revisarlo arriba: sus tareas (para
+   *  contarlas en el filtro) y cómo pintarlas; `ver` = las que pasan el filtro de épica (null = sin filtro). */
+  creadas?: { ids: string[]; pintar: (ver: Set<string> | null) => React.ReactNode }
 }) {
   const [filtro, setFiltro] = useState<Filtro>('todo')
+  const [fe, setFe] = useState<FiltroEp>(SIN_FE)
   const [abierto, setAbierto] = useState<string | null>(abrirEn ?? null)
   const [verHechas, setVerHechas] = useState(false)
   // Los pendientes nuevos que se crearon solos no se deciden aquí: van en «Ya las puse en tus épicas».
   const todos = useMemo(() => itemsDe(data).filter(it => !(respuestas.get(it.id)?.respuesta as { auto?: boolean } | null)?.auto), [data, respuestas])
   const pendientes = todos.filter(it => !respuestas.has(it.id))
   const hechas = todos.filter(it => respuestas.has(it.id))
+  const ub = useMemo(() => ubicador(epicas, data, respuestas), [epicas, data, respuestas])
+  const ubDe = useMemo(() => new Map(todos.map(it => [it.id, ub.item(it)])), [todos, ub])
+  const visible = (it: Item) => pasaFe(fe, ubDe.get(it.id) ?? null)
+  const creadasUb = useMemo(() => (creadas?.ids || []).flatMap(id => { const u = ub.tarea(id); return u === undefined ? [] : [{ id, u }] }), [creadas, ub])
+  const feActivo = fe.epica !== null
   // La ficha recorre las que faltan (en el orden de las secciones) para que ‹ › no te regrese a lo ya decidido.
   const orden = useMemo(() => SECCIONES.flatMap(s => todos.filter(it => filtroDe(it) === s.f)), [todos])
-  const lista = useMemo(() => orden.filter(it => (filtro === 'todo' || filtroDe(it) === filtro) && (!respuestas.has(it.id) || it.id === abierto)), [orden, filtro, respuestas, abierto])
-  const cuenta = (f: Filtro) => pendientes.filter(it => f === 'todo' || filtroDe(it) === f).length
+  const lista = useMemo(() => orden.filter(it => (filtro === 'todo' || filtroDe(it) === filtro) && pasaFe(fe, ubDe.get(it.id) ?? null) && (!respuestas.has(it.id) || it.id === abierto)),
+    [orden, filtro, fe, ubDe, respuestas, abierto])
+  const pendF = pendientes.filter(visible)
+  const cuenta = (f: Filtro) => pendF.filter(it => f === 'todo' || filtroDe(it) === f).length
   const idx = abierto ? lista.findIndex(it => it.id === abierto) : -1
   const actual = idx >= 0 ? lista[idx] : abierto ? todos.find(it => it.id === abierto) || null : null
   const ir = (d: number) => { if (!lista.length) return; const n = ((idx < 0 ? 0 : idx) + d + lista.length) % lista.length; setAbierto(lista[n].id) }
@@ -102,7 +173,14 @@ export function Bandeja({ data, hoy, respuestas, epicas, acc, alTerminar, volver
   }, [lista, respuestas])
   const pct = todos.length ? Math.round((hechas.length / todos.length) * 100) : 100
   const secciones = SECCIONES.filter(s => filtro === 'todo' || s.f === filtro)
-    .map(s => ({ ...s, items: pendientes.filter(it => filtroDe(it) === s.f) })).filter(s => s.items.length)
+    .map(s => ({ ...s, items: pendF.filter(it => filtroDe(it) === s.f) })).filter(s => s.items.length)
+  const hechasF = hechas.filter(visible)
+  // Lo que se puede filtrar por épica: lo que falta decidir y lo que ya quedó en tus épicas.
+  const universo: Ubic[] = [...pendientes.map(it => ubDe.get(it.id) ?? null), ...creadasUb.map(x => x.u)]
+  const verCreadas = feActivo ? new Set(creadasUb.filter(x => pasaFe(fe, x.u)).map(x => x.id)) : null
+  const epSel = fe.epica ? (epicas || []).find(e => e.id === fe.epica) : undefined
+  const nombreFe = fe.epica === '' ? 'lo que no es de ninguna épica' : epSel ? [epSel.name, fe.feat === '' ? 'sin feature' : epSel.features?.find(f => f.id === fe.feat)?.t].filter(Boolean).join(' › ') : ''
+  const verTodo = () => { setFiltro('todo'); setFe(SIN_FE) }
 
   return (
     <section className="bd md-fade">
@@ -124,11 +202,13 @@ export function Bandeja({ data, hoy, respuestas, epicas, acc, alTerminar, volver
         <div className="bd-falta" aria-live="polite"><b>{pendientes.length}</b><span>{pendientes.length === 1 ? 'falta' : 'faltan'}</span></div>
       </div>
 
-      {creadas}
+      <FiltroEpicas universo={universo} epicas={epicas} fe={fe} poner={setFe} />
+
+      {creadas?.pintar(verCreadas)}
 
       {pendientes.length > 0 && (
-        <div className="bd-filtros" role="tablist" aria-label="Filtrar">
-          {([['todo', 'Todo'], ...SECCIONES.map(s => [s.f, s.t] as [Filtro, string])] as [Filtro, string][]).filter(([f]) => f === 'todo' || cuenta(f) > 0).map(([f, l]) => (
+        <div className="bd-filtros" role="tablist" aria-label="Filtrar por tipo">
+          {([['todo', 'Todo'], ...SECCIONES.map(s => [s.f, s.t] as [Filtro, string])] as [Filtro, string][]).filter(([f]) => f === 'todo' || f === filtro || cuenta(f) > 0).map(([f, l]) => (
             <button key={f} role="tab" aria-selected={filtro === f} data-on={filtro === f} onClick={() => setFiltro(f)}>{l}<span>{cuenta(f)}</span></button>
           ))}
         </div>
@@ -145,24 +225,27 @@ export function Bandeja({ data, hoy, respuestas, epicas, acc, alTerminar, volver
           </div>
         </div>
       ) : !secciones.length ? (
-        <div className="md-card md-mt12"><p className="md-sub">Ya no queda nada en este filtro. <button className="md-link" onClick={() => setFiltro('todo')}>Ver todo</button></p></div>
+        <div className="md-card md-mt12"><p className="md-sub">
+          {feActivo ? <>Nada por decidir en <b>{nombreFe}</b>{filtro !== 'todo' ? ' con este filtro' : ''}. </> : 'Ya no queda nada en este filtro. '}
+          <button className="md-link" onClick={verTodo}>Ver todo</button>
+        </p></div>
       ) : secciones.map(s => (
         <div key={s.f} className="bd-seccion">
           <div className="bd-sec-cab" style={{ ['--bd-c' as string]: s.color }}><h2><i aria-hidden />{s.t} <span>{s.items.length}</span></h2><p className="md-meta">{s.sub}</p></div>
           <div className="bd-tarjeta">
-            {s.items.map(it => <Fila key={it.id} it={it} hoy={hoy} acc={acc} avisar={avisar} abrir={() => setAbierto(it.id)} />)}
+            {s.items.map(it => <Fila key={it.id} it={it} ubic={ubDe.get(it.id) ?? null} hoy={hoy} acc={acc} avisar={avisar} abrir={() => setAbierto(it.id)} />)}
           </div>
         </div>
       ))}
 
-      {hechas.length > 0 && (
+      {hechasF.length > 0 && (
         <div className="bd-seccion">
           <button className="bd-hechas-tog" onClick={() => setVerHechas(v => !v)} aria-expanded={verHechas}>
-            {verHechas ? '▾' : '▸'} Ya decididas ({hechas.length})
+            {verHechas ? '▾' : '▸'} Ya decididas ({hechasF.length})
           </button>
           {verHechas && (
             <div className="md-card md-lista md-mt8">
-              {hechas.map(it => {
+              {hechasF.map(it => {
                 const r = respuestas.get(it.id)!
                 const txt = (r.respuesta as { texto?: string } | null)?.texto
                 return (
@@ -187,7 +270,7 @@ export function Bandeja({ data, hoy, respuestas, epicas, acc, alTerminar, volver
       )}
 
       {actual && !tapada && (
-        <Ficha key={actual.id} it={actual} ideas={data.ideasInbox} pos={Math.max(1, idx + 1)} total={Math.max(1, lista.length)} r={respuestas.get(actual.id)} hoy={hoy} epicas={epicas} acc={acc}
+        <Ficha key={actual.id} it={actual} ubic={ubDe.get(actual.id) ?? null} ideas={data.ideasInbox} pos={Math.max(1, idx + 1)} total={Math.max(1, lista.length)} r={respuestas.get(actual.id)} hoy={hoy} epicas={epicas} acc={acc}
           cerrar={() => setAbierto(null)} anterior={() => ir(-1)} siguienteItem={() => ir(1)} hecho={() => siguiente(actual.id)} />
       )}
       <style>{CSS_BD}</style>
@@ -195,11 +278,77 @@ export function Bandeja({ data, hoy, respuestas, epicas, acc, alTerminar, volver
   )
 }
 
+/** Filtro por épica y, al elegir una, por sus features (como en el tablero de la épica). Solo ofrece las que tienen
+ *  algo aquí y cada opción dice cuántas hay; aplica a «Ya las puse en tus épicas» y a todo lo que falta decidir. */
+function FiltroEpicas({ universo, epicas, fe, poner }: { universo: Ubic[]; epicas: Epica[] | null; fe: FiltroEp; poner: (f: FiltroEp) => void }) {
+  const orden = new Map((epicas || []).map((e, i) => [e.id, e.epic_order ?? i]))
+  const porEp = new Map<string, { e: Epica; n: number }>()
+  let sin = 0
+  for (const u of universo) {
+    if (!u) { sin++; continue }
+    const x = porEp.get(u.e.id)
+    if (x) x.n++; else porEp.set(u.e.id, { e: u.e, n: 1 })
+  }
+  const sel = fe.epica ? porEp.get(fe.epica)?.e || (epicas || []).find(e => e.id === fe.epica) : undefined
+  if (sel && !porEp.has(sel.id)) porEp.set(sel.id, { e: sel, n: 0 })   // la elegida sigue a la vista aunque ya no le quede nada
+  const eps = [...porEp.values()].sort((a, b) => (orden.get(a.e.id) ?? 0) - (orden.get(b.e.id) ?? 0))
+  if (fe.epica === null && eps.length + (sin ? 1 : 0) < 2) return null   // con una sola opción no hay nada que filtrar
+
+  // Features de la épica elegida, en el orden de la épica.
+  const feats: { f: EpicaFeature; n: number }[] = []
+  let sinF = 0, enSel = 0
+  if (sel) {
+    const n = new Map<string, number>()
+    for (const u of universo) if (u && u.e.id === sel.id) { enSel++; if (u.f) n.set(u.f.id, (n.get(u.f.id) || 0) + 1); else sinF++ }
+    for (const f of sel.features || []) if (n.get(f.id) || fe.feat === f.id) feats.push({ f, n: n.get(f.id) || 0 })
+  }
+  const verFeats = !!sel && (feats.length + (sinF ? 1 : 0) > 1 || fe.feat !== null)
+
+  return (
+    <div className="bd-ep md-fade" role="group" aria-label="Filtrar por épica y feature">
+      <div className="md-fgrupo">
+        <span className="md-fgrupo-t">Épica</span>
+        <div className="md-fgrupo-ops">
+          <button type="button" className="md-fchip" data-on={fe.epica === null} onClick={() => poner(SIN_FE)}>Todas<span>{universo.length}</span></button>
+          {eps.map(({ e, n }) => (
+            <button key={e.id} type="button" className="md-fchip" data-on={fe.epica === e.id} aria-pressed={fe.epica === e.id}
+              onClick={() => poner(fe.epica === e.id ? SIN_FE : { epica: e.id, feat: null })}>
+              <i style={{ background: e.color || 'var(--md-acento2)' }} />{e.name}<span>{n}</span>
+            </button>
+          ))}
+          {(sin > 0 || fe.epica === '') && (
+            <button type="button" className="md-fchip" data-on={fe.epica === ''} aria-pressed={fe.epica === ''} title="Notas del inbox y preguntas que no son de ninguna épica"
+              onClick={() => poner(fe.epica === '' ? SIN_FE : { epica: '', feat: null })}>Sin épica<span>{sin}</span></button>
+          )}
+        </div>
+      </div>
+      {verFeats && sel && (
+        <div className="md-fgrupo bd-ep-feat md-fade" style={{ ['--ep' as string]: sel.color || 'var(--md-acento2)' }}>
+          <span className="md-fgrupo-t">Feature</span>
+          <div className="md-fgrupo-ops">
+            <button type="button" className="md-fchip" data-on={fe.feat === null} onClick={() => poner({ epica: sel.id, feat: null })}>Todos<span>{enSel}</span></button>
+            {feats.map(({ f, n }) => (
+              <button key={f.id} type="button" className="md-fchip" data-on={fe.feat === f.id} aria-pressed={fe.feat === f.id}
+                onClick={() => poner({ epica: sel.id, feat: fe.feat === f.id ? null : f.id })}>
+                <i style={{ background: f.color || sel.color || 'var(--md-acento2)' }} />{f.t}<span>{n}</span>
+              </button>
+            ))}
+            {(sinF > 0 || fe.feat === '') && (
+              <button type="button" className="md-fchip" data-on={fe.feat === ''} aria-pressed={fe.feat === ''}
+                onClick={() => poner({ epica: sel.id, feat: fe.feat === '' ? null : '' })}>Sin feature<span>{sinF}</span></button>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 const SUBTIPO: Record<string, string> = { limpieza: 'Limpieza', evitando: 'Lo vienes evitando', esperando: 'Esperando a otros' }
 
 /** Un renglón: palomita «Ya la hice» a la izquierda, el texto (abre la ficha) y botones que dicen lo que hacen.
  *  Cada decisión rápida avisa abajo con «Deshacer». */
-function Fila({ it, hoy, acc, abrir, avisar }: { it: Item; hoy: string; acc: AccionesBandeja; abrir: () => void; avisar?: Avisar }) {
+function Fila({ it, ubic, hoy, acc, abrir, avisar }: { it: Item; ubic: Ubic; hoy: string; acc: AccionesBandeja; abrir: () => void; avisar?: Avisar }) {
   const [ocupado, setOcupado] = useState(false)
   const [hecha, setHecha] = useState(false)
   const [err, setErr] = useState('')
@@ -213,7 +362,7 @@ function Fila({ it, hoy, acc, abrir, avisar }: { it: Item; hoy: string; acc: Acc
   const corto = (t: string) => (t.length > 48 ? `${t.slice(0, 46)}…` : t)
   const tit = tituloDe(it)
   const sub = it.kind === 'tarjeta' ? SUBTIPO[it.c.tipo] : it.kind === 'cerebro' && it.q.tipo ? SUB_Q[it.q.tipo] : undefined
-  const epica = it.kind === 'tarjeta' ? it.c.epica || (it.c.tipo === 'nuevo' ? 'Del diario' : '') : ''
+  const epica = nombreUbic(ubic) || (it.kind === 'tarjeta' ? it.c.epica || (it.c.tipo === 'nuevo' ? 'Del diario' : '') : '')
   const meta = it.kind === 'tarjeta'
     ? (it.c.tipo === 'mover' ? `→ ${it.c.destino}` : '')
     : it.kind === 'cerebro' && it.q.tipo === 'conexion' && it.q.liga ? `si dices que sí, ligo ${it.q.nota} con ${it.q.liga}`
@@ -230,7 +379,7 @@ function Fila({ it, hoy, acc, abrir, avisar }: { it: Item; hoy: string; acc: Acc
         <button className="bd-abrir" onClick={abrir} title="Ver completo y editar">
           {sub && <span className="bd-sub">{sub}</span>}
           <span className="bd-tit">{tit}</span>
-          {(epica || meta) && <span className="bd-meta">{epica && <span className="bd-epica">{epica}</span>}{meta && <span>{meta}</span>}</span>}
+          {(epica || meta) && <span className="bd-meta">{epica && <span className="bd-epica">{ubic && <i aria-hidden style={{ background: ubic.e.color || 'var(--md-acento2)' }} />}{epica}</span>}{meta && <span>{meta}</span>}</span>}
         </button>
 
         {it.kind === 'decision' && (
@@ -278,8 +427,8 @@ function Fila({ it, hoy, acc, abrir, avisar }: { it: Item; hoy: string; acc: Acc
 }
 
 /* ── Ficha emergente ── */
-function Ficha({ it, ideas, pos, total, r, hoy, epicas, acc, cerrar, anterior, siguienteItem, hecho }: {
-  it: Item; ideas?: DiaIdeaInbox[]; pos: number; total: number; r?: DiaRespuesta; hoy: string; epicas: Epica[] | null; acc: AccionesBandeja
+function Ficha({ it, ubic, ideas, pos, total, r, hoy, epicas, acc, cerrar, anterior, siguienteItem, hecho }: {
+  it: Item; ubic: Ubic; ideas?: DiaIdeaInbox[]; pos: number; total: number; r?: DiaRespuesta; hoy: string; epicas: Epica[] | null; acc: AccionesBandeja
   cerrar: () => void; anterior: () => void; siguienteItem: () => void; hecho: () => void
 }) {
   const [ocupado, setOcupado] = useState(false)
@@ -307,6 +456,7 @@ function Ficha({ it, ideas, pos, total, r, hoy, epicas, acc, cerrar, anterior, s
           <button className="md-btn md-chico" onClick={cerrar}>← Lista</button>
         </div>
         <span className={`md-chip md-tipo-${tipoDe(it) === 'decision' ? 'nuevo' : tipoDe(it) === 'cerebro' ? 'esperando' : tipoDe(it)}`}>{etiquetaDe(it)}</span>
+        {ubic && <span className="bd-epica bd-epica-ficha"><i aria-hidden style={{ background: ubic.e.color || 'var(--md-acento2)' }} />{nombreUbic(ubic)}</span>}
         <p className="md-titulo-tarjeta">{tituloDe(it)}</p>
         {it.kind === 'tarjeta' && it.c.detalle && <p className="md-sub">{it.c.detalle}</p>}
         {it.kind === 'cerebro' && it.q.porque && <p className="md-sub">{it.q.porque}</p>}
@@ -317,7 +467,7 @@ function Ficha({ it, ideas, pos, total, r, hoy, epicas, acc, cerrar, anterior, s
 
         {!r && it.kind === 'tarjeta' && it.c.tipo === 'mover' && <FichaMover c={it.c} ocupado={ocupado} correr={correr} acc={acc} />}
         {!r && it.kind === 'tarjeta' && it.c.tipo !== 'mover' && <FichaTarea c={it.c} hoy={hoy} epicas={epicas} ocupado={ocupado} correr={correr} acc={acc} />}
-        {!r && it.kind === 'decision' && <FichaDecision d={it.d} hoy={hoy} epicas={epicas} ocupado={ocupado} correr={correr} acc={acc} />}
+        {!r && it.kind === 'decision' && <FichaDecision d={it.d} ubic={ubic} hoy={hoy} epicas={epicas} ocupado={ocupado} correr={correr} acc={acc} />}
         {!r && it.kind === 'cerebro' && <FichaCerebro q={it.q} ocupado={ocupado} correr={correr} acc={acc} it={it} />}
         <p className="md-meta md-mt12 md-solo-mac">← → para moverte · Esc para cerrar</p>
       </div>
@@ -420,10 +570,11 @@ function FichaMover({ c, ocupado, correr, acc }: { c: DiaTarjeta; ocupado: boole
   )
 }
 
-function FichaDecision({ d, hoy, epicas, ocupado, correr, acc }: { d: DiaDecision; hoy: string; epicas: Epica[] | null; ocupado: boolean; correr: (f: () => Promise<void>) => void; acc: AccionesBandeja }) {
+function FichaDecision({ d, ubic, hoy, epicas, ocupado, correr, acc }: { d: DiaDecision; ubic: Ubic; hoy: string; epicas: Epica[] | null; ocupado: boolean; correr: (f: () => Promise<void>) => void; acc: AccionesBandeja }) {
   const [texto, setTexto] = useState('')
   const [crear, setCrear] = useState(false)
-  const [campos, setCampos] = useState<CamposTarea>(() => camposIniciales(null, d.pregunta.replace(/^¿|\?$/g, ''), epicas, hoy))
+  // Si la decisión es de una épica (por su nota), la tarea que salga de ella ya viene ahí.
+  const [campos, setCampos] = useState<CamposTarea>(() => ({ ...camposIniciales(null, d.pregunta.replace(/^¿|\?$/g, ''), epicas, hoy), epicaId: ubic?.e.id || '', featureId: ubic?.f?.id || '' }))
   const dict = useDictado(f => setTexto(v => juntar(v, f)))
   return (
     <>
@@ -641,7 +792,14 @@ const CSS_BD = `
 .bd-cuerpo{flex:1;min-width:0}
 .bd-tit{font-weight:500;font-size:15.5px;line-height:1.35;color:var(--md-tinta)}
 .bd-meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12.5px;color:var(--md-tenue)}
-.bd-epica{background:#f3eee6;color:var(--md-tinta2);border-radius:6px;padding:1px 7px;font-size:12px}
+.bd-epica{background:#f3eee6;color:var(--md-tinta2);border-radius:6px;padding:1px 7px;font-size:12px;display:inline-flex;align-items:center;gap:5px}
+.bd-epica i{width:7px;height:7px;border-radius:50%;flex:none}
+.bd-epica-ficha{margin-left:6px;vertical-align:middle;padding:3px 9px}
+.bd-ep{margin:16px 0 2px;background:#fff;border:1px solid var(--md-linea);border-radius:16px;padding:3px 14px}
+.bd-ep .md-fgrupo:last-child{border-bottom:0}
+.bd-ep-feat .md-fgrupo-t{color:var(--ep)}
+.bd-ep-feat .md-fgrupo-t::before{content:'↳ ';opacity:.6}
+@media(max-width:520px){.bd-ep{padding:3px 12px}.bd-ep .md-fgrupo{grid-template-columns:minmax(0,1fr);gap:6px}.bd-ep .md-fgrupo-t{padding-top:2px}}
 .bd-acciones{display:flex;gap:0;flex:none;align-items:center;border:1px solid var(--md-linea);border-radius:12px;overflow:hidden;background:#fff}
 .bd-acc{border:0;border-left:1px solid var(--md-linea);background:#fff;padding:8px 14px;font:500 13.5px var(--dia-ui);color:var(--md-tinta);cursor:pointer;white-space:nowrap}
 .bd-acc:first-child{border-left:0}

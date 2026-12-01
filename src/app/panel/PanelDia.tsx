@@ -17,7 +17,20 @@ const fecha0 = (iso: string) => { const [y, m, d] = iso.split('-').map(Number); 
 const tarjeta: CSSProperties = { borderRadius: 16, background: '#fff', border: '1px solid var(--md-linea, rgba(15,35,64,0.09))' }
 
 export type PanelExtra = { salud: null | { peso: number; fecha: string; cambioSemana: number | null; hace: number; anotadoHoy: boolean | null }; gente?: Gente[] }
-export type Gente = { id: string; tipo: 'cumple' | 'momento' | 'plan'; fecha: string; dias: number; titulo: string; detalle: string | null; celular?: string | null }
+export type Gente = {
+  id: string; tipo: 'cumple' | 'momento' | 'plan'; fecha: string; dias: number; titulo: string; detalle: string | null; celular?: string | null
+  /** Su id en Mi Vida: la persona (cumple), el recuerdo de `vida` (momento) o el plan. */
+  ref?: string
+  /** Momento: su tipo en Mi Vida (Familia, Logro…). */
+  tipoVida?: string | null
+  /** Plan: lo necesario para verlo completo sin otra consulta. */
+  plan?: GentePlan
+}
+export type GentePlan = {
+  tipo: string | null; hora_inicio: string | null; hora_fin: string | null; todo_el_dia: boolean | null
+  lugar_nombre: string | null; lugar_ubicacion: string | null; personas: string[]; links: { label?: string; url: string }[] | null
+  notas: string | null; estado: string | null
+}
 
 /** Tu semana: calificación por día y planeado contra trabajado (Tiempo). */
 export function TuSemana({ dia, epics, hoy }: { dia: DiaGet | null; epics: Epica[] | null; hoy: string }) {

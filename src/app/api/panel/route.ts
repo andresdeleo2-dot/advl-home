@@ -21,7 +21,7 @@ export async function GET() {
     supabase.from('peso_diario').select('data').eq('fecha', hoy).maybeSingle(),
     supabase.from('personas').select('id,nombre,apodo,cumple,celular,importancia,excepcional').not('cumple', 'is', null).or('fallecio.is.null,fallecio.eq.false'),
     supabase.from('vida').select('id,titulo,tipo,fecha,personas,importancia').eq('es_personal', true).not('fecha', 'is', null),
-    supabase.from('planes').select('id,titulo,tipo,fecha,hora_inicio,todo_el_dia,lugar_nombre,personas,estado').gte('fecha', hoy).lte('fecha', sumarDias(hoy, 21)).order('fecha'),
+    supabase.from('planes').select('id,titulo,tipo,fecha,hora_inicio,hora_fin,todo_el_dia,lugar_nombre,lugar_ubicacion,personas,links,notas,estado').gte('fecha', hoy).lte('fecha', sumarDias(hoy, 21)).order('fecha'),
   ])
 
   let salud: null | { peso: number; fecha: string; cambioSemana: number | null; hace: number; anotadoHoy: boolean | null } = null
@@ -44,24 +44,26 @@ export async function GET() {
     const n = dias(hoy, f)
     return n >= 0 && n <= ventana ? { f, n, anios: Number(f.slice(0, 4)) - Number(fecha.slice(0, 4)) } : null
   }
-  type Gente = { id: string; tipo: 'cumple' | 'momento' | 'plan'; fecha: string; dias: number; titulo: string; detalle: string | null; celular?: string | null }
+  // `ref` = su id en Mi Vida (persona, recuerdo o plan): Mi día abre ahí mismo su ficha y la liga directa a Mi Vida.
+  type Gente = { id: string; tipo: 'cumple' | 'momento' | 'plan'; fecha: string; dias: number; titulo: string; detalle: string | null; celular?: string | null; ref: string; tipoVida?: string | null; plan?: Record<string, unknown> }
   const gente: Gente[] = []
   if (!personas.error) for (const p of (personas.data || []) as { id: string; nombre: string; apodo: string | null; cumple: string; celular: string | null; importancia: number | null; excepcional: boolean | null }[]) {
     const x = proximo(p.cumple, 30); if (!x) continue
     const nombre = p.apodo?.trim() || p.nombre.split(' ')[0]
     const anioReal = Number(p.cumple.slice(0, 4)) > 1900   // algunos se guardan sin año real
-    gente.push({ id: `c-${p.id}`, tipo: 'cumple', fecha: x.f, dias: x.n, titulo: `Cumple de ${nombre}`, detalle: anioReal && x.anios > 0 && x.anios < 110 ? `cumple ${x.anios}` : null, celular: p.celular })
+    gente.push({ id: `c-${p.id}`, ref: String(p.id), tipo: 'cumple', fecha: x.f, dias: x.n, titulo: `Cumple de ${nombre}`, detalle: anioReal && x.anios > 0 && x.anios < 110 ? `cumple ${x.anios}` : null, celular: p.celular })
   }
   if (!momentos.error) for (const m of (momentos.data || []) as { id: string; titulo: string; tipo: string; fecha: string; personas: string[] | null; importancia: number | null }[]) {
     if ((m.importancia ?? 0) < 5 || /^nace\b/i.test(m.titulo) || m.tipo === 'Cumpleaños') continue   // los nacimientos ya salen como cumpleaños
     const x = proximo(m.fecha, 14); if (!x || x.anios <= 0) continue
     const quien = (m.personas || []).filter(n => !/^andr[eé]s de velasco/i.test(n)).map(n => n.split(' ')[0]).slice(0, 3).join(', ')   // tú no cuentas
-    gente.push({ id: `m-${m.id}`, tipo: 'momento', fecha: x.f, dias: x.n, titulo: m.titulo, detalle: [`hace ${x.anios} ${x.anios === 1 ? 'año' : 'años'}`, quien || null].filter(Boolean).join(' · ') })
+    gente.push({ id: `m-${m.id}`, ref: String(m.id), tipo: 'momento', tipoVida: m.tipo || null, fecha: x.f, dias: x.n, titulo: m.titulo, detalle: [`hace ${x.anios} ${x.anios === 1 ? 'año' : 'años'}`, quien || null].filter(Boolean).join(' · ') })
   }
-  if (!planes.error) for (const p of (planes.data || []) as { id: string; titulo: string; fecha: string; hora_inicio: string | null; todo_el_dia: boolean | null; lugar_nombre: string | null; personas: string[] | null; estado: string | null }[]) {
+  if (!planes.error) for (const p of (planes.data || []) as { id: string; titulo: string; tipo: string | null; fecha: string; hora_inicio: string | null; hora_fin: string | null; todo_el_dia: boolean | null; lugar_nombre: string | null; lugar_ubicacion: string | null; personas: string[] | null; links: { label?: string; url: string }[] | null; notas: string | null; estado: string | null }[]) {
     if (p.estado === 'cancelado' || p.estado === 'hecho') continue
     const quien = (p.personas || []).map(n => n.split(' ')[0]).slice(0, 3).join(', ')
-    gente.push({ id: `p-${p.id}`, tipo: 'plan', fecha: p.fecha, dias: dias(hoy, p.fecha), titulo: p.titulo, detalle: [!p.todo_el_dia && p.hora_inicio ? p.hora_inicio : null, quien ? `con ${quien}` : null, p.lugar_nombre, p.estado === 'idea' ? 'por confirmar' : null].filter(Boolean).join(' · ') || null })
+    gente.push({ id: `p-${p.id}`, ref: String(p.id), tipo: 'plan', fecha: p.fecha, dias: dias(hoy, p.fecha), titulo: p.titulo, detalle: [!p.todo_el_dia && p.hora_inicio ? p.hora_inicio : null, quien ? `con ${quien}` : null, p.lugar_nombre, p.estado === 'idea' ? 'por confirmar' : null].filter(Boolean).join(' · ') || null,
+      plan: { tipo: p.tipo, hora_inicio: p.hora_inicio, hora_fin: p.hora_fin, todo_el_dia: p.todo_el_dia, lugar_nombre: p.lugar_nombre, lugar_ubicacion: p.lugar_ubicacion, personas: p.personas || [], links: p.links, notas: p.notas, estado: p.estado } })
   }
   const orden = { plan: 0, cumple: 1, momento: 2 }
   gente.sort((a, b) => a.dias - b.dias || orden[a.tipo] - orden[b.tipo])
