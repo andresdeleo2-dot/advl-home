@@ -447,3 +447,19 @@ body {
 
 /* Roadmap: lo que sólo se imprime (los selectores de la pantalla se sustituyen por su texto). */
 .rm-printonly { display: none; }
+
+/* ===== Ficha de tarea: chica (panel a la derecha) o grande (con columna de Información y Actividad) ===== */
+@keyframes epSlideIn { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+.ep-ficha-chica { animation: epSlideIn .22s ease both; }
+.ep-ficha-chica .ep-modal-body { max-height: none !important; }
+@media (max-width: 900px) {
+  /* Sin espacio para dos columnas: la Información y la Actividad bajan debajo de la ficha y todo scrollea junto. */
+  .ep-ficha-split { flex-direction: column; overflow-y: auto; }
+  .ep-ficha-split > .ep-modal-body { overflow: visible !important; flex: none !important; max-height: none !important; }
+  .ep-ficha-rail { width: auto !important; border-left: none !important; border-top: 1px solid rgba(15,35,64,0.08); overflow: visible !important; }
+}
+@media (max-width: 640px) {
+  .ep-ficha-tam { display: none !important; }
+  .ep-ficha-grande { height: auto !important; max-height: calc(100dvh - 24px); }
+}
+@media (prefers-reduced-motion: reduce) { .ep-ficha-chica { animation: none; } }

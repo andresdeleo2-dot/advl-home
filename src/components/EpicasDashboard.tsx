@@ -25,6 +25,7 @@ import { reordenarSubconjunto } from '@/lib/ordenTareas'
 import { fechasClave, fechasClavePorDia, fechasClaveVisibles, plazoFechaClave, tonoFechaClave, ICONO_FECHA_CLAVE, type FechaClave } from '@/lib/hitos'
 import { parseCaptura, quitarToken, escaparToken, etiquetaFecha, normalizar, ICONO_TOKEN, type TokenCaptura, type Captura, type CapturaEpica } from '@/lib/captura'
 import SectionNav from './SectionNav'
+import ActividadTarea from './epicas/ActividadTarea'
 import { subirCalificacion, traerCalificaciones, juntarCalificaciones } from '@/lib/calificacionDia'
 import HeaderStats from './HeaderStats'
 import CumplesWidget from './CumplesWidget'
@@ -331,6 +332,11 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
   const [faltanView, setFaltanView] = useState<'lista' | 'tabla'>('lista')
   const [movidasOpen, setMovidasOpen] = useState(true)              // seccion "Se movieron / no se cumplieron"
   const [taskLinksOpen, setTaskLinksOpen] = useState(true)        // enlaces de la épica en la vista de tarea (abierto por defecto para que se vean)
+  // Tamaño de la ficha de tarea: 'grande' (casi pantalla completa, con columna de Información y
+  // Actividad) o 'chica' (panel angosto a la derecha). Se recuerda por equipo (localStorage 'epicas.fichaTam.v1').
+  const [fichaTam, setFichaTamState] = useState<'grande' | 'chica'>('grande')
+  useEffect(() => { try { const v = localStorage.getItem('epicas.fichaTam.v1'); if (v === 'chica' || v === 'grande') setFichaTamState(v) } catch { /* noop */ } }, [])
+  const setFichaTam = (v: 'grande' | 'chica') => { setFichaTamState(v); try { localStorage.setItem('epicas.fichaTam.v1', v) } catch { /* noop */ } }
   const [weekDrag, setWeekDrag] = useState<string | null>(null)     // key de la tarjeta arrastrada en la vista semana
   const [sinFechaOpen, setSinFechaOpen] = useState(true)            // panel "sin fecha" (arrastrar al día) en la vista Semana
   const [weekMoveKey, setWeekMoveKey] = useState<string | null>(null) // tarjeta con el selector de día abierto (agendar por día con un toque)
@@ -3741,6 +3747,23 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
   /** Épica destino por defecto al crear una tarea: si estás filtrando por una épica
    *  (en el backlog), esa; si no, la épica que tienes destacada. */
   const defaultEpicId = () => (backlogFEpica !== 'todas' ? backlogFEpica : (featured?.id || activeEpics[0]?.id))
+  /** Feature e iniciativa que la tarea nueva hereda del filtro que estás viendo, para que nazca
+   *  «dentro» de ese ambiente (y no desaparezca al guardarla por no pasar el filtro). Sólo si el
+   *  filtro apunta a un feature/iniciativa concreto que de verdad existe en esa épica; «Todos» y
+   *  «Sin feature» no heredan nada. */
+  const ubicacionDeFiltro = (epicId: string, feat: string, ini: string): Partial<EpicaTask> => {
+    const f = (activeEpics.find(e => e.id === epicId)?.features || []).find(x => x.id === feat)
+    if (!f) return {}
+    const i = (f.iniciativas || []).find(x => x.id === ini)
+    return { featureId: f.id, ...(i ? { iniciativaId: i.id } : {}) }
+  }
+  /** Alta desde el Backlog: épica, feature e iniciativa del filtro del backlog. */
+  const newTaskFromBacklog = (seed?: Partial<EpicaTask>) => {
+    const target = defaultEpicId()
+    if (!target) { showToast('Crea una épica primero', true); return }
+    const ubic = target === backlogFEpica ? ubicacionDeFiltro(target, backlogFFeature, backlogFIniciativa) : {}
+    openTaskEdit(target, null, { ...ubic, ...seed })
+  }
   /** Crea una tarea ya planeada para el día que estás viendo en el enfoque. */
   const newTaskForDay = (day: string) => {
     // Si hay un filtro de épica activo en la vista actual, la nueva tarea nace en esa
@@ -3749,7 +3772,11 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
     const preferred = (filterEpic && filterEpic !== 'todas' && activeEpics.some(e => e.id === filterEpic)) ? filterEpic : null
     const target = preferred || defaultEpicId()
     if (!target) { showToast('Crea una épica primero', true); return }
-    openTaskEdit(target, null, { plan: day })
+    // …y también su feature/iniciativa filtrados (día → dayFeature; semana/sprint/mes → weekFeature).
+    const ubic = preferred
+      ? (planMode === 'dia' ? ubicacionDeFiltro(preferred, dayFeature, dayIniciativa) : ubicacionDeFiltro(preferred, weekFeature, weekIniciativa))
+      : (target === backlogFEpica ? ubicacionDeFiltro(target, backlogFFeature, backlogFIniciativa) : {})
+    openTaskEdit(target, null, { ...ubic, plan: day })
   }
   const closeTaskEdit = (opts?: { discard?: boolean }) => {
     const cur = taskEdit
@@ -3849,9 +3876,9 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
     const target = epics.find(x => x.id === taskEditTarget) || e
     const moved = curIdx != null && target.id !== e.id
     // Si se movió de épica, el Feature (si tenía) es de la ÉPICA VIEJA — no existe en la nueva.
-    if (moved && t.featureId && !(target.features || []).some(f => f.id === t.featureId)) t.featureId = ''
+    if ((moved || curIdx == null) && t.featureId && !(target.features || []).some(f => f.id === t.featureId)) t.featureId = ''
     // Misma razón: la Iniciativa vive dentro de un Feature de la épica vieja.
-    if (moved && t.iniciativaId && !(target.features || []).some(f => f.id === t.featureId && (f.iniciativas || []).some(ini => ini.id === t.iniciativaId))) t.iniciativaId = ''
+    if ((moved || curIdx == null) && t.iniciativaId && !(target.features || []).some(f => f.id === t.featureId && (f.iniciativas || []).some(ini => ini.id === t.iniciativaId))) t.iniciativaId = ''
 
     if (curIdx == null) {
       const tasks = clone(target.tasks); tasks.push(t)
@@ -7714,7 +7741,7 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
                 <span style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.16em', textTransform: 'uppercase', color: ts.c }}>{ts.label}</span>
                 <span className="serif" style={{ fontStyle: 'italic', fontWeight: 600, fontSize: 14, color: 'rgba(20,35,61,0.5)' }}>{all.length}</span>
                 <span style={{ flex: 1 }} />
-                <button onClick={() => { const target = defaultEpicId(); if (target) openTaskEdit(target, null, { status }) }}
+                <button onClick={() => newTaskFromBacklog({ status })}
                   aria-label={`Nueva tarea en ${ts.label}`} title={`Nueva tarea en ${ts.label}`}
                   style={{ height: 24, width: 24, borderRadius: 7, cursor: 'pointer', border: '1px solid rgba(15,35,64,0.12)', background: '#fff', color: 'rgba(20,35,61,0.55)', fontSize: 15, lineHeight: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>+</button>
               </div>
@@ -7927,7 +7954,7 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
               <span style={{ flex: 1 }} />
               <span className="ep-hide-sm" style={{ fontSize: 11, color: 'rgba(20,35,61,0.55)' }}>{isBoard ? 'Arrastra una tarjeta a otra columna para cambiar su estado · clic para abrirla' : backlogEdit ? 'Edita cualquier celda · las fechas abren calendario' : 'Clic en encabezado = ordenar · en fila = ver/editar · casilla = seleccionar'}</span>
               {/* Crear tarea desde el backlog: usa la épica del filtro si hay una */}
-              <button onClick={() => { const target = defaultEpicId(); if (target) openTaskEdit(target, null); else showToast('Crea una épica primero', true) }}
+              <button onClick={() => newTaskFromBacklog()}
                 title={backlogFEpica !== 'todas' ? `Nueva tarea en ${activeEpics.find(e => e.id === backlogFEpica)?.name || 'esta épica'}` : 'Nueva tarea'}
                 style={{ ...goldBtn, padding: '7px 13px', fontSize: 11.5, fontWeight: 700, whiteSpace: 'nowrap' }}>+ Nueva tarea</button>
             </div>
@@ -8627,8 +8654,25 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
           moveTaskToEpica(ep, i, newEId)
           if (opts.docked) setMdSel({ eId: newEId, tid: t.id! }); else setTaskView({ eId: newEId, tid: t.id! })
         }
+        // Acoplada (maestro/detalle) siempre se comporta como la chica: la Actividad va al final.
+        const tam = opts.docked ? 'chica' : fichaTam
+        const grande = tam === 'grande'
+        const tamBtn = (v: 'grande' | 'chica', label: string, icon: ReactNode) => {
+          const on = tam === v
+          return (
+            <button type="button" onClick={() => setFichaTam(v)} aria-pressed={on} title={label} aria-label={label}
+              style={{ cursor: 'pointer', border: 'none', borderRadius: 7, height: 28, width: 32, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: on ? '#fff' : 'transparent', color: on ? '#10233F' : 'rgba(20,35,61,0.45)', boxShadow: on ? '0 1px 3px rgba(15,35,64,0.16)' : 'none' }}>{icon}</button>
+          )
+        }
+        const actividad = (
+          <ActividadTarea task={t} variante={grande ? 'rail' : 'seccion'}
+            epicas={epics.map(x => ({ id: x.id, name: x.name, color: x.color, features: x.features }))}
+            nombreTarea={id => findTaskById(id)?.t.t} />
+        )
     const card = (
-            <div role="dialog" aria-modal="true" aria-label="Detalle de la tarea" onClick={e => e.stopPropagation()} className="ep-modal" style={opts.docked ? { width: '100%', maxWidth: 'none', height: '100%', background: '#fff', borderRadius: 14, border: '1px solid rgba(15,35,64,0.10)', overflow: 'hidden', display: 'flex', flexDirection: 'column' } : { width: '100%', maxWidth: 920, background: '#fff', borderRadius: 18, boxShadow: '0 40px 80px -30px rgba(8,18,36,.7)', overflow: 'hidden', display: 'flex', flexDirection: 'column', maxHeight: 'calc(100dvh - 32px)' }}>
+            <div role="dialog" aria-modal="true" aria-label="Detalle de la tarea" onClick={e => e.stopPropagation()} className={opts.docked ? 'ep-modal' : grande ? 'ep-modal ep-ficha-grande' : 'ep-ficha-chica'} style={opts.docked ? { width: '100%', maxWidth: 'none', height: '100%', background: '#fff', borderRadius: 14, border: '1px solid rgba(15,35,64,0.10)', overflow: 'hidden', display: 'flex', flexDirection: 'column' }
+              : grande ? { width: '100%', maxWidth: 1320, height: 'calc(100dvh - 40px)', background: '#fff', borderRadius: 18, boxShadow: '0 40px 80px -30px rgba(8,18,36,.7)', overflow: 'hidden', display: 'flex', flexDirection: 'column' }
+              : { width: '100%', maxWidth: 560, height: '100dvh', background: '#fff', borderRadius: '18px 0 0 18px', boxShadow: '-30px 0 60px -30px rgba(8,18,36,.55)', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
               <div style={{ height: 4, background: ep.color, flexShrink: 0 }} />
               <div className="ep-modal-head" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, padding: '18px 26px 14px', borderBottom: '1px solid rgba(15,35,64,0.08)', flexShrink: 0 }}>
                   <div style={{ minWidth: 0 }}>
@@ -8649,6 +8693,7 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
                       className="serif" style={{ display: 'block', width: '100%', boxSizing: 'border-box', resize: 'none', overflow: 'hidden', border: '1px solid transparent', borderRadius: 8, padding: '3px 7px', margin: '-3px -7px', fontWeight: 600, fontSize: 27, lineHeight: 1.15, color: '#10233F', background: 'transparent', outline: 'none', textDecoration: t.status === 'Terminada' ? 'line-through' : 'none' }} />
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 7 }}>
                       {t.createdAt && <span style={{ fontSize: 11, color: 'rgba(20,35,61,0.55)' }}>Creada · {cap(new Date(t.createdAt + 'T00:00:00').toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' }))}</span>}
+                      {t.updatedAt && <span title={new Date(t.updatedAt).toLocaleString('es-MX', { dateStyle: 'long', timeStyle: 'short' })} style={{ fontSize: 11, color: 'rgba(20,35,61,0.55)' }}>· Último cambio {new Date(t.updatedAt).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</span>}
                       {t.status !== 'Terminada' && diasCon(t) >= 1 && <span style={{ fontSize: 11, fontWeight: 700, color: '#A87A2C' }}>🕐 llevas {diasCon(t)} {diasCon(t) === 1 ? 'día' : 'días'} en esto</span>}
                       {t.plan && t.plan < today && t.status !== 'Terminada' && <span style={{ fontSize: 11, fontWeight: 700, color: '#B0522E' }}>⏳ pendiente de días anteriores</span>}
                       {diasTrabajados(t) >= 2 && <span title="Días distintos en que le has metido mano" style={{ fontSize: 11, fontWeight: 700, color: MULTIDIA_TONE.c }}>⧗ trabajada en {diasTrabajados(t)} días</span>}
@@ -8661,10 +8706,19 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
                       </div>
                     )}
                   </div>
-                  <button aria-label="Cerrar detalle de tarea" onClick={() => opts.onClose()} style={{ flexShrink: 0, cursor: 'pointer', border: 'none', background: 'rgba(15,35,64,0.06)', borderRadius: 9, height: 34, width: 34, color: 'rgba(20,35,61,0.55)', fontSize: 16 }}>✕</button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                    {!opts.docked && (
+                      <div className="ep-ficha-tam" role="group" aria-label="Tamaño de la ficha" style={{ display: 'inline-flex', gap: 2, padding: 3, borderRadius: 10, background: 'rgba(15,35,64,0.06)' }}>
+                        {tamBtn('chica', 'Ficha chica (panel a la derecha)', <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M14 4v16" /><path d="M16.5 9h2M16.5 12h2" /></svg>)}
+                        {tamBtn('grande', 'Ficha grande (con información y actividad)', <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>)}
+                      </div>
+                    )}
+                    <button aria-label="Cerrar detalle de tarea" onClick={() => opts.onClose()} style={{ flexShrink: 0, cursor: 'pointer', border: 'none', background: 'rgba(15,35,64,0.06)', borderRadius: 9, height: 34, width: 34, color: 'rgba(20,35,61,0.55)', fontSize: 16 }}>✕</button>
+                  </div>
                 </div>
 
-                <div className="ep-modal-body" style={{ padding: '16px 26px 8px', overflowY: 'auto', flex: 1 }}>
+                <div className="ep-ficha-split" style={{ display: 'flex', flex: 1, minHeight: 0 }}>
+                <div className="ep-modal-body" style={{ padding: grande ? '18px 30px 8px' : '16px 26px 8px', overflowY: 'auto', flex: 1, minWidth: 0 }}>
 
                 {/* RESUMEN — editable aquí mismo (si existe la columna) */}
                 {(resumenReady.current || t.resumen) && (
@@ -9256,6 +9310,17 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
                 </div>
                 </div>
 
+                {/* Ficha chica / acoplada: Información y Actividad al final, debajo de todo. */}
+                {!grande && (
+                  <div style={{ marginTop: 8, paddingTop: 18, borderTop: '1px solid rgba(15,35,64,0.08)', marginBottom: 12 }}>{actividad}</div>
+                )}
+                </div>
+                {/* Ficha grande: columna propia (con su propio scroll) para Información y Actividad. */}
+                {grande && (
+                  <aside className="ep-ficha-rail" aria-label="Información y actividad de la tarea" style={{ width: 380, flexShrink: 0, borderLeft: '1px solid rgba(15,35,64,0.08)', background: '#FBFAF6', overflowY: 'auto', padding: '18px 22px 20px' }}>
+                    {actividad}
+                  </aside>
+                )}
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '13px 26px', borderTop: '1px solid rgba(15,35,64,0.08)', flexWrap: 'wrap', flexShrink: 0, background: '#fff' }}>
@@ -9291,7 +9356,7 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
             </div>
     )
     return opts.docked ? card : (
-      <div onClick={opts.onClose} style={{ position: 'fixed', inset: 0, zIndex: 82, background: 'rgba(10,22,42,0.5)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px', overflow: 'auto' }}>
+      <div onClick={opts.onClose} style={{ position: 'fixed', inset: 0, zIndex: 82, background: grande ? 'rgba(10,22,42,0.5)' : 'rgba(10,22,42,0.28)', backdropFilter: grande ? 'blur(3px)' : 'none', display: 'flex', alignItems: 'center', justifyContent: grande ? 'center' : 'flex-end', padding: grande ? '20px' : 0, overflow: 'auto' }}>
         {card}
       </div>
     )
@@ -10337,7 +10402,7 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
                 <span style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.2em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.55)' }}>Tareas</span>
                 <span style={{ fontSize: 11, color: 'rgba(20,35,61,0.55)' }}>{pendCount(featured)} activas · {fDone} terminadas</span>
                 <span style={{ flex: 1 }} />
-                <button onClick={() => openTaskEdit(featured.id, null)} style={{ cursor: 'pointer', border: '1px solid rgba(194,147,58,0.35)', background: 'rgba(194,147,58,0.10)', color: '#A87A2C', borderRadius: 8, padding: '5px 10px', fontSize: 11, fontWeight: 700 }}>+ Tarea</button>
+                <button onClick={() => openTaskEdit(featured.id, null, ubicacionDeFiltro(featured.id, epicFeatureFilter, epicIniciativaFilter))} style={{ cursor: 'pointer', border: '1px solid rgba(194,147,58,0.35)', background: 'rgba(194,147,58,0.10)', color: '#A87A2C', borderRadius: 8, padding: '5px 10px', fontSize: 11, fontWeight: 700 }}>+ Tarea</button>
               </div>
 
               {pendCount(featured) > 0 && (
@@ -10998,7 +11063,7 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
                             {activeEpics.map(x => {
                               const on = x.id === taskEditTarget
                               return (
-                                <button key={x.id} type="button" onClick={() => setTaskEditTarget(x.id)} aria-pressed={on} title={x.name}
+                                <button key={x.id} type="button" onClick={() => { setTaskEditTarget(x.id); setTaskDraft(d => d.featureId && !(x.features || []).some(f => f.id === d.featureId) ? { ...d, featureId: undefined, iniciativaId: undefined } : d) }} aria-pressed={on} title={x.name}
                                   style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', borderRadius: 99, padding: '6px 11px', font: '700 12px var(--font-ui)', transition: 'background .12s, border-color .12s',
                                     border: on ? `1.5px solid ${x.color}` : '1px solid rgba(15,35,64,0.14)',
                                     background: on ? hexA(x.color, 0.12) : '#fff',
@@ -11440,6 +11505,15 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
                 </div>
                 </div>
 
+                {/* Información y Actividad de la tarea guardada (no del borrador): lo mismo que en su ficha. */}
+                {!isNew && (() => {
+                  const guardada = taskEdit.tid ? findTask(taskEdit.epicId, taskEdit.tid)?.t : undefined
+                  return guardada ? (
+                    <div style={{ marginTop: 18, paddingTop: 18, borderTop: '1px solid rgba(15,35,64,0.08)' }}>
+                      <ActividadTarea task={guardada} variante="seccion" epicas={epics.map(x => ({ id: x.id, name: x.name, color: x.color, features: x.features }))} nombreTarea={id => findTaskById(id)?.t.t} />
+                    </div>
+                  ) : null
+                })()}
                 </div>
 
                 <div style={{ display: 'flex', gap: 10, padding: '13px 26px', borderTop: '1px solid rgba(15,35,64,0.08)', flexShrink: 0, background: '#fff', flexWrap: 'wrap' }}>

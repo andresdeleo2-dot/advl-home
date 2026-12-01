@@ -25,6 +25,7 @@ import { fechasClave, fechasClaveVisibles, plazoFechaClave, tonoFechaClave } fro
 import Confetti from '@/components/Confetti'
 import TaskLinks from '@/components/TaskLinks'
 import BreakButton from '@/components/BreakButton'
+import ActividadTarea from '@/components/epicas/ActividadTarea'
 
 const TASK_STATUSES = ['Por hacer', 'En curso', 'Esperando', 'Terminada']
 const PRIOS = ['alta', 'media', 'baja'] as const
@@ -2249,7 +2250,7 @@ export default function TiempoClient() {
             onStartTask={(t) => startTask({ epicaId: t.epicaId, task: t.task }, durByDiff(t.task))}
             onOpenTask={(tid) => { const tt = (allTasks || []).find(x => x.task.id === tid); if (tt) setEditTask({ epicaId: tt.epicaId, epicaName: tt.epicaName, color: tt.color, task: { ...tt.task } }) }}
             onOpenRoutine={setRoutinePopT}
-            onNewTask={(epId) => { const e = epicasList.find(x => x.id === epId) || epicasList[0]; setEditTask({ creating: true, epicaId: e?.id || '', epicaName: e?.name || '', color: e?.color || '#b4653a', task: { id: uid(), t: '', status: 'Por hacer', due: '', note: '', plan: planDay, links: [] } }) }}
+            onNewTask={(epId, featId, iniId) => { const e = epicasList.find(x => x.id === epId) || epicasList[0]; const f = e && e.id === epId ? (e.features || []).find(x => x.id === featId) : undefined; const ini = f ? (f.iniciativas || []).find(x => x.id === iniId) : undefined; setEditTask({ creating: true, epicaId: e?.id || '', epicaName: e?.name || '', color: e?.color || '#b4653a', task: { id: uid(), t: '', status: 'Por hacer', due: '', note: '', plan: planDay, links: [], ...(f ? { featureId: f.id } : {}), ...(ini ? { iniciativaId: ini.id } : {}) } }) }}
             onWaiting={setWaitingT}
             onFollowUp={followUpWaitingT}
             waitingReady={waitingReadyRef.current}
@@ -4522,7 +4523,7 @@ function PlanDia({ day, today, onPickDay, tasks, routines, scheduled, worked, on
   onStartTask: (t: TodayTask) => void
   onOpenTask: (taskId: string) => void
   onOpenRoutine: (ref: { epicaId: string; rIdx: number }) => void
-  onNewTask: (epicaId?: string) => void
+  onNewTask: (epicaId?: string, featureId?: string, iniciativaId?: string) => void
   session: PlanSession | null
   onSessionStart: (startMin: number) => void
   allOpenTasks: TodayTask[] | null
@@ -4995,7 +4996,7 @@ function PlanDia({ day, today, onPickDay, tasks, routines, scheduled, worked, on
             <span style={{ fontSize: 12, color: '#a49b90' }}>{pendWork.length}</span>
           </div>
           {/* Nueva tarea + filtro por épica */}
-          <button onClick={() => onNewTask(epFilter || undefined)} style={{ alignSelf: 'flex-start', border: '1px dashed #ccc2b2', borderRadius: 999, padding: '8px 14px', fontSize: 13, color: '#8a4b28', cursor: 'pointer', background: 'transparent' }}>+ Nueva tarea{epFilter ? ` en ${planEpicas.find(e => e.id === epFilter)?.name || ''}` : ''}</button>
+          <button onClick={() => onNewTask(epFilter || undefined, featFilter && featFilter !== '__none__' ? featFilter : undefined, iniciativaFilter && iniciativaFilter !== '__none__' ? iniciativaFilter : undefined)} style={{ alignSelf: 'flex-start', border: '1px dashed #ccc2b2', borderRadius: 999, padding: '8px 14px', fontSize: 13, color: '#8a4b28', cursor: 'pointer', background: 'transparent' }}>+ Nueva tarea{epFilter ? ` en ${planEpicas.find(e => e.id === epFilter)?.name || ''}` : ''}</button>
           {planEpicas.length > 1 && (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
               <button onClick={() => pickEpFilter(null)} style={{ border: `1px solid ${!epFilter ? '#b4653a' : '#e7dfd2'}`, background: !epFilter ? '#f5ece2' : '#faf7f1', color: !epFilter ? '#8a4b28' : '#6b645b', borderRadius: 999, padding: '3px 10px', fontSize: 11.5, cursor: 'pointer' }}>Todas</button>
@@ -6011,6 +6012,13 @@ function TaskDetail({ info, epicas, allTasks, resumenReady, remindReady, comenta
 
           </div>
           </div>
+
+          {/* Información y Actividad: cuándo se creó, qué cambió y cuándo (igual que la ficha de Épicas). */}
+          {!creating && t.id && (
+            <div style={{ borderTop: '1px solid rgba(15,35,64,0.08)', paddingTop: 16, marginTop: 16 }}>
+              <ActividadTarea task={t} variante="seccion" epicas={epicas} nombreTarea={id => allTasks?.find(x => x.task.id === id)?.task.t} />
+            </div>
+          )}
 
           {/* Comenzar (contador). dur 0 = libre */}
           {!creating && (
