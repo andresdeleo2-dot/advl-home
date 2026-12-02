@@ -74,6 +74,13 @@ export async function GET() {
       description: e.description,
       htmlLink: e.htmlLink,
       hangoutLink: e.hangoutLink,
+      // Liga de videollamada de Meet/Zoom/Teams cuando viene como conferencia (no solo hangoutLink).
+      videoLink: ((e.conferenceData as { entryPoints?: { entryPointType?: string; uri?: string }[] } | undefined)?.entryPoints || []).find(p => p.entryPointType === 'video')?.uri,
+      // Invitados para el popup de la junta (sin los cuartos/recursos).
+      attendees: ((e.attendees as { email?: string; displayName?: string; responseStatus?: string; self?: boolean; resource?: boolean; organizer?: boolean }[] | undefined) || [])
+        .filter(a => !a.resource)
+        .map(a => ({ email: a.email, name: a.displayName, status: a.responseStatus, self: !!a.self, organizer: !!a.organizer })),
+      organizer: (e.organizer as { email?: string; displayName?: string } | undefined)?.displayName || (e.organizer as { email?: string } | undefined)?.email,
     })))
     .sort((a, b) => new Date(a.start).getTime() - new Date(b.start).getTime())
 
@@ -89,6 +96,9 @@ export async function GET() {
     location: prev.location || e.location,
     description: prev.description || e.description,
     hangoutLink: prev.hangoutLink || e.hangoutLink,
+    videoLink: prev.videoLink || e.videoLink,
+    attendees: prev.attendees.length ? prev.attendees : e.attendees,
+    organizer: prev.organizer || e.organizer,
     htmlLink: prev.htmlLink || e.htmlLink,
     color: prev.color || e.color,
   })

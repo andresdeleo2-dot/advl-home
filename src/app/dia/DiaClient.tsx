@@ -10,6 +10,7 @@ import { useDictado, juntar } from '@/lib/useDictado'
 import { Preguntale, SaludDia, TuSemana, type PanelExtra } from '@/app/panel/PanelDia'
 import { Bandeja, itemsDe, type CamposTarea, type AccionesBandeja } from './Bandeja'
 import { TuGente } from './TuGente'
+import Agenda, { type Evento } from './Agenda'
 import {
   obsidianUrl, saludEpicas, esperandoAOtros, racha, sumarDias, resolverPlan, diasHasta, textoRecordatorio,
   type DiaGet, type DiaData, type DiaTarjeta, type DiaDecision, type DiaPrioridad, type DiaRespuesta, type EstadoRespuesta, type SaludEpica, type DiaAprendido, type CerebroDatos, type CerebroTarea, type DiaSalud,
@@ -60,7 +61,6 @@ async function postJSON<T = { ok: boolean; error?: string }>(url: string, body: 
 
 type Modo = 'ritual' | 'tus3' | 'hoy' | 'noche' | 'semana' | 'boveda'   // ritual = bandeja «Por decidir»; tus3 = elegir tus 3
 type Cumple = { id: string; nombre: string; apodo?: string | null; cumple: string; celular?: string | null }
-type Evento = { id?: string; title?: string; start: string; end?: string; allDay?: boolean }
 type Aviso = { texto: string; deshacer?: () => void } | null
 
 /* ── Página ── */
@@ -1805,45 +1805,6 @@ function BotonMic({ d, grande }: { d: ReturnType<typeof useDictado>; grande?: bo
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
       {grande && <span>{d.escuchando ? 'Escuchando… toca para parar' : 'Dictar'}</span>}
     </button>
-  )
-}
-
-function Agenda({ eventos, hoy }: { eventos: Evento[] | null; hoy: string }) {
-  if (!eventos) return null
-  const ini = fechaDe(hoy).setHours(8, 0, 0, 0), fin = fechaDe(hoy).setHours(21, 0, 0, 0), total = fin - ini
-  const hoyEv = eventos.filter(e => !e.allDay && e.start && e.end && new Date(e.end).getTime() > ini && new Date(e.start).getTime() < fin)
-    .map(e => ({ ...e, a: Math.max(ini, new Date(e.start).getTime()), b: Math.min(fin, new Date(e.end!).getTime()) }))
-    .sort((x, y) => x.a - y.a)
-  // Reuniones que se enciman van en carriles (antes se pintaban una encima de otra).
-  const finCarril: number[] = []
-  const conCarril = hoyEv.map(e => {
-    let c = finCarril.findIndex(f => f <= e.a); if (c < 0) { c = finCarril.length; finCarril.push(0) }
-    finCarril[c] = e.b
-    return { ...e, carril: c }
-  })
-  const carriles = Math.max(1, finCarril.length)
-  const pos = (h: number) => `${((fechaDe(hoy).setHours(h, 0, 0, 0) - ini) / total) * 100}%`
-  const ahora = Date.now()
-  return (
-    <section>
-      <div className="md-lbl"><span>Tu agenda</span><span>{hoyEv.length ? `${hoyEv.length} ${hoyEv.length === 1 ? 'reunión' : 'reuniones'}` : 'sin reuniones'}</span></div>
-      <div className="md-agenda" aria-label="Agenda de 8 a 21 h">
-        {conCarril.map((e, i) => (
-          <div key={i} className="md-evento" title={`${e.title || 'Reunión'} · ${hora(e.start)}`} style={{ left: `${((e.a - ini) / total) * 100}%`, width: `${Math.max(1.5, ((e.b - e.a) / total) * 100)}%`, top: `${(e.carril / carriles) * 100}%`, bottom: 'auto', height: `${100 / carriles}%` }}>
-            <span>{e.title || 'Reunión'}</span>
-          </div>
-        ))}
-        {ahora > ini && ahora < fin && <div className="md-ahora-linea" style={{ left: `${((ahora - ini) / total) * 100}%` }} />}
-      </div>
-      <div className="md-meta md-mt4" style={{ position: 'relative', height: 16 }} aria-hidden>
-        {[8, 12, 16, 21].map(h => <span key={h} style={{ position: 'absolute', left: pos(h), transform: h === 8 ? 'none' : h === 21 ? 'translateX(-100%)' : 'translateX(-50%)' }}>{h}</span>)}
-      </div>
-      {hoyEv.length > 0 && (
-        <div className="md-mt8">
-          {hoyEv.slice(0, 4).map((e, i) => <div key={i} className="md-meta">{hora(e.start)} · {e.title || 'Reunión'}</div>)}
-        </div>
-      )}
-    </section>
   )
 }
 
