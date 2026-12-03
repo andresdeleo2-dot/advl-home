@@ -2,7 +2,7 @@
 
 *Armado el 2026-12-03 sobre el commit e131269.*
 
-**Avance:** Paso 0 y Paso 1 hechos (f3ae69d). Paso 2 hecho en su parte de datos (74a53a5, ver su nota). Paso 3 partido en 3a, 3b y 3c; hecho el 3a (acciones de tarea). Sigue el 3b.
+**Avance:** Paso 0 y Paso 1 hechos (f3ae69d). Paso 2 hecho en su parte de datos (74a53a5, ver su nota). Paso 3 partido en 3a, 3b y 3c; hechos el 3a (acciones de tarea, 22cdf23) y el 3b (ficha y editor de la tarea). Sigue el 3c.
 
 ## Por qué
 
@@ -66,8 +66,8 @@ Lo que ya está separado: `epicas/core.tsx` (constantes y funciones puras), `Fea
 > **Corrección al medir (2026-12-03):** `renderEditor` es el editor de la **épica**, no el de la tarea. El editor completo de la tarea es JSX suelto en el `return` (`{taskEdit && …}`, unas 580 líneas), y la ficha (`renderTaskDetail`, unas 725) usa 54 acciones de tarea que también usa el resto de la página. Por eso el Paso 3 se parte en tres:
 >
 > - **3a · Acciones de tarea (hecho):** `epicas/useAccionesTarea.tsx`, con `useAccionesTarea(datos, ui)` y 61 funciones (unas 600 líneas, idénticas al original). `ui` es el estado de pantalla que leen o cambian (25 valores: `today`, `viewDate`, `setTaskEdit`, `setTaskDraft`, `draftCacheRef`, `setPrioMenu`…). Para poder crearlo temprano se subieron `activeEpics`, `draftCacheRef` y `editOpenSnapshotRef`; un chequeo con el compilador confirma que nada se usa antes de declararse al pintar. `FEATURE_COLORS` pasó a `estilos.tsx`.
-> - **3b · La ficha y el editor de la tarea:** `renderTaskDetail`, el editor completo (`taskEdit`), el popup de subtarea y la ficha de persona → `epicas/FichaTarea.tsx`. Toma datos y acciones por contexto, y su propio estado (`taskLinksOpen`, `logExpanded`, `logPop`, `subSort`, `newSubtask`, `newComment`, `editingComment`, `estCustomId`…).
-> - **3c · FichaSuelta:** `useEpicas` + `useAccionesTarea` + `FichaTarea` con el estado mínimo, y `DiaClient`/`RoadmapClient` la cargan en vez de todo el dashboard.
+> - **3b · La ficha y el editor de la tarea (hecho):** el bloque suelto del final del JSX (popup de subtarea, ficha, ficha de persona y editor completo de la tarea) se envolvió primero en `renderFicha()` sin tocar su contenido. Después `renderFicha`, `renderTaskDetail`, `closeTaskEdit`, `saveTask`, `deleteTask`, `patchSubtask` y `baselineDraft` (unas 1,500 líneas idénticas al original) pasaron a `epicas/FichaTarea.tsx`, con `useFichaTarea(datos, acciones, ui)`. Como en el 3a, no guarda estado propio: `ui` (tipo `UiFicha`) trae los 44 valores de pantalla que lee o cambia (`taskView`, `taskEdit`, `taskDraft`, `subPop`, `personaDetail`, `fichaTam`, `focus`, `logExpanded`, `newComment`…). El hook se crea justo antes del `return`; un chequeo con la API de TypeScript que sigue las llamadas confirma que nada lo usa antes al pintar (y se probó que sí detecta un uso adelantado).
+> - **3c · FichaSuelta:** `useEpicas` + `useAccionesTarea` + `useFichaTarea` con el estado mínimo que piden `UiAcciones` y `UiFicha` (y los efectos de la ficha que hoy viven en `EpicasDashboard`: cerrar al Roadmap con la promesa de escrituras, abrir enlaces al cambiar de tarea, tamaño de ficha guardado), y `DiaClient`/`RoadmapClient` la cargan en vez de todo el dashboard.
 
 ### Paso 4 · Una vista por archivo (de una en una, en este orden)
 Cada vista se lleva sus `render…`, su estado de filtros y orden y sus efectos:
