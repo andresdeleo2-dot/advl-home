@@ -1,6 +1,8 @@
 # Plan: partir `EpicasDashboard.tsx` en piezas
 
-*Armado el 2026-12-03 sobre el commit e131269. Todavía no se ha tocado nada del código.*
+*Armado el 2026-12-03 sobre el commit e131269.*
+
+**Avance:** Paso 0 y Paso 1 hechos (f3ae69d). Paso 2 hecho en su parte de datos (ver la nota del Paso 2). Sigue el Paso 3.
 
 ## Por qué
 
@@ -52,6 +54,8 @@ Lo que ya está separado: `epicas/core.tsx` (constantes y funciones puras), `Fea
 - Crear `epicas/EpicasCtx.tsx` con el contexto y con `abrirTarea(eId, tid)` y `abrirPersona(...)`, porque la ficha se abre desde casi todos lados.
 - `EpicasDashboard` usa el hook y envuelve todo con el contexto. Todavía no se mueve ninguna vista.
 - Riesgo: es el paso más delicado, porque `patchEpic` es el único punto de escritura (historial de plan, sincronización con `tareas`, deshacer). Se mueve sin cambiar una línea de su lógica.
+
+> **Cómo quedó (2026-12-03):** el hook y el contexto viven juntos en `epicas/useEpicas.ts` (`useEpicas`, `EpicasCtx`, `useEpicasCtx`, el tipo `Snap`). Tiene las épicas, `loadEpics` con sus dos efectos (al montar y al volver a la pestaña), los 17 `xReady`, `patchEpic`, `snapshot`/`restore`/`undoToast`, `showToast` y el aviso. Estas funciones ahora son estables (`useCallback` con `[]`): solo leen refs y setters, y ninguna lista de dependencias las usaba, así que no cambia el comportamiento. `today`, las acciones de tarea, `abrirTarea` y `abrirPersona` **no** se movieron todavía, porque dependen de estado de pantalla (`taskView`, `featuredId`…). Se pasan al contexto en el Paso 3, cuando la ficha sea la primera pieza que las necesite desde fuera.
 
 ### Paso 3 · La ficha de la tarea (el que más se nota)
 - `renderEditor` + `renderTaskDetail` + el popup de subtarea → `epicas/FichaTarea.tsx`, con su estado (`taskDraft`, `taskEditTarget`, `fichaTam`, etc.).
