@@ -17,6 +17,8 @@ export const abrirPaso = (iniId: string, set: () => void, centrar = false) => {
   if (centrar) el.scrollIntoView({ block: 'center' })
   el.focus({ preventScroll: centrar })
 }
+// Paleta para el color auto-asignado de un Feature nuevo (misma paleta que las épicas semilla).
+export const FEATURE_COLORS = ['#C2933A', '#3E8E8E', '#2E5A9E', '#7A6FB0', '#5B6B86', '#B07A56']
 /* ─── Plazos y duraciones a la vista ────────────────────────────
    Toda fecha de la app debe decir, al lado, CUÁNTO falta o CUÁNTO dura — en días,
    semanas o meses según la magnitud. La regla vive en core (plazoLabel/duracionLabel);

@@ -2,7 +2,7 @@
 
 *Armado el 2026-12-03 sobre el commit e131269.*
 
-**Avance:** Paso 0 y Paso 1 hechos (f3ae69d). Paso 2 hecho en su parte de datos (ver la nota del Paso 2). Sigue el Paso 3.
+**Avance:** Paso 0 y Paso 1 hechos (f3ae69d). Paso 2 hecho en su parte de datos (74a53a5, ver su nota). Paso 3 partido en 3a, 3b y 3c; hecho el 3a (acciones de tarea). Sigue el 3b.
 
 ## Por qué
 
@@ -62,6 +62,12 @@ Lo que ya está separado: `epicas/core.tsx` (constantes y funciones puras), `Fea
 - Crear `epicas/FichaSuelta.tsx`: la ficha con su propio `EpicasCtx`, sin la página. Es la que hoy se logra montando todo el dashboard con `ficha=`.
 - Cambiar `DiaClient.tsx` y `RoadmapClient.tsx` para que hagan `lazy(() => import('@/components/epicas/FichaSuelta'))`, respetando el mismo contrato `FichaEmbebida`, incluida la promesa de escrituras en `onClose`.
 - Resultado: `/dia` y `/roadmap` bajan mucho menos código, y la ficha se puede mejorar sin abrir el archivo gigante.
+
+> **Corrección al medir (2026-12-03):** `renderEditor` es el editor de la **épica**, no el de la tarea. El editor completo de la tarea es JSX suelto en el `return` (`{taskEdit && …}`, unas 580 líneas), y la ficha (`renderTaskDetail`, unas 725) usa 54 acciones de tarea que también usa el resto de la página. Por eso el Paso 3 se parte en tres:
+>
+> - **3a · Acciones de tarea (hecho):** `epicas/useAccionesTarea.tsx`, con `useAccionesTarea(datos, ui)` y 61 funciones (unas 600 líneas, idénticas al original). `ui` es el estado de pantalla que leen o cambian (25 valores: `today`, `viewDate`, `setTaskEdit`, `setTaskDraft`, `draftCacheRef`, `setPrioMenu`…). Para poder crearlo temprano se subieron `activeEpics`, `draftCacheRef` y `editOpenSnapshotRef`; un chequeo con el compilador confirma que nada se usa antes de declararse al pintar. `FEATURE_COLORS` pasó a `estilos.tsx`.
+> - **3b · La ficha y el editor de la tarea:** `renderTaskDetail`, el editor completo (`taskEdit`), el popup de subtarea y la ficha de persona → `epicas/FichaTarea.tsx`. Toma datos y acciones por contexto, y su propio estado (`taskLinksOpen`, `logExpanded`, `logPop`, `subSort`, `newSubtask`, `newComment`, `editingComment`, `estCustomId`…).
+> - **3c · FichaSuelta:** `useEpicas` + `useAccionesTarea` + `FichaTarea` con el estado mínimo, y `DiaClient`/`RoadmapClient` la cargan en vez de todo el dashboard.
 
 ### Paso 4 · Una vista por archivo (de una en una, en este orden)
 Cada vista se lleva sus `render…`, su estado de filtros y orden y sus efectos:
