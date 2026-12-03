@@ -17,10 +17,10 @@ import {
 } from '@/lib/dia'
 
 /* La ficha de una tarea es LA MISMA que en Épicas y el Roadmap (resumen, feature, fechas, subtareas, bitácora,
-   Comenzar/Terminar…): se monta Épicas en «modo ficha», encima de Mi día, sin salir de aquí. Carga perezosa;
+   Comenzar/Terminar…): se monta la ficha suelta de Épicas (epicas/FichaSuelta, sin la página), encima de Mi día, sin salir de aquí. Carga perezosa;
    si la descarga falla, se manda a Épicas con la tarea abierta. */
 type FichaProps = { initialEpics: Epica[]; ficha: { eId: string; tid: string; onClose: (escrituras?: Promise<unknown>) => void } }
-const FichaEpicas = lazy<React.ComponentType<FichaProps>>(() => import('@/components/EpicasDashboard')
+const FichaEpicas = lazy<React.ComponentType<FichaProps>>(() => import('@/components/epicas/FichaSuelta')
   .then(m => ({ default: m.default as unknown as React.ComponentType<FichaProps> }))
   .catch(() => ({ default: ({ ficha }: FichaProps) => { if (typeof window !== 'undefined') window.location.assign(`/epicas?e=${ficha.eId}&t=${ficha.tid}`); return null } })))
 

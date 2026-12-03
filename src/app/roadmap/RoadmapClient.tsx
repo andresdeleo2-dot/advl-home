@@ -19,10 +19,10 @@ import TareasRoadmap from './TareasRoadmap'
 import CalendarioRoadmap, { type ZoomCal } from './CalendarioRoadmap'
 
 /* El popup de una tarea es EL MISMO que el de Épicas (la ficha completa: resumen, feature, iniciativa, fechas, subtareas,
-   bitácora…): se monta el propio componente de Épicas en «modo ficha» (sin su página). Carga perezosa: el código de Épicas
-   sólo se descarga al abrir la primera tarea. Si la descarga falla, se manda a Épicas con la tarea abierta. */
+   bitácora…): se monta la ficha suelta de Épicas (epicas/FichaSuelta: la misma ficha, sin la página). Carga perezosa: su
+   código sólo se descarga al abrir la primera tarea. Si la descarga falla, se manda a Épicas con la tarea abierta. */
 type FichaProps = { initialEpics: Epica[]; ficha: { eId: string; tid: string; onClose: (escrituras?: Promise<unknown>) => void } }
-const FichaEpicas = lazy<React.ComponentType<FichaProps>>(() => import('@/components/EpicasDashboard')
+const FichaEpicas = lazy<React.ComponentType<FichaProps>>(() => import('@/components/epicas/FichaSuelta')
   .then(m => ({ default: m.default as unknown as React.ComponentType<FichaProps> }))
   .catch(() => ({ default: ({ ficha }: FichaProps) => { if (typeof window !== 'undefined') window.location.assign(`/epicas?e=${ficha.eId}&t=${ficha.tid}`); return null } })))
 

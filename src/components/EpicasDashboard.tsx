@@ -9,7 +9,6 @@ import BreakButton from '@/components/BreakButton'
 import type { Persona, Vida } from '@/lib/persona-card'
 import Link from 'next/link'
 import type { Epica, EpicaMilestone, EpicaRoutine, EpicaTask, EpicaLink, EpicaProgressEntry, EpicaFeature, Iniciativa, ObjetivoUnit } from '@/lib/supabase'
-import { useFocusSession } from './FocusSession'
 import { FeatureLinksStrip, LinkPillRow, linkDomain } from './epicas/FeatureLinks'
 import SiguientePaso, { MarcaSinPaso, SiguientePasoStyles, useRecienCreadas } from './epicas/SiguientePaso'
 import RevisionSemanal, { type RevFeature, type RevIni, type RevObjetivo, type RevSinFeature, type RevSinPaso, type RevTarea } from './epicas/RevisionSemanal'
@@ -24,10 +23,11 @@ import TopBar from './epicas/TopBar'
 import { useEpicas, EpicasCtx } from './epicas/useEpicas'
 import { useAccionesTarea } from './epicas/useAccionesTarea'
 import { useFichaTarea } from './epicas/FichaTarea'
+import { useFocoEpicas } from './epicas/useFocoEpicas'
 import { epicLastActivity, planKey, dayPlansOf, dayPlanFor, difForDay, estMinForDay, doneOnDay, investedMinOf, lastProgressDay, isMultiDay, STRIP_BACK, STRIP_LEN, applyPlanStatus, relocateDayPlan, sameLink, fechaSensata, DRAFT_CACHE_KEY, ACTIVE_ORDER } from './epicas/planDia'
 import { conNulos, cambios, mergeById, syncFeaturesAndObjetivos } from './epicas/sincronizar'
 import { FEATURE_COLORS, abrirPaso, renderPlazoChip, renderQuickAddRow, lbl, inpBig, inpSmall, inpNarrow, monoInp, dateInp, delBtn, addBtn, UNIT_OPTS, tipoChip, INICIATIVA_ESTADOS, objEyebrow, OBJ_TASK_COLS, objChip, cardEd, secHead } from './epicas/estilos'
-import { goldBtn, RichText, PencilIcon, ArrowIcon, RefreshIcon, DbIcon } from './epicas/ui'
+import { AvisoFlotante, goldBtn, RichText, PencilIcon, ArrowIcon, RefreshIcon, DbIcon } from './epicas/ui'
 import { estMinOf, SORT_KEYS, nextSort, sortRows, TIME_PRESETS, fmtEst, fmtCustom, parseEst, type SortSpec } from './epicas/orden'
 import { subirCalificacion, traerCalificaciones, juntarCalificaciones } from '@/lib/calificacionDia'
 import BirthdayCelebration from './BirthdayCelebration'
@@ -136,7 +136,7 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
     epics, setEpics, epicsRef, loading, loadError, loadEpics,
     toast, setToast, showToast, patchEpic, snapshot, undoToast,
     writeChain, featLinksQ, featLinksClock, modalOpenRef, ordenReady, remindReady,
-    comentariosReady, resumenReady, estMinReady, dayPlansReady, waitingReady, waitingTaskReady,
+    estMinReady, dayPlansReady, waitingReady, waitingTaskReady,
     weekBudgetReady, featuresReady, iniciativasTableReady, iniciativaIdReady,
   } = datos
   const [editing, setEditing] = useState<EpicDraft | null>(null)
@@ -568,78 +568,7 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
      en /tiempo. Al terminar, escribimos el tiempo a la bitácora de la tarea (y la
      cerramos si "✓ y hecha") con las mismas rutas de Épicas.
      Se declara ANTES de anyModal para poder pausar el refresco mientras el Modo foco edita. */
-  const focus = useFocusSession({
-    onFinishTask: (epicaId, taskId, info) => {
-      // Resolver por taskId en TODAS las épicas: la tarea pudo moverse de épica durante la sesión.
-      const ep = epicsRef.current.find(e => e.tasks.some(t => t.id === taskId)); if (!ep) return
-      const tasks = clone(ep.tasks)
-      const ti = tasks.findIndex(t => t.id === taskId); if (ti < 0) return
-      const entry = { d: info.day, note: info.note, pct: tasks[ti].progress, min: info.minutes, logId: info.logId } as EpicaProgressEntry
-      tasks[ti].progressLog = [...(tasks[ti].progressLog || []), entry]
-      if (info.markDone) applyComplete(tasks[ti])
-      patchEpic(ep.id, { tasks })
-    },
-    onFinishRoutine: (epicaId, rIdx, day) => {
-      const ep = epicsRef.current.find(e => e.id === epicaId); if (!ep) return
-      const routines = clone(ep.routines); const r = routines[rIdx]; if (!r) return
-      const monday = mondayISO(day); const di = (new Date(day + 'T00:00:00').getDay() + 6) % 7
-      if (!r.weeks) r.weeks = {}
-      const wk = (r.weeks[monday] && r.weeks[monday].length === 7) ? [...r.weeks[monday]] : [false, false, false, false, false, false, false]
-      wk[di] = true            // idempotente: marcar hecho, nunca desmarcar
-      r.weeks[monday] = wk
-      if (monday === mondayISO(todayISO())) r.days = wk
-      patchEpic(ep.id, { routines })
-    },
-    priorMinFor: (taskId) => {
-      for (const e of epicsRef.current) {
-        const t = e.tasks.find(x => x.id === taskId)
-        if (t) return (t.progressLog || []).reduce((s, l) => s + (typeof (l as { min?: number }).min === 'number' ? (l as { min?: number }).min! : 0), 0)
-      }
-      return 0
-    },
-    todayMinFor: (taskId) => {
-      const d0 = todayISO()
-      for (const e of epicsRef.current) {
-        const t = e.tasks.find(x => x.id === taskId)
-        if (t) return (t.progressLog || []).reduce((s, l) => s + ((l.d === d0 && typeof (l as { min?: number }).min === 'number') ? (l as { min?: number }).min! : 0), 0)
-      }
-      return 0
-    },
-    plannedMinFor: (taskId) => {
-      for (const e of epicsRef.current) { const t = e.tasks.find(x => x.id === taskId); if (t) return estMinOf(t) }
-      return 0
-    },
-    taskFor: (taskId) => {
-      for (const e of epicsRef.current) { const t = e.tasks.find(x => x.id === taskId); if (t) return t }
-      return null
-    },
-    onPatchTask: (taskId, patch) => {
-      // Gates: no escribir columnas cuya migración no esté corrida (un 500 revierte TODO el write).
-      // Devuelve boolean: false = NO se aplicó (gate sin migración) → el widget no limpia el input.
-      if ('comentarios' in patch && !comentariosReady.current) { showToast('Corre sql/epicas-07-comentarios.sql para usar comentarios', true); return false }
-      if ('resumen' in patch && !resumenReady.current) { showToast('Corre la migración de `resumen` para editarlo aquí', true); return false }
-      if ('remindAt' in patch && !remindReady.current) { showToast('Corre sql/epicas-06-remind.sql para recordatorios', true); return false }
-      const ep = epicsRef.current.find(e => e.tasks.some(t => t.id === taskId)); if (!ep) return false
-      const tasks = clone(ep.tasks)
-      const ti = tasks.findIndex(t => t.id === taskId); if (ti < 0) return false
-      tasks[ti] = { ...tasks[ti], ...patch }
-      // Cambiar la fecha "Hacer" (plan) debe reasignar planOrder/priority/estado como las demás rutas.
-      if ('plan' in patch) {
-        const plan = patch.plan || ''
-        if (plan) {
-          if (!tasks[ti].priority) tasks[ti].priority = prioFromDue(tasks[ti].due)
-          if (ep.tasks[ti].plan !== plan || tasks[ti].planOrder == null) tasks[ti].planOrder = maxPlanOrderFor(plan) + 1000
-          applyPlanStatus(tasks[ti], plan)
-        } else {
-          delete tasks[ti].plan; delete tasks[ti].priority; delete tasks[ti].planOrder
-          applyPlanStatus(tasks[ti], '')
-        }
-      }
-      patchEpic(ep.id, { tasks })
-      return true
-    },
-    onToast: (msg) => showToast(msg),
-  })
+  const focus = useFocoEpicas(datos, acciones)
 
   const anyModal = !!(editing || taskEdit || taskView || routineStat || pickerOpen || focus.busy || dayCloseOpen || weekCloseOpen || triageOpen || objsOpen || diaryOpen)
   useEffect(() => { modalOpenRef.current = anyModal }, [anyModal])
@@ -9734,14 +9663,7 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
 
       {dcCelebrate && <Confetti count={140} zIndex={9999} />}
       {/* Con la Revisión semanal arriba, el toast va dentro de su hoja (aquí taparía sus filas). */}
-      {toast && !(weekCloseOpen && !taskView && !taskEdit) && (
-        <div className="ep-abovenav" style={{ position: 'fixed', bottom: 22, left: '50%', transform: 'translateX(-50%)', zIndex: 80, background: toast.error ? '#B0522E' : '#16365F', color: '#fff', padding: '11px 18px', borderRadius: 12, fontSize: 13, fontWeight: 600, boxShadow: '0 16px 30px -14px rgba(8,18,36,.6)', display: 'flex', alignItems: 'center', gap: 14 }}>
-          <span>{toast.msg}</span>
-          {toast.action && (
-            <button onClick={() => { const fn = toast.action!.fn; setToast(null); fn() }} style={{ border: 'none', background: 'transparent', color: '#E7C56B', fontWeight: 800, fontSize: 13, cursor: 'pointer', padding: 0, fontFamily: 'inherit' }}>{toast.action.label}</button>
-          )}
-        </div>
-      )}
+      {toast && !(weekCloseOpen && !taskView && !taskEdit) && <AvisoFlotante toast={toast} setToast={setToast} />}
     </div>
     </EpicasCtx.Provider>
   )
