@@ -1,0 +1,111 @@
+# Plan: partir `EpicasDashboard.tsx` en piezas
+
+*Armado el 2026-12-03 sobre el commit e131269. Todavía no se ha tocado nada del código.*
+
+## Por qué
+
+- `src/components/EpicasDashboard.tsx` tiene **12,750 líneas**. Casi todo (líneas 142 a 12,363) es **un solo componente** con 186 `useState`, 40 `useEffect`, 28 `useMemo` y unas 45 funciones `render…` que comparten todo ese estado.
+- Cada cambio a Épicas obliga a Claude a buscar y leer pedazos grandes de ese archivo. Eso es lo que más tokens gasta, y también lo que más se equivoca, porque una variable sirve para varias vistas.
+- **Mi día (`/dia`) y Roadmap cargan el archivo completo** (`lazy(() => import('@/components/EpicasDashboard'))`) solo para mostrar la ficha de una tarea. Separar la ficha hace que esas páginas abran más rápido.
+
+## Cómo está hoy (mapa por líneas)
+
+| Pedazo | Líneas | Tamaño aprox. |
+|---|---|---|
+| Estado y acciones base (épicas, toast, `patchEpic`, deshacer, cierre de día y semana) | 142–1,422 | 1,280 |
+| Filtros, estimados, siguiente paso, objetivos, iniciativas, chips de feature | 1,422–3,700 | 2,280 |
+| Filas de tarea, menús, calendario del mes, tira de días, filas del plan | 3,700–5,163 | 1,460 |
+| Plan de la semana, sprint y ajuste | 5,189–6,002 | 810 |
+| Tabla por día y filtros del tablero | 6,002–6,233 | 230 |
+| Resumen | 6,233–6,829 | 600 |
+| Enfoque de hoy | 6,829–7,604 | 775 |
+| Buscador, tablero, backlog y tabla de épicas | 7,604–8,240 | 640 |
+| **Editor completo y ficha de la tarea** | 8,240–9,370 | 1,130 |
+| Detalle maestro | 9,370–9,538 | 170 |
+| Pantalla principal: enfoque, backlog, resumen, selector, **épica destacada** (9,673–10,575), lista | 9,538–10,723 | 1,190 |
+| Popups: objetivos, burndown, vistazo de épica, subtarea, persona, **cierre del día** | 10,723–12,363 | 1,640 |
+| Piezas sueltas al final: `CapturaDia`, `TopBar`, `sortRows`, presets, `ProgressSlider`, `RichText`, íconos | 12,364–12,750 | 390 |
+
+Lo que ya está separado: `epicas/core.tsx` (constantes y funciones puras), `FeatureLinks`, `SiguientePaso`, `RevisionSemanal`, `ActividadTarea`, `FocusSession`.
+
+## La idea
+
+1. **Mover el código tal cual, sin reescribirlo.** Cada paso es «cortar y pegar», más los ajustes mínimos para que compile. Nada de mejoras mientras se parte.
+2. **Un «contexto» con lo que todas las vistas comparten.** Las funciones `render…` no se pueden sacar solas porque leen el estado del componente. Primero se pasa lo común a un hook (`useEpicas`) que se reparte por un contexto (`EpicasCtx`). Así cada vista lo pide directo, sin pasar 30 props.
+3. **Cada vista se queda con su propio estado.** Por ejemplo, `planSort` y `planFilter` se van con el Enfoque, y `boardSort` y `boardView` con el tablero. Así el archivo principal deja de tener 186 `useState`.
+4. **Un paso = un commit = una publicación.** Después de cada paso: `npx tsc --noEmit` y `next build`, recorrer la lista de prueba de abajo, `git push origin HEAD:main`, y Andrés lo revisa en vivo.
+
+## Pasos
+
+### Paso 0 · Red de seguridad (corto)
+- Medir antes: tamaño del archivo que baja `/dia` y `/epicas` (salida de `next build`) y cuántas líneas tiene cada archivo.
+- Escribir la lista de prueba a mano (abajo) y, si conviene, un script de Playwright de humo que abra `/epicas`, `/dia` y `/roadmap` y revise que no haya errores en la consola. Hoy no hay pruebas automáticas.
+- **Mientras dure el plan, nada de funciones nuevas en Épicas**, o se hacen después de que su pieza ya esté separada.
+
+### Paso 1 · Lo que no tiene estado (fácil, sin riesgo)
+- Sacar las piezas del final a `src/components/epicas/`: `CapturaDia.tsx`, `TopBar.tsx`, `ui.tsx` (`ProgressSlider`, `RichText`, íconos, `goldBtn`) y `orden.ts` (`sortRows`, `SORT_KEYS`, `nextSort`, `EST_PRESETS`, `TIME_PRESETS`, `fmtEst`, `parseEst`).
+- Buscar dentro del componente las funciones que **no** usan estado (formatos, cálculos de fechas) y pasarlas a `core.tsx` o a `src/lib`.
+- Resultado: unas 500 a 800 líneas menos, sin cambiar nada de lo que se ve.
+
+### Paso 2 · El contexto compartido (la pieza clave)
+- Crear `epicas/useEpicas.ts` con: `epics`/`setEpics`, la carga y recarga, `patchEpic`, `snapshot`/`restore`, `showToast`/`undoToast`, `today`, y las acciones de tarea que usan casi todas las vistas (planear para un día, cambiar estado, prioridad, avance, archivar, mover de épica).
+- Crear `epicas/EpicasCtx.tsx` con el contexto y con `abrirTarea(eId, tid)` y `abrirPersona(...)`, porque la ficha se abre desde casi todos lados.
+- `EpicasDashboard` usa el hook y envuelve todo con el contexto. Todavía no se mueve ninguna vista.
+- Riesgo: es el paso más delicado, porque `patchEpic` es el único punto de escritura (historial de plan, sincronización con `tareas`, deshacer). Se mueve sin cambiar una línea de su lógica.
+
+### Paso 3 · La ficha de la tarea (el que más se nota)
+- `renderEditor` + `renderTaskDetail` + el popup de subtarea → `epicas/FichaTarea.tsx`, con su estado (`taskDraft`, `taskEditTarget`, `fichaTam`, etc.).
+- Crear `epicas/FichaSuelta.tsx`: la ficha con su propio `EpicasCtx`, sin la página. Es la que hoy se logra montando todo el dashboard con `ficha=`.
+- Cambiar `DiaClient.tsx` y `RoadmapClient.tsx` para que hagan `lazy(() => import('@/components/epicas/FichaSuelta'))`, respetando el mismo contrato `FichaEmbebida`, incluida la promesa de escrituras en `onClose`.
+- Resultado: `/dia` y `/roadmap` bajan mucho menos código, y la ficha se puede mejorar sin abrir el archivo gigante.
+
+### Paso 4 · Una vista por archivo (de una en una, en este orden)
+Cada vista se lleva sus `render…`, su estado de filtros y orden y sus efectos:
+
+1. `vistas/Backlog.tsx`: backlog, edición tipo Excel, edición en bloque, tablero y tabla de épicas (unas 640 líneas).
+2. `vistas/Resumen.tsx`: resumen semanal (unas 600).
+3. `vistas/PlanSemana.tsx`: semana, sprint y ajuste (unas 810).
+4. `vistas/EnfoqueHoy.tsx`: enfoque, tira de días, calendario del mes, filas del plan, esperando y hechas (unas 1,500).
+5. `vistas/EpicaDestacada.tsx`: la épica destacada, objetivos, iniciativas, rutinas y archivadas (unas 1,700).
+6. `vistas/CierreDia.tsx`: el cierre del día con su vistazo y su popup (unas 600).
+7. `popups/*`: objetivos, burndown, vistazo de épica y persona.
+
+Las filas, chips y menús que usan varias vistas (`renderTaskRow`, `renderPlanRow`, `renderPrioPopover`, `renderRowMenu`, `renderMonthPopover`, chips de feature e iniciativa) se vuelven componentes en `epicas/ui/` la primera vez que una vista ya separada los necesite.
+
+### Paso 5 · Limpieza
+- `EpicasDashboard.tsx` queda como «el armado»: contexto, barra de arriba, el orden de las secciones y nada más. La meta es menos de unas 800 líneas, sin ningún archivo de Épicas de más de unas 1,500.
+- Anotar el mapa nuevo en `advl-home-arquitectura` (qué vive en cada archivo), para que el siguiente chat vaya directo al archivo correcto.
+
+## Lista de prueba después de cada paso
+
+- `/epicas` abre sin errores en la consola, con los datos reales.
+- Enfoque de hoy: planear una tarea, cambiar de día en la tira, arrastrar para reordenar, terminarla y deshacer.
+- Ficha: abrirla desde el enfoque, desde el backlog y desde la épica; editar estado, avance, subtarea y link (incluido uno de Obsidian); cerrar.
+- Backlog: filtro, orden, editar una celda y una acción en bloque.
+- Épica destacada: cambiar de épica, pestaña de Objetivos, marcar una rutina.
+- `/dia` y `/roadmap`: abrir la ficha de una tarea, cambiar algo, cerrarla y ver el cambio reflejado.
+- Celular (ancho de 375 px): `/epicas` y la ficha se ven bien.
+
+## Riesgos y cómo se cuidan
+
+| Riesgo | Cuidado |
+|---|---|
+| Una vista dependía de un estado de otra sin que se notara | Mover tal cual; si `tsc` marca una variable faltante, va al contexto y no se duplica |
+| Se pierden escrituras o el deshacer | `patchEpic`, `snapshot`/`restore` y los toasts se mueven sin cambiar su lógica; probar terminar y deshacer en cada paso |
+| La ficha en Mi día y Roadmap deja de avisar cuando ya guardó | Mantener el contrato `FichaEmbebida` exacto (la promesa en `onClose`) |
+| Preferencias guardadas (`PREFS_KEY`, localStorage) o ligas `?e=&t=` | Mismas llaves y mismos parámetros; no renombrar |
+| Más vueltas de pintado (más lento) | Contexto partido (datos y acciones aparte) y `useMemo` donde ya estaban |
+
+## Cuánto es
+
+- Paso 0 y Paso 1: una sesión.
+- Paso 2: una sesión, con cuidado.
+- Paso 3: una sesión.
+- Paso 4: entre 4 y 6 sesiones, una vista por sesión, y se puede parar en cualquier vista.
+- Paso 5: un rato.
+
+Cada paso deja la app funcionando y publicada, así que se puede pausar entre pasos sin dejar nada a medias.
+
+## Después (no es parte de este plan)
+
+`src/app/tiempo/TiempoClient.tsx` (6,271 líneas) tiene el mismo problema y le serviría el mismo tratamiento, aprovechando el contexto de Épicas para lo que comparten (sesión de foco, ficha de tarea).

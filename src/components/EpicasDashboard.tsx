@@ -9,7 +9,6 @@ import Confetti from '@/components/Confetti'
 import TaskLinks from '@/components/TaskLinks'
 import BreakButton from '@/components/BreakButton'
 import PushReminders from '@/components/PushReminders'
-import CommandPalette from '@/components/CommandPalette'
 import PersonaExpediente from '@/components/PersonaExpediente'
 import type { Persona, Vida } from '@/lib/persona-card'
 import Link from 'next/link'
@@ -23,16 +22,17 @@ import { MAX_FEATURE_LINKS } from '@/lib/features'
 import { iniEsDelFeature, cmpRoadmap, cmpFeature, ordenAlSoltar } from '@/lib/ordenRoadmap'
 import { reordenarSubconjunto } from '@/lib/ordenTareas'
 import { fechasClave, fechasClavePorDia, fechasClaveVisibles, plazoFechaClave, tonoFechaClave, ICONO_FECHA_CLAVE, type FechaClave } from '@/lib/hitos'
-import { parseCaptura, quitarToken, escaparToken, etiquetaFecha, normalizar, ICONO_TOKEN, type TokenCaptura, type Captura, type CapturaEpica } from '@/lib/captura'
-import SectionNav from './SectionNav'
+import { etiquetaFecha } from '@/lib/captura'
+import CapturaDia, { type CapturaNueva, type NotaCaptura } from './epicas/CapturaDia'
+import TopBar from './epicas/TopBar'
+import { epicLastActivity, planKey, dayPlansOf, dayPlanFor, difForDay, estMinForDay, doneOnDay, investedMinOf, lastProgressDay, isMultiDay, STRIP_BACK, STRIP_LEN, applyPlanStatus, relocateDayPlan, sameLink, fechaSensata, DRAFT_CACHE_KEY, editorSlice, ACTIVE_ORDER } from './epicas/planDia'
+import { conNulos, cambios, mergeById, syncFeaturesAndObjetivos } from './epicas/sincronizar'
+import { abrirPaso, renderPlazoChip, renderQuickAddRow, lbl, inpBig, inpSmall, inpNarrow, monoInp, dateInp, delBtn, addBtn, UNIT_OPTS, tipoChip, INICIATIVA_ESTADOS, objEyebrow, OBJ_TASK_COLS, objChip, cardEd, secHead } from './epicas/estilos'
+import { goldBtn, ProgressSlider, RichText, PencilIcon, ArrowIcon, RefreshIcon, DbIcon } from './epicas/ui'
+import { estMinOf, SORT_KEYS, nextSort, sortRows, EST_PRESETS, TIME_PRESETS, fmtEst, fmtCustom, parseEst, type SortSpec } from './epicas/orden'
 import ActividadTarea from './epicas/ActividadTarea'
 import { subirCalificacion, traerCalificaciones, juntarCalificaciones } from '@/lib/calificacionDia'
-import HeaderStats from './HeaderStats'
-import CumplesWidget from './CumplesWidget'
-import ExcepcionalesWidget from './ExcepcionalesWidget'
 import BirthdayCelebration from './BirthdayCelebration'
-import FavoritosStrip from './FavoritosStrip'
-import { WidgetsDropdown, SpecialsDropdown } from './HeaderWidgets'
 import {
   ARCHIVED,
   DAYNAMES,
@@ -79,7 +79,6 @@ import {
   plazoLabel,
   duracionLabel,
   featureStyle,
-  type Plazo,
   fmtDue,
   getRoutineWeek,
   greeting,
@@ -882,17 +881,6 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
     const mon = mondayISO(today), sun = addDays(mon, 6)
     return (e.tasks || []).reduce((s, t) => s + (t.progressLog || []).reduce((a, l) => a + ((l.d >= mon && l.d <= sun && typeof (l as { min?: number }).min === 'number') ? (l as { min?: number }).min! : 0), 0), 0)
   }
-  // Salud de la épica: último día con actividad (avance/cierre/ciclo recurrente) en cualquiera de sus tareas.
-  const epicLastActivity = (e: Epica): string => {
-    let m = ''
-    for (const t of e.tasks || []) {
-      if (t.status === ARCHIVED) continue
-      for (const l of t.progressLog || []) if (l.d > m) m = l.d
-      if (t.doneAt && t.doneAt > m) m = t.doneAt
-      for (const d of t.repeatDone || []) if (d > m) m = d
-    }
-    return m
-  }
   const daysSinceISO = (d: string): number | null => d ? Math.max(0, Math.floor((new Date(today + 'T00:00:00').getTime() - new Date(d + 'T00:00:00').getTime()) / 86400000)) : null
   // Mueve una LISTA de tareas (por épica+índice) a un día, con planOrder corrido único entre épicas.
   const moveTasksTo = (list: { e: Epica; i: number }[], dayISO: string, fromDay?: string): number => {
@@ -1429,7 +1417,6 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
       {workFilter && <button onClick={() => setWorkFilter('')} style={{ cursor: 'pointer', border: 'none', background: 'transparent', color: '#1F5A5A', fontSize: 11, fontWeight: 700 }}>Todas</button>}
     </div>
   )
-  const planKey = (eId: string, t: EpicaTask) => `${eId}:${t.id}`
   /** Resuelve una referencia estable (épica + id de tarea) al índice actual.
    *  Devuelve null si la tarea ya no existe: así una referencia abierta (modal,
    *  selección) simplemente deja de aplicar en vez de apuntar a otra tarea. */
@@ -1458,8 +1445,6 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
     const c = key.lastIndexOf(':')
     return findTaskRef(key.slice(0, c), key.slice(c + 1))
   }
-  // ── Sesiones por día (dayPlans): helpers de LECTURA. Definidos ANTES de planItems porque los usa. ──
-  const dayPlansOf = (t: EpicaTask): EpicaDayPlan[] => Array.isArray(t.dayPlans) ? t.dayPlans : []
   // Días en que la tarea está agendada = plan (día "primario") ∪ días de dayPlans. Para que la MISMA
   // tarea aparezca en CADA uno de esos días en las vistas Día/Ajuste/Semana.
   const taskDays = (t: EpicaTask): string[] => {
@@ -1476,11 +1461,6 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
     if (t.plan) s.add(t.plan)
     return [...s]
   }
-  const dayPlanFor = (t: EpicaTask, day: string): EpicaDayPlan | undefined => dayPlansOf(t).find(d => d.day === day)
-  // Dificultad / estimado / "hecho" EFECTIVOS ese día (los del dayPlan si existen; si no, los generales).
-  const difForDay = (t: EpicaTask, day: string): 'facil' | 'media' | 'dificil' | undefined => dayPlanFor(t, day)?.difficulty || t.difficulty
-  const estMinForDay = (t: EpicaTask, day: string): number => { const dp = dayPlanFor(t, day); if (dp && typeof dp.estMin === 'number' && dp.estMin > 0) return dp.estMin; return estMinOf({ estMin: t.estMin, difficulty: difForDay(t, day) }) }
-  const doneOnDay = (t: EpicaTask, day: string): boolean => !!dayPlanFor(t, day)?.done || (t.progressLog || []).some(x => x.d === day)
   const planItems = useMemo(() => {
     const arr: { e: Epica; t: EpicaTask; i: number }[] = []
     // La tarea aparece en el día si su plan es ese día O si tiene un "Día de trabajo" (dayPlan) ese día.
@@ -1524,9 +1504,6 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
     epicsRef.current.forEach(e => (e.tasks || []).forEach(t => { if (t.plan === dateISO) m = Math.max(m, t.planOrder ?? 0) }))
     return m
   }
-  // Minutos reales invertidos (suma de la bitácora) y estimado por dificultad (feature "estimado vs real").
-  const investedMinOf = (t: EpicaTask): number => (t.progressLog || []).reduce((s, l) => s + (typeof (l as { min?: number }).min === 'number' ? (l as { min?: number }).min! : 0), 0)
-  const lastProgressDay = (t: EpicaTask): string => (t.progressLog || []).reduce((m, l) => (l.d > m ? l.d : m), '')
   // TAREA ESTANCADA: no terminada y (reprogramada ≥3 veces  ·  o con avance previo pero ≥5 días sin
   // tocarla  ·  o simplemente ≥8 días desde su último avance/creación). Devuelve el motivo o null.
   const stuckReason = (t: EpicaTask): string | null => {
@@ -1542,7 +1519,6 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
   }
   // Predicados de estado reutilizables por los filtros (Día, backlog y épicas).
   const isStuck = (t: EpicaTask) => stuckReason(t) != null                                   // 🐌 estancada
-  const isMultiDay = (t: EpicaTask) => diasTrabajados(t) >= 2                                 // ⧗ trabajada en varios días
   const isCarried = (t: EpicaTask) => !!t.plan && t.plan < today && t.status !== 'Terminada' && t.status !== ARCHIVED && t.status !== 'Esperando'  // ⏳ de días anteriores (las "en espera" NO arrastran: viven en su bandeja)
   // Días que llevas con una tarea (desde que la creaste; si no hay fecha de creación, desde que la planeaste).
   const diasCon = (t: EpicaTask): number => {
@@ -1573,10 +1549,6 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
     }))
     return m
   }, [activeEpics])
-  // Ventana de la tira: 6 días atrás + hoy + 13 adelante. Los días pasados
-  // importan para reprogramar lo que quedó pendiente sin abrir el calendario.
-  const STRIP_BACK = 6
-  const STRIP_LEN = 20
   const stripDays = useMemo(() => {
     const o = daysUntil(viewDate)
     const inBase = o != null && o >= -STRIP_BACK && o <= STRIP_LEN - STRIP_BACK - 1
@@ -1604,26 +1576,6 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
   }
   // Planea (o mueve) una tarea a un día. Lee maxPlanOrderFor ANTES de mutar,
   // así la propia tarea (con su plan viejo) no infla el conteo del día destino.
-  // Si la tarea queda planeada para HOY → estado "En curso" (recordando el previo); si sale → se revierte.
-  const applyPlanStatus = (task: EpicaTask, newPlanDay: string) => {
-    if (task.status === 'Terminada' || task.status === 'Esperando') return   // estados deliberados: no los pises con "En curso"
-    if (newPlanDay === todayISO()) {
-      if (task.status !== 'En curso') { if (task.planStatusPrev == null) task.planStatusPrev = task.status; task.status = 'En curso' }
-    } else {
-      if (task.status === 'En curso' && task.planStatusPrev != null) task.status = task.planStatusPrev
-      delete task.planStatusPrev
-    }
-  }
-  // Al mover una tarea de un día a otro hay que llevarse también su "Día de trabajo" (dayPlan) del
-  // día de origen; si no, un dayPlan PASADO ya trabajado sigue anclando la tarea a ese día (taskDays
-  // lo incluye) y "reaparece" en el día anterior por más que muevas el plan. Mueve/fusiona la sesión.
-  const relocateDayPlan = (t: EpicaTask, fromDay: string, toDay: string) => {
-    if (!fromDay || fromDay === toDay || !Array.isArray(t.dayPlans) || !t.dayPlans.some(dp => dp.day === fromDay)) return
-    t.dayPlans = (t.dayPlans.some(dp => dp.day === toDay)
-      ? t.dayPlans.filter(dp => dp.day !== fromDay)                                  // el destino ya tiene sesión → quita la del origen (no duplica)
-      : t.dayPlans.map(dp => dp.day === fromDay ? { ...dp, day: toDay } : dp)         // si no, la reubica al destino
-    ).sort((a, b) => a.day.localeCompare(b.day))
-  }
   const planTaskToDay = (e: Epica, i: number, dayISO: string, opts?: { toast?: boolean; fromDay?: string }) => {
     const tasks = clone(e.tasks)
     const prev = tasks[i].plan
@@ -2646,14 +2598,6 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
     setEpics(list => list.map(e => (e.id === epicaId ? revert(e) : e)))
     showToast(msg, true)
   }
-  // Body de un PATCH parcial: JSON.stringify tira las claves undefined y la API sólo escribe las que
-  // llegan, así que "borrar" (undefined, o una clave que había en `antes` y ya no) viaja como null.
-  const conNulos = (patch: object, antes: object = {}) => {
-    const out: Record<string, unknown> = {}
-    for (const k of Object.keys(antes)) out[k] = null
-    for (const [k, v] of Object.entries(patch)) out[k] = v === undefined ? null : v
-    return out
-  }
   const patchObjetivo = (epicaId: string, objetivoId: string, patch: Partial<EpicaMilestone>) => {
     const cur = epicsRef.current.find(e => e.id === epicaId)
     const prevObjetivo = cur ? ((cur.kpis || []).find(k => k.id === objetivoId) || (cur.features || []).flatMap(f => f.kpis || []).find(k => k.id === objetivoId)) : undefined
@@ -2856,7 +2800,6 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
       showToast(falla, true)
     })
   }
-  const sameLink = (a: EpicaLink) => (b: EpicaLink) => a.url === b.url && a.l === b.l && a.type === b.type
   const addFeatureLink = (epicaId: string, featureId: string, link: EpicaLink) =>
     saveFeatureLinks(epicaId, featureId, ls => (ls.length >= MAX_FEATURE_LINKS ? ls : [...ls, link]))
   const editFeatureLink = (epicaId: string, featureId: string, prev: EpicaLink, link: EpicaLink) =>
@@ -2955,16 +2898,6 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
         bloqueadaPor={fp.bloqueadaPor?.nombre} style={style}
         onCrear={(titulo, cuando) => crearPrimerPaso(fp, titulo, cuando)} />
     )
-  }
-  /** Gesto que abre el prompt de una iniciativa: aplica `set` y enfoca su input, ya estuviera montado
-   *  o no. Foco a mano (no autoFocus): un remontaje posterior sin gesto no vuelve a robar el teclado. */
-  const abrirPaso = (iniId: string, set: () => void, centrar = false) => {
-    // flushSync: el input existe dentro del mismo toque; sólo así iOS abre el teclado.
-    flushSync(set)
-    const el = document.getElementById(`paso-${iniId}`) as HTMLInputElement | null
-    if (!el) return
-    if (centrar) el.scrollIntoView({ block: 'center' })
-    el.focus({ preventScroll: centrar })
   }
   /** Lleva a la iniciativa (feature + chip en la pestaña Tareas) y abre su prompt con el teclado. */
   const irAPaso = (fp: FaltaPaso) => abrirPaso(fp.ini.id, () => {
@@ -3126,24 +3059,6 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
     markWeekClosed(mon, true)
     celebrateClose()
     setWeekCloseOpen(false)
-  }
-  /* ─── Plazos y duraciones a la vista ────────────────────────────
-     Toda fecha de la app debe decir, al lado, CUÁNTO falta o CUÁNTO dura — en días,
-     semanas o meses según la magnitud. La regla vive en core (plazoLabel/duracionLabel);
-     aquí sólo se pinta. Se le pasa SIEMPRE el `today` del estado (tickea cada 30 s) para
-     que a medianoche el texto se recalcule solo y no dependa de la hora del servidor. */
-  /** Guarda contra el año a medio teclear. Editar el año de una fecha ya puesta pasa por estados
-   *  completos pero absurdos (0202-09-07) y, como aquí se guarda al instante, cada uno sería un
-   *  PATCH. Vacío sí pasa: es cómo se limpia una fecha. */
-  const fechaSensata = (v: string) => !v || +v.slice(0, 4) >= 2000
-  const renderPlazoChip = (p: Plazo, opts?: { corto?: boolean }) => {
-    if (p.tono === 'ninguno' && !p.dias) return null
-    return (
-      <span title={p.detalle} style={{
-        display: 'inline-flex', alignItems: 'center', flexShrink: 0, borderRadius: 99, padding: '2px 8px',
-        font: '700 10.5px var(--font-ui)', whiteSpace: 'nowrap', color: p.c, background: p.bg, border: `1px solid ${p.border}`,
-      }}>{opts?.corto ? p.corto : p.texto}</span>
-    )
   }
   /** Par de fechas inicio→fin con su duración en vivo y, si está en curso, la barra de
    *  cuánto se lleva corrido. Una sola implementación para Feature, Iniciativa y Épica. */
@@ -3498,20 +3413,6 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
       </div>
     )
   }
-  /** Fila "+ Objetivo" / "+ Iniciativa": mismo patrón de quick-add que Feature (nombre, Enter/✓ crea). */
-  const renderQuickAddRow = (placeholder: string, active: boolean, name: string, setName: (v: string) => void, onOpen: () => void, onCommit: () => void, onCancel: () => void) => (
-    active ? (
-      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-        <input autoFocus value={name} onChange={ev => setName(ev.target.value)}
-          onKeyDown={ev => { if (ev.key === 'Enter') onCommit(); if (ev.key === 'Escape') { ev.stopPropagation(); onCancel() } }}
-          placeholder={placeholder} style={{ border: '1px solid rgba(15,35,64,0.2)', borderRadius: 99, padding: '6px 11px', fontSize: 12, outline: 'none', width: 160 }} />
-        <button type="button" title="Crear" onClick={onCommit} style={{ cursor: 'pointer', border: 'none', borderRadius: 99, padding: '7px 10px', fontSize: 12, fontWeight: 800, background: '#10233F', color: '#fff' }}>✓</button>
-        <button type="button" title="Cancelar" onClick={onCancel} style={{ cursor: 'pointer', border: 'none', background: 'transparent', color: 'rgba(20,35,61,0.5)', fontSize: 13 }}>✕</button>
-      </span>
-    ) : (
-      <button type="button" onClick={onOpen} style={addBtn}>{placeholder}</button>
-    )
-  )
   /** Alta de objetivo eligiendo YA si es métrica o hito (commitQuickObjetivo por defecto crea
    *  métrica; obligar a crear y luego convertir era un paso de más al planear). */
   const renderObjetivoQuickAdd = (featureId: string | null, label = '+ Objetivo') => {
@@ -3702,20 +3603,14 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
     arr.splice(to, 0, m)
     arr.forEach((e, pos) => { const o = pos * 10; if (e.epic_order !== o) patchEpic(e.id, { epic_order: o }) })
   }
-
   /* ─── Popup de edición por tarea ─────────────────────────── */
   /** `seed` prellena el borrador de una tarea nueva (p. ej. el día del plan
    *  desde el que se creó), para no tener que elegirlo a mano. */
   // ── Borrador del editor: si cierras por error una edición SIN guardar, se conserva
   // lo que estabas escribiendo (por tarea, en memoria + localStorage). Al reabrir
   // "Editar" se restaura para no empezar de cero. Al guardar/eliminar se descarta. ──
-  const DRAFT_CACHE_KEY = 'advl_epicas_draftcache'
   const draftCacheRef = useRef<Record<string, { draft: EpicaTask; target: string }>>({})
   const editOpenSnapshotRef = useRef<EpicaTask | null>(null)   // tarea tal cual estaba al ABRIR el editor (para saber qué campos tocó el editor y no pisar cambios concurrentes del Modo foco)
-  // Campos que el editor de tarea GESTIONA (para el dirty-check y para no pisar lo demás). Excluye
-  // volátiles (updatedAt/progressLog/comentarios/remindAt) que cambian por sync/sesión aunque no edites.
-  const EDITOR_FIELDS: (keyof EpicaTask)[] = ['t', 'status', 'due', 'note', 'resumen', 'links', 'priority', 'difficulty', 'plan', 'subtasks', 'progress', 'repeat', 'repeatUntil', 'waitingFor']
-  const editorSlice = (t: EpicaTask | null) => { if (!t) return ''; const o: Record<string, unknown> = {}; for (const k of EDITOR_FIELDS) if (t[k] !== undefined) o[k] = t[k]; return JSON.stringify(o) }
   useEffect(() => { try { const r = localStorage.getItem(DRAFT_CACHE_KEY); if (r) draftCacheRef.current = JSON.parse(r) } catch { /* noop */ } }, [])
   const persistDrafts = () => { try { localStorage.setItem(DRAFT_CACHE_KEY, JSON.stringify(draftCacheRef.current)) } catch { /* noop */ } }
   const baselineDraft = (epicId: string, tid: string): EpicaTask | null => {
@@ -3953,121 +3848,6 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
   const closeEdit = () => { setEditing(null); setEditMode(null); setEditInline(false); setEdTasksOpen(false); setEdTaskRow(null) }
   const patchDraft = (fn: (d: EpicDraft) => EpicDraft) => setEditing(d => (d ? fn(clone(d)) : d))
 
-  /** Objetivos/Features viven en sus propias tablas (sql/epicas-18/19-*.sql) desde que se
-   *  normalizaron: ya no se guardan como arreglo completo en la épica. save() sigue editando
-   *  todo en un solo draft (sin cambios de UI); esta función es lo que traduce "antes vs
-   *  después" del draft a create/update/delete fila-por-fila contra /api/objetivos y
-   *  /api/features. Un Feature nuevo se crea primero y se ESPERA (await) antes de crear sus
-   *  objetivos: objetivos.feature_id es un FK real, dispararlos en paralelo arriesgaría un
-   *  choque de llave foránea si el insert de objetivos llega antes que el del feature. */
-  const milestoneBody = (k: EpicaMilestone) => { const { id: _id, ...rest } = k; return rest }
-  // Lo que el editor puede BORRAR (va a null si ya no está). taskIds no: el editor no lo toca y un borrador viejo desligaría tareas.
-  const milestoneBorrables = (k: EpicaMilestone) => { const { id: _id, taskIds: _ti, ...rest } = k; return rest }
-  const iniciativaBody = (ini: Iniciativa) => { const { id: _id, featureId: _fid, epicaId: _eid, ...rest } = ini; return rest }
-  const featureCampos = (f: EpicaFeature) => ({ t: f.t, color: f.color, estado: f.estado, roadmapStart: f.roadmapStart, roadmapEnd: f.roadmapEnd, orden: f.orden })
-  // Sólo las claves que cambiaron de `antes` a `despues`: lo que el editor no tocó no viaja ni pisa lo hecho en otro lado.
-  const cambios = (antes: object, despues: object): Record<string, unknown> => {
-    const a = antes as Record<string, unknown>, d = despues as Record<string, unknown>
-    const out: Record<string, unknown> = {}
-    for (const k of new Set([...Object.keys(a), ...Object.keys(d)])) if (JSON.stringify(a[k]) !== JSON.stringify(d[k])) out[k] = d[k]
-    return out
-  }
-  // Mezcla de 3 vías por id: sobre `cur` (lo vivo) aplica sólo lo que cambió de `base` a `mine`; lo creado o cambiado en otro lado se respeta.
-  const mergeById = <T extends { id: string }>(cur: T[], base: T[], mine: T[], nested: string[] = []): T[] => {
-    const byBase = new Map(base.map(x => [x.id, x]))
-    const out = cur.filter(x => !byBase.has(x.id) || mine.some(m => m.id === x.id))
-    for (const m of mine) {
-      const b = byBase.get(m.id), k = out.findIndex(x => x.id === m.id)
-      if (k < 0) { if (!b) out.push(m); continue }   // si estaba en la foto y ya no existe, la borraron: no se revive
-      if (!b) { out[k] = m; continue }
-      const c0 = out[k] as Record<string, unknown>, c = { ...c0 }
-      const bb = b as Record<string, unknown>, mm = m as Record<string, unknown>
-      for (const key of new Set([...Object.keys(bb), ...Object.keys(mm)])) {
-        if (JSON.stringify(bb[key]) === JSON.stringify(mm[key])) continue
-        if (nested.includes(key)) c[key] = mergeById((c0[key] || []) as { id: string }[], (bb[key] || []) as { id: string }[], (mm[key] || []) as { id: string }[])
-        else if (mm[key] === undefined) delete c[key]
-        else c[key] = mm[key]
-      }
-      out[k] = c as T
-    }
-    return out
-  }
-  async function syncFeaturesAndObjetivos(
-    epicaId: string,
-    original: { kpis?: EpicaMilestone[]; features?: EpicaFeature[] } | undefined,
-    draft: { kpis: EpicaMilestone[]; features: EpicaFeature[] },
-  ): Promise<{ ok: boolean; applied: { kpis: EpicaMilestone[]; features: EpicaFeature[] } }> {
-    const origKpis = original?.kpis || []
-    const origFeatures = original?.features || []
-    let failed = false
-    // `original` + cada envío que SÍ entró: si algo falla, el reintento manda sólo lo que faltó.
-    const applied = { kpis: clone(origKpis), features: clone(origFeatures) }
-    const put = <T extends { id: string }>(arr: T[], x: T) => { const i = arr.findIndex(y => y.id === x.id); if (i >= 0) arr[i] = x; else arr.push(x) }
-    const drop = <T extends { id: string }>(arr: T[], id: string) => { const i = arr.findIndex(y => y.id === id); if (i >= 0) arr.splice(i, 1) }
-    // Cada llamada checa `ok` (y atrapa el reject de red) en vez de sólo disparar y seguir: así
-    // un objetivo/feature que no se guarda no queda en silencio — save() avisa al final si algo
-    // falló, en vez de decir "Cambios guardados" con datos a medias.
-    const send = async (url: string, method: 'POST' | 'PATCH' | 'DELETE', body?: unknown): Promise<boolean> => {
-      try {
-        const r = await fetch(url, { method, ...(body !== undefined ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) })
-        const j = await r.json().catch(() => null)
-        if (j?.ok) return true
-      } catch { /* cuenta como fallo */ }
-      failed = true
-      return false
-    }
-    // Objetivos de la épica o de un Feature: altas, sólo-lo-cambiado y bajas; refleja en `into` lo que entró.
-    const syncKpis = async (before: EpicaMilestone[], mine: EpicaMilestone[], owner: { epicaId: string } | { featureId: string }, into: EpicaMilestone[]) => {
-      for (const k of mine) {
-        const bk = before.find(x => x.id === k.id)
-        if (!bk) { if (await send('/api/objetivos', 'POST', { id: k.id, ...owner, ...milestoneBody(k) })) put(into, k) }
-        else {
-          const ch = cambios(milestoneBorrables(bk), milestoneBorrables(k))
-          if (Object.keys(ch).length && await send(`/api/objetivos/${k.id}`, 'PATCH', conNulos(ch))) put(into, k)
-        }
-      }
-      for (const bk of before) if (!mine.some(k => k.id === bk.id) && await send(`/api/objetivos/${bk.id}`, 'DELETE')) drop(into, bk.id)
-    }
-
-    await syncKpis(origKpis, draft.kpis, { epicaId }, applied.kpis)
-
-    for (const f of draft.features) {
-      const before = origFeatures.find(x => x.id === f.id)
-      if (!before) {
-        // Sin el Feature en la BD sus objetivos/iniciativas fallarían por la llave foránea.
-        if (!(await send('/api/features', 'POST', { id: f.id, epicaId, ...featureCampos(f) }))) continue
-        const nf: EpicaFeature = { ...f, kpis: [], iniciativas: [] }
-        applied.features.push(nf)
-        for (const k of (f.kpis || [])) if (await send('/api/objetivos', 'POST', { id: k.id, featureId: f.id, ...milestoneBody(k) })) nf.kpis!.push(k)
-        for (const ini of (f.iniciativas || [])) if (await send('/api/iniciativas', 'POST', { id: ini.id, featureId: f.id, epicaId, ...iniciativaBody(ini) })) nf.iniciativas!.push(ini)
-      } else {
-        const af = applied.features.find(x => x.id === f.id)!
-        const fch = cambios(featureCampos(before), featureCampos(f))
-        if (Object.keys(fch).length && await send(`/api/features/${f.id}`, 'PATCH', conNulos(fch))) Object.assign(af, featureCampos(f))
-        const ak = af.kpis || []
-        await syncKpis(before.kpis || [], f.kpis || [], { featureId: f.id }, ak)
-        if (af.kpis || ak.length) af.kpis = ak
-        const beforeInis = before.iniciativas || []
-        const draftInis = f.iniciativas || []
-        const ai = af.iniciativas || []
-        for (const ini of draftInis) {
-          const bi = beforeInis.find(x => x.id === ini.id)
-          if (!bi) { if (await send('/api/iniciativas', 'POST', { id: ini.id, featureId: f.id, epicaId, ...iniciativaBody(ini) })) put(ai, ini) }
-          else {
-            const ch = cambios(iniciativaBody(bi), iniciativaBody(ini))
-            if (Object.keys(ch).length && await send(`/api/iniciativas/${ini.id}`, 'PATCH', conNulos(ch))) put(ai, ini)
-          }
-        }
-        for (const bi of beforeInis) if (!draftInis.some(ini => ini.id === bi.id) && await send(`/api/iniciativas/${bi.id}`, 'DELETE')) drop(ai, bi.id)
-        if (af.iniciativas || ai.length) af.iniciativas = ai
-      }
-    }
-    for (const before of origFeatures) {
-      if (!draft.features.some(f => f.id === before.id) && await send(`/api/features/${before.id}`, 'DELETE')) drop(applied.features, before.id)
-    }
-    return { ok: !failed, applied }
-  }
-
   async function save() {
     if (!editing || edSavingRef.current) return
     const ses = edSessionRef.current
@@ -4264,24 +4044,6 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
       showToast('No se pudo eliminar', true)
     }
   }
-
-  /* ─── Estilos compartidos ────────────────────────────────── */
-  const lbl: CSSProperties = { display: 'block', font: '700 10px/1 var(--font-ui)', letterSpacing: '.14em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.5)', marginBottom: 7, marginTop: 16 }
-  const inpBig: CSSProperties = { width: '100%', boxSizing: 'border-box', border: '1px solid rgba(15,35,64,0.14)', borderRadius: 11, padding: '11px 13px', fontSize: 15, color: '#14233D', background: '#fff', outline: 'none' }
-  const inpSmall: CSSProperties = { flex: 1, minWidth: 0, boxSizing: 'border-box', border: '1px solid rgba(15,35,64,0.14)', borderRadius: 9, padding: '8px 10px', fontSize: 13, color: '#14233D', background: '#fff', outline: 'none' }
-  const inpNarrow: CSSProperties = { ...inpSmall, flex: '0 0 64px', width: 64 }
-  const monoInp: CSSProperties = { ...inpSmall, fontFamily: 'ui-monospace,SFMono-Regular,Menlo,monospace', fontSize: 12 }
-  const dateInp: CSSProperties = { border: '1px solid rgba(15,35,64,0.14)', borderRadius: 8, padding: '6px 8px', fontSize: 12.5, color: '#14233D', background: '#fff', outline: 'none' }
-  const delBtn: CSSProperties = { flexShrink: 0, cursor: 'pointer', border: '1px solid rgba(15,35,64,0.10)', background: '#fff', borderRadius: 8, height: 32, width: 32, color: 'rgba(20,35,61,0.5)', fontSize: 13 }
-  const addBtn: CSSProperties = { cursor: 'pointer', border: '1px solid rgba(194,147,58,0.35)', background: 'rgba(194,147,58,0.10)', color: '#A87A2C', borderRadius: 9, padding: '6px 11px', fontSize: 12, fontWeight: 700 }
-  const UNIT_OPTS: [ObjetivoUnit, string][] = [
-    ['pesos', 'MXN $'], ['usd', 'USD $'], ['dias', 'días'], ['meses', 'meses'], ['porcentaje', '%'],
-    ['unidades', 'unidades'], ['kg', 'kg'], ['horas', 'horas'], ['otro', 'otro…'],
-  ]
-  const tipoChip = (on: boolean): CSSProperties => ({ cursor: 'pointer', borderRadius: 99, padding: '4px 11px', fontSize: 11, fontWeight: 700, border: on ? '1px solid #10233F' : '1px solid rgba(15,35,64,0.12)', background: on ? '#10233F' : '#fff', color: on ? '#fff' : 'rgba(20,35,61,0.55)' })
-  const INICIATIVA_ESTADOS: [Iniciativa['estado'], string][] = [
-    ['pendiente', 'Pendiente'], ['en_curso', 'En curso'], ['bloqueada', 'Bloqueada'], ['cerrada', 'Cerrada'], ['cancelada', 'Cancelada'],
-  ]
   // Listas vivas de la Revisión semanal; memo (tras UNIT_OPTS) porque con foco activo se re-renderiza cada segundo.
   const revListas = useMemo(() => {
     if (!weekCloseOpen) return null
@@ -4340,20 +4102,6 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
     return { arrastre, estancadas, sinFecha, inisEnCurso, inisCerrar, inisSinPaso, featsVacios, objsSinMeta, sinFeature, proxLunes, proxPlaneadas }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- stuckReason/lastProgressDay sólo leen `today` y la tarea
   }, [weekCloseOpen, activeEpics, faltaPasoMap, weekSummary, sinFechaTasks, today])
-  // Etiquetita en mayúsculas que rotula un control suelto (Para, Desde, Responsable…)
-  const objEyebrow: CSSProperties = { font: '700 9px/1 var(--font-ui)', letterSpacing: '.1em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.42)', flexShrink: 0 }
-  // Rejilla compartida por TODAS las filas de tarea de la vista Objetivos: así las columnas
-  // (estado, prioridad, dificultad, fechas, plazo) quedan alineadas de arriba a abajo y se pueden
-  // recorrer con la vista al planear. En pantalla angosta se cae a una sola columna con wrap.
-  const OBJ_TASK_COLS = 'minmax(180px,1fr) 104px 30px 30px 122px 122px auto 26px'
-  const objChip = (on: boolean, c?: string): CSSProperties => ({
-    cursor: 'pointer', borderRadius: 99, padding: '4px 11px', fontSize: 11, fontWeight: 700, whiteSpace: 'nowrap',
-    border: on ? `1.5px solid ${c || '#10233F'}` : '1px solid rgba(15,35,64,0.12)',
-    background: on ? (c ? hexA(c, 0.12) : '#10233F') : '#fff',
-    color: on ? (c || '#fff') : 'rgba(20,35,61,0.55)',
-  })
-  const cardEd: CSSProperties = { background: '#FBFAF6', border: '1px solid rgba(15,35,64,0.08)', borderRadius: 14, padding: '14px 15px', marginTop: 16 }
-  const secHead: CSSProperties = { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 }
 
   if (!featured) {
     return (
@@ -4379,7 +4127,6 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
 
   // grupos de tareas activas (con índice original para editar)
   const indexed = featured.tasks.map((t, i) => ({ ...t, _i: i }))
-  const ACTIVE_ORDER = ['En curso', 'Esperando', 'Por hacer']
   const taskGroups = ACTIVE_ORDER.map(s => {
     const ts = taskStyle(s)
     return { key: s, color: ts.c, label: ts.group, items: indexed.filter(t => t.status === s) }
@@ -12358,393 +12105,4 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
       )}
     </div>
   )
-}
-
-/* ─── Captura rápida del Día ─────────────────────────────────── */
-type CapturaNueva = { epicaId: string; titulo: string; plan: string; featureId?: string; iniciativaId?: string; priority?: Prio; estMin?: number; due?: string }
-/** Aviso bajo el input tras capturar. `oculta` = qué filtro del Día la esconde; `ver` lo quita. */
-type NotaCaptura = { msg: string; error?: boolean; deshacer?: () => void; oculta?: string; ver?: () => void; texto?: string }
-
-// Lo que inline no puede (foco, móvil); React 19 lo sube al <head> una sola vez.
-const CD_CSS = `
-.cd-input:focus{border-color:rgba(194,147,58,.7)!important;background:#fff!important;box-shadow:0 0 0 3px rgba(194,147,58,.14)}
-.cd-chip,.cd-btn{min-height:28px}
-.cd-x{min-height:24px;min-width:24px}
-.cd-x:focus-visible,.cd-btn:focus-visible{outline:2px solid #C2933A;outline-offset:2px}
-@media (max-width:640px){
-  .cd-chip,.cd-btn{min-height:34px}
-  .cd-x{min-height:34px;min-width:34px}
-}
-`
-// Tocar un chip o "Agregar" no le quita el foco al input (en celular, tampoco el teclado).
-const sinBlurCaptura = (ev: { preventDefault: () => void }) => ev.preventDefault()
-
-/** Captura rápida en una línea arriba de la lista del Día ("Llamar notario @inm #eug mañana 30m !").
- *  Lleva su propio estado: teclear no vuelve a pintar todo el tablero. */
-function CapturaDia({ epicas, hoy, dia, epicaFiltro, featureFiltro, iniciativaFiltro, onCrear }: {
-  epicas: Epica[]; hoy: string; dia: string
-  epicaFiltro?: string; featureFiltro?: string; iniciativaFiltro?: string
-  onCrear: (n: CapturaNueva, alFallar: () => void) => NotaCaptura | null
-}) {
-  const [texto, setTexto] = useState('')
-  const [foco, setFoco] = useState(false)
-  const [aviso, setAviso] = useState<string | null>(null)
-  const [nota, setNota] = useState<NotaCaptura | null>(null)
-  const inputRef = useRef<HTMLInputElement>(null)
-  useEffect(() => {
-    if (!nota || nota.error) return
-    const t = setTimeout(() => setNota(null), 6000)
-    return () => clearTimeout(t)
-  }, [nota])
-  // "+ …" por costumbre de la paleta ⌘K: el "+" no va al título.
-  const off = /^\s*\+\s*/.exec(texto)?.[0].length ?? 0
-  // Destinos vivos para el #: sin features cerrados ni iniciativas cerradas/canceladas (igual que la Revisión semanal).
-  const vivas = useMemo<CapturaEpica[]>(() => epicas.filter(e => !e.archived).map(e => ({
-    id: e.id, name: e.name,
-    features: (e.features || []).filter(f => f.estado !== 'cerrado').map(f => ({ id: f.id, t: f.t, iniciativas: (f.iniciativas || []).filter(i => i.estado !== 'cerrada' && i.estado !== 'cancelada') })),
-  })), [epicas])
-  const cap = useMemo(() => {
-    const txt = texto.slice(off)
-    const todas = parseCaptura(txt, { epicas: vivas, hoy })
-    const pref = epicaFiltro ? vivas.find(e => e.id === epicaFiltro) : undefined
-    if (!pref || todas.tokens.some(t => t.tipo === 'epica' && t.reconocido)) return todas
-    // Sin @, el # se busca primero en la épica filtrada: si ahí lo encuentra, gana sobre las demás.
-    const piezas = (c: Captura) => c.tokens.filter(t => (t.tipo === 'feature' || t.tipo === 'iniciativa') && t.reconocido).length
-    const enPref = parseCaptura(txt, { epicas: [pref], hoy })
-    return piezas(enPref) > 0 && piezas(enPref) >= piezas(todas) ? enPref : todas
-  }, [texto, off, vivas, epicaFiltro, hoy])
-  const activas = epicas.filter(e => !e.archived)
-  const filtrada = epicaFiltro ? activas.find(e => e.id === epicaFiltro) : undefined
-  const ep = cap.epicaId ? activas.find(e => e.id === cap.epicaId)
-    : filtrada || activas.find(e => normalizar(e.name).trim() === 'general') || activas[0]
-  // Sin #, hereda el feature/iniciativa filtrados: si no, la tarea nueva nacería oculta por el filtro.
-  const featHer = !cap.featureId && ep && ep.id === filtrada?.id ? ep.features?.find(f => f.id === featureFiltro) : undefined
-  const iniHer = featHer?.iniciativas?.find(i => i.id === iniciativaFiltro)
-  const etq = etiquetaFecha(dia, hoy)
-  const destino = ['hoy', 'mañana', 'pasado mañana', 'ayer'].includes(etq) ? etq : `el ${etq}`
-  const hayTexto = texto.trim().length > 0
-
-  const crear = () => {
-    // Vacío: "Listo"/Enter suelta el campo (en celular, cierra el teclado).
-    if (!hayTexto) { setAviso(null); inputRef.current?.blur(); return }
-    inputRef.current?.focus()
-    if (!cap.titulo) { setAviso('Falta el título: escribe qué hay que hacer.'); return }
-    if (!ep) { setAviso('No tienes épicas activas donde crearla.'); return }
-    const enviado = texto, titulo = cap.titulo
-    // Si el guardado falla, la captura regresa al input (si sigue vacío) para no perder lo escrito.
-    const alFallar = () => {
-      setTexto(cur => (cur.trim() ? cur : enviado))
-      setNota({ msg: `No se pudo guardar «${titulo}»`, error: true })
-    }
-    const res = onCrear({
-      epicaId: ep.id, titulo, plan: cap.plan || dia,
-      featureId: cap.featureId || featHer?.id, iniciativaId: cap.iniciativaId || iniHer?.id,
-      priority: cap.prioridad, estMin: cap.estMin, due: cap.due,
-    }, alFallar)
-    if (!res) { setAviso('No se pudo crear la tarea.'); return }
-    setTexto(''); setAviso(null); setNota({ ...res, texto: enviado })
-  }
-  const limpiar = () => { setTexto(''); setAviso(null); setNota(n => (n?.error ? null : n)) }
-  // Deshacer regresa la línea al input (si está vacío) para corregir un @/# mal resuelto.
-  const deshacer = () => {
-    if (!nota) return
-    nota.deshacer?.()
-    if (!hayTexto && nota.texto) { setTexto(nota.texto); inputRef.current?.focus() }
-    setNota(null)
-  }
-  // × = quitar el token; "es texto" = dejarlo literal en el título (falsos positivos: "mar", "1/2"…).
-  const editarToken = (tk: TokenCaptura, como: 'quitar' | 'texto') => {
-    setTexto(como === 'quitar' ? quitarToken(texto, tk, off) : escaparToken(texto, tk, off))
-    inputRef.current?.focus()
-  }
-
-  const chip: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 5, boxSizing: 'border-box', maxWidth: '100%', borderRadius: 99, padding: '0 10px', font: '700 11.5px var(--font-ui)', whiteSpace: 'nowrap' }
-  const chipDef: CSSProperties = { ...chip, background: 'rgba(15,35,64,0.05)', color: 'rgba(20,35,61,0.62)' }
-  const chipBtn: CSSProperties = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', border: 'none', background: 'transparent', color: 'inherit', cursor: 'pointer', borderRadius: 99, padding: 0, fontFamily: 'inherit' }
-  const punto = (c?: string) => <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: 99, flexShrink: 0, background: c || 'rgba(15,35,64,0.3)' }} />
-  const corto = (s: string) => <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 220 }}>{s}</span>
-  // Prefijo visible de los chips por defecto (en celular no hay title que lo explique).
-  const pre = (s: string) => <span style={{ fontWeight: 600, opacity: 0.75 }}>{s}</span>
-  const k: CSSProperties = { color: '#16365F', fontWeight: 800 }
-
-  return (
-    <form onSubmit={ev => { ev.preventDefault(); crear() }} style={{ margin: '16px 0 0', fontFamily: 'var(--font-ui)' }}>
-      <style href="advl-captura-dia" precedence="default">{CD_CSS}</style>
-      <div style={{ position: 'relative' }}>
-        <span aria-hidden="true" style={{ position: 'absolute', left: 13, top: '50%', transform: 'translateY(-50%)', font: '800 17px/1 var(--font-ui)', color: '#C2933A', pointerEvents: 'none' }}>+</span>
-        <input ref={inputRef} className="cd-input" value={texto}
-          onChange={ev => { setTexto(ev.target.value); if (aviso) setAviso(null) }}
-          onKeyDown={ev => {
-            if (ev.key !== 'Escape') return
-            // Escape sólo limpia (o suelta) este campo: no debe llegar a los Escape globales que cierran capas.
-            ev.preventDefault(); ev.stopPropagation()
-            if (texto) limpiar(); else ev.currentTarget.blur()
-          }}
-          onFocus={() => setFoco(true)} onBlur={() => setFoco(false)}
-          enterKeyHint="done" autoCapitalize="sentences" autoComplete="off" autoCorrect="off" spellCheck={false}
-          aria-label={`Agregar tarea para ${destino}`} placeholder={`Agregar para ${destino}… (@épica #feature mañana 30m !)`}
-          style={{ display: 'block', width: '100%', boxSizing: 'border-box', minHeight: 42, border: '1px solid rgba(15,35,64,0.14)', borderRadius: 11, padding: hayTexto ? '0 42px 0 32px' : '0 13px 0 32px', fontSize: 16, color: '#14233D', background: '#FBFAF6', outline: 'none', fontFamily: 'inherit', textOverflow: 'ellipsis' }} />
-        {/* El "Esc" del celular. */}
-        {hayTexto && (
-          <button type="button" className="cd-x" onMouseDown={sinBlurCaptura} onClick={() => { limpiar(); inputRef.current?.focus() }} aria-label="Borrar la captura"
-            style={{ ...chipBtn, position: 'absolute', right: 4, top: '50%', transform: 'translateY(-50%)', color: 'rgba(20,35,61,0.45)', fontSize: 18, fontWeight: 800 }}>×</button>
-        )}
-        {/* Flota (absolute) para que al soltar el foco no se recorra la lista bajo el clic. */}
-        {foco && !hayTexto && !nota && (
-          <div aria-hidden="true" style={{ position: 'absolute', left: 0, right: 0, top: 'calc(100% + 6px)', zIndex: 5, pointerEvents: 'none', background: '#fff', border: '1px solid rgba(15,35,64,0.10)', borderRadius: 10, boxShadow: '0 12px 24px -16px rgba(15,35,64,0.45)', padding: '7px 11px', fontSize: 11.5, lineHeight: 1.6, color: 'rgba(20,35,61,0.55)' }}>
-            <b style={k}>@</b>épica · <b style={k}>#</b>feature o iniciativa · <b style={k}>mañana</b>, vie, 15/10 · <b style={k}>!</b> alta, !baja · <b style={k}>30m</b>, 1h30 · <b style={k}>vence:</b>20/10
-            <span className="ep-hide-sm"> · <b style={k}>Esc</b> limpia</span>
-          </div>
-        )}
-      </div>
-
-      {hayTexto && (<>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
-          <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 13, fontWeight: 700, color: cap.titulo ? '#16365F' : 'rgba(20,35,61,0.45)' }}>
-            {cap.titulo ? `«${cap.titulo}»` : 'Falta el título…'}
-          </span>
-          <button type="submit" className="cd-btn" onMouseDown={sinBlurCaptura}
-            style={{ ...goldBtn, flexShrink: 0, borderRadius: 9, padding: '0 14px', fontSize: 12.5, boxShadow: 'none', whiteSpace: 'nowrap', opacity: cap.titulo ? 1 : 0.55 }}>
-            Agregar<span className="ep-hide-sm"> ↵</span>
-          </button>
-        </div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 6 }}>
-          {!cap.epicaId && ep && (
-            <span className="cd-chip" title={filtrada && ep.id === filtrada.id ? 'Épica del filtro · escribe @ para elegir otra' : 'Épica por defecto · escribe @ para elegir otra'} style={chipDef}>
-              {pre('en')}{punto(ep.color)}{corto(ep.name)}
-            </span>
-          )}
-          {featHer && (
-            <span className="cd-chip" title="Del filtro · escribe # para elegir otro" style={chipDef}>
-              {pre('del filtro:')}<span aria-hidden="true" style={{ opacity: 0.8 }}>{iniHer ? ICONO_TOKEN.iniciativa : ICONO_TOKEN.feature}</span>{corto(iniHer ? `${featHer.t} › ${iniHer.nombre}` : featHer.t)}
-            </span>
-          )}
-          {!cap.plan && (
-            <span className="cd-chip" title="El día que estás viendo · escribe mañana, vie, 15/10… para otro" style={chipDef}>
-              <span aria-hidden="true" style={{ opacity: 0.8 }}>{ICONO_TOKEN.plan}</span>{pre('para')}{destino}
-            </span>
-          )}
-          {cap.tokens.map(tk => {
-            if (!tk.reconocido) return (
-              <span key={`${tk.pos}-${tk.tipo}`} className="cd-chip" title="No lo reconocí: se queda en el título" style={{ ...chip, border: '1px dashed rgba(15,35,64,0.22)', color: 'rgba(20,35,61,0.5)' }}>
-                ? {corto(tk.etiqueta)}
-              </span>
-            )
-            const alta = tk.tipo === 'prioridad' && cap.prioridad === 'alta'
-            return (
-              <span key={`${tk.pos}-${tk.tipo}`} className="cd-chip" style={{ ...chip, padding: '0 2px 0 10px', gap: 4, background: alta ? 'rgba(176,82,46,0.12)' : 'rgba(194,147,58,0.15)', color: alta ? '#B0522E' : '#7A5A1E' }}>
-                {tk.tipo === 'epica' ? punto(ep?.color) : <span aria-hidden="true" style={{ opacity: 0.8 }}>{ICONO_TOKEN[tk.tipo]}</span>}
-                {corto(tk.etiqueta)}
-                {(tk.tipo === 'plan' || tk.tipo === 'estimado') && (
-                  <button type="button" className="cd-x" onMouseDown={sinBlurCaptura} onClick={() => editarToken(tk, 'texto')} aria-label={`Dejar «${tk.texto}» como texto del título`}
-                    style={{ ...chipBtn, padding: '0 6px', fontSize: 10.5, fontWeight: 800, textDecoration: 'underline', textUnderlineOffset: 2 }}>es texto</button>
-                )}
-                <button type="button" className="cd-x" onMouseDown={sinBlurCaptura} onClick={() => editarToken(tk, 'quitar')} aria-label={`Quitar ${tk.etiqueta}`}
-                  style={{ ...chipBtn, fontSize: 14, fontWeight: 800 }}>×</button>
-              </span>
-            )
-          })}
-        </div>
-      </>)}
-      {aviso && <div role="status" style={{ marginTop: 6, fontSize: 12, fontWeight: 700, color: '#B0522E' }}>{aviso}</div>}
-      {nota && (
-        <div role="status" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '2px 6px', marginTop: 6, fontSize: 12, fontWeight: 700, color: nota.error ? '#B0522E' : '#2E6E5A' }}>
-          <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-            {nota.error ? nota.msg : `✓ ${nota.msg}`}
-            {nota.oculta && <span style={{ color: '#A87A2C' }}> · oculta por el filtro {nota.oculta}</span>}
-          </span>
-          {nota.ver && (
-            <button type="button" className="cd-btn" onMouseDown={sinBlurCaptura} onClick={() => { nota.ver?.(); setNota({ ...nota, oculta: undefined, ver: undefined }) }}
-              style={{ ...chipBtn, padding: '0 8px', color: '#A87A2C', fontSize: 12, fontWeight: 800, textDecoration: 'underline', textUnderlineOffset: 2 }}>Ver</button>
-          )}
-          {nota.deshacer && (
-            <button type="button" className="cd-btn" onMouseDown={sinBlurCaptura} onClick={deshacer}
-              style={{ ...chipBtn, padding: '0 8px', color: '#16365F', fontSize: 12, fontWeight: 800, textDecoration: 'underline', textUnderlineOffset: 2 }}>Deshacer</button>
-          )}
-        </div>
-      )}
-    </form>
-  )
-}
-
-/* ─── Header ─────────────────────────────────────────────────── */
-function TopBar({ onNew }: { sourceCount?: number; onNew: () => void }) {
-  return (
-    <>
-      <div className="brand-rule" />
-      <header className="band" style={{ margin: '14px 14px 0', borderRadius: 18, padding: '16px 22px', color: '#fff' }}>
-        <div style={{ maxWidth: 1360, margin: '0 auto', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/logo.png" alt="ADVL" style={{ height: 40, width: 'auto', filter: 'drop-shadow(0 3px 8px rgba(0,0,0,.4))' }} />
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-              <span className="serif" style={{ fontStyle: 'italic', fontWeight: 600, fontSize: 26, lineHeight: 1, color: '#F3EFE6' }}>Épicas</span>
-              <span style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.24em', textTransform: 'uppercase', color: '#C8A24C' }}>Grandes frentes · ADVL</span>
-            </div>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <span className="hdr-extra">
-              <HeaderStats />
-              <CumplesWidget />
-              <ExcepcionalesWidget />
-            </span>
-            <WidgetsDropdown />
-            <SpecialsDropdown />
-            <CommandPalette />
-            <SectionNav current="epicas" />
-            <button onClick={onNew} style={{ ...goldBtn, display: 'flex', alignItems: 'center', gap: 6, padding: '9px 15px', fontSize: 12 }}>
-              <span style={{ fontSize: 16, lineHeight: 1, marginTop: -1 }}>+</span> <span className="ep-hide-xs">Nueva</span> épica
-            </button>
-          </div>
-        </div>
-      </header>
-      {/* Accesos rápidos en todas las secciones */}
-      <FavoritosStrip />
-    </>
-  )
-}
-
-// WEEK_EST_MIN ahora vive en components/epicas/core.tsx (compartido con Tiempo).
-// Estimado EFECTIVO de una tarea en minutos: tu estimado propio (estMin) si lo pusiste; si no,
-// el default por dificultad. Es lo que alimenta la carga estimada del día ("~Xh") para planear.
-const estMinOf = (t: { estMin?: number; difficulty?: string }): number => (typeof t.estMin === 'number' && t.estMin > 0) ? t.estMin : WEEK_EST_MIN(t.difficulty)
-/* ── Ordenar (no filtrar) una lista de tareas por un criterio — compartido entre Backlog y Enfoque
-   para que las dos "Detalle" (y Tarjetas) usen EXACTAMENTE el mismo comparador. ── */
-type SortSpec = { key: string; dir: 'asc' | 'desc' }
-// "Hacer" primero: es la fecha que de verdad se usa en toda la app (el 📅 de cada fila ES esta). El
-// otro campo de fecha se llama "Vence" (no "Fecha") para que no se confundan — son cosas distintas
-// y "Vence" casi nunca se llena, así que ordenar por ahí parece "no hacer nada" si no sabes cuál es cuál.
-// "Roadmap" = el orden que fijaste en Roadmap › Prioridad (épica → orden); "Feature" agrupa épica → feature → iniciativa.
-const SORT_KEYS: [string, string][] = [['plan', 'Hacer'], ['due', 'Vence'], ['priority', 'Prioridad'], ['estMin', 'Tiempo'], ['progress', 'Avance'], ['roadmap', 'Roadmap'], ['feature', 'Feature']]
-const nextSort = (cur: SortSpec, key: string): SortSpec => cur.key === key ? { key, dir: cur.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }
-function sortRows<T extends { e: Epica; t: EpicaTask }>(rows: T[], sort: SortSpec): T[] {
-  const dirMul = sort.dir === 'asc' ? 1 : -1
-  const cmp = (a: T, b: T) => {
-    const k = sort.key; let r = 0
-    if (k === 't') r = a.t.t.localeCompare(b.t.t, 'es') * dirMul
-    else if (k === 'epica') r = a.e.name.localeCompare(b.e.name, 'es') * dirMul
-    else if (k === 'status') r = (TASK_STATUSES.indexOf(a.t.status) - TASK_STATUSES.indexOf(b.t.status)) * dirMul
-    else if (k === 'priority') r = (PRIO_RANK[a.t.priority || 'media'] - PRIO_RANK[b.t.priority || 'media']) * dirMul
-    else if (k === 'progress') r = ((a.t.progress || 0) - (b.t.progress || 0)) * dirMul
-    else if (k === 'estMin') r = (estMinOf(a.t) - estMinOf(b.t)) * dirMul
-    else if (k === 'manual') return 0   // "Manual": se deja el orden que ya traía la lista (planOrder u otro)
-    else if (k === 'roadmap') return cmpRoadmap(a, b) * dirMul   // el orden de Roadmap › Prioridad
-    else if (k === 'feature') return cmpFeature(a, b) * dirMul   // épica → feature → iniciativa → orden
-    else {
-      // 'plan' (Hacer) y el default 'due' (Fecha/Vence): las SIN esa fecha van SIEMPRE al final,
-      // sea ascendente o descendente (no se multiplican por dirMul, a diferencia de todo lo demás).
-      const av = k === 'plan' ? a.t.plan : a.t.due
-      const bv = k === 'plan' ? b.t.plan : b.t.due
-      if (!av && !bv) r = 0
-      else if (!av) return 1
-      else if (!bv) return -1
-      else r = av.localeCompare(bv) * dirMul
-    }
-    return r || a.t.t.localeCompare(b.t.t, 'es')
-  }
-  return [...rows].sort(cmp)
-}
-// Presets del estimado (minutos) para el dropdown, con etiqueta bonita.
-const EST_PRESETS: [number, string][] = [[15, '15 min'], [30, '30 min'], [45, '45 min'], [60, '1 h'], [90, '1 h 30'], [120, '2 h'], [150, '2 h 30'], [180, '3 h'], [240, '4 h'], [360, '6 h'], [480, '8 h']]
-// Presets compactos (etiquetas cortas) para el chip de tiempo por fila.
-const TIME_PRESETS: [number, string][] = [[15, '15m'], [30, '30m'], [45, '45m'], [60, '1h'], [90, '1h30'], [120, '2h'], [180, '3h'], [240, '4h']]
-// Minutos → etiqueta legible: 90 → "1 h 30", 45 → "45 min", 120 → "2 h".
-const fmtEst = (m: number): string => { m = Math.max(0, Math.round(m)); const h = Math.floor(m / 60), r = m % 60; return h && r ? `${h} h ${r}` : h ? `${h} h` : `${r} min` }
-// Minutos → forma compacta editable para el input personalizado: 90 → "1h30", 45 → "45m", 120 → "2h".
-const fmtCustom = (m: number): string => { m = Math.round(m); if (m % 60 === 0) return `${m / 60}h`; if (m < 60) return `${m}m`; return `${Math.floor(m / 60)}h${m % 60}` }
-// Texto flexible → minutos. "1h30"/"1:30"→90, "2h"/"1.5h"→horas, "45m"/"45min"→minutos.
-// Un número SUELTO chico se toma como HORAS (1→1h, 2→2h) y uno grande como minutos (90→90m, 45→45m).
-const parseEst = (s: string): number | null => {
-  s = (s || '').trim().toLowerCase().replace(',', '.'); if (!s) return null
-  let m = s.match(/^(\d+)\s*[:h]\s*(\d+)\s*m?$/); if (m) return (+m[1]) * 60 + (+m[2])       // 1:30 · 1h30
-  m = s.match(/^(\d+(?:\.\d+)?)\s*h$/); if (m) return Math.round(+m[1] * 60)                  // 2h · 1.5h
-  m = s.match(/^(\d+)\s*m(?:in)?$/); if (m) return +m[1]                                       // 45m · 45min
-  const n = Number(s); if (isNaN(n) || n <= 0) return null
-  if (!Number.isInteger(n)) return Math.round(n * 60)                                          // 1.5 = 1h30
-  return n <= 12 ? n * 60 : Math.round(n)                                                       // 1→1h · 8→8h · 45→45m · 90→90m
-}
-
-const goldBtn: CSSProperties = {
-  border: 'none', cursor: 'pointer', borderRadius: 12, fontWeight: 800, color: '#1B1305',
-  background: 'linear-gradient(135deg,#E7C56B,#C2933A)', boxShadow: '0 10px 20px -10px rgba(194,147,58,.9)',
-  fontFamily: 'inherit', padding: '10px 16px', fontSize: 13,
-}
-
-/* ─── Slider de avance con estado LOCAL: pinta en vivo al arrastrar y sólo hace
-      commit (setEpics + red) al soltar/teclear-fin, para no re-renderizar el
-      dashboard entero en cada escalón. ─────────────────────────────────────── */
-function ProgressSlider({ value, color, onCommit, labelStyle, onHundred }: { value: number; color: string; onCommit: (v: number) => void; labelStyle?: CSSProperties; onHundred?: () => void }) {
-  const [v, setV] = useState(value)
-  useEffect(() => { setV(value) }, [value])
-  const commit = (nv: number) => { if (nv !== value) onCommit(nv) }
-  return (
-    <div style={{ marginBottom: 16 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
-        <span style={labelStyle}>Avance</span>
-        <span style={{ fontSize: 12, fontWeight: 800, color: '#10233F' }}>{v}%</span>
-      </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-        <input type="range" min={0} max={100} step={5} value={v} aria-label="Avance"
-          onChange={e => setV(Number(e.target.value))}
-          onPointerUp={e => commit(Number((e.currentTarget as HTMLInputElement).value))}
-          onKeyUp={e => commit(Number((e.currentTarget as HTMLInputElement).value))}
-          onBlur={e => commit(Number((e.currentTarget as HTMLInputElement).value))}
-          style={{ flex: 1, height: 6, cursor: 'pointer', accentColor: color }} />
-        <button onClick={() => { setV(100); if (onHundred) onHundred(); else commit(100) }} style={{ cursor: 'pointer', border: '1px solid rgba(62,142,142,0.35)', background: 'rgba(62,142,142,0.10)', color: '#2E6E6E', borderRadius: 9, padding: '6px 11px', fontSize: 11.5, fontWeight: 700 }}>100%</button>
-      </div>
-    </div>
-  )
-}
-
-/* ─── Editor de notas: negritas + viñetas (contenteditable) ─────── */
-function RichText({ value, onChange, placeholder, minHeight = 74 }: { value: string; onChange: (v: string) => void; placeholder?: string; minHeight?: number }) {
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    // No reescribir el HTML mientras el usuario está escribiendo aquí: reinyectar
-    // innerHTML mueve el cursor al inicio (salto de caret al teclear/pegar). Sólo se
-    // sincroniza desde `value` cuando el editor NO tiene el foco.
-    if (document.activeElement === el) return
-    if (el.innerHTML !== (value || '')) el.innerHTML = value || ''
-  }, [value])
-  const exec = (cmd: string) => {
-    const el = ref.current; if (!el) return
-    el.focus()
-    document.execCommand(cmd, false)
-    onChange(el.innerHTML)
-  }
-  const rtBtn: CSSProperties = { cursor: 'pointer', border: '1px solid rgba(15,35,64,0.14)', background: '#fff', borderRadius: 7, padding: '4px 9px', fontSize: 12, color: 'rgba(20,35,61,0.7)', lineHeight: 1 }
-  return (
-    <div style={{ border: '1px solid rgba(15,35,64,0.14)', borderRadius: 11, overflow: 'hidden', background: '#fff' }}>
-      <div style={{ display: 'flex', gap: 5, padding: 6, borderBottom: '1px solid rgba(15,35,64,0.08)', background: '#FBFAF6' }}>
-        <button type="button" aria-label="Negrita" title="Negrita" onMouseDown={e => { e.preventDefault(); exec('bold') }} style={{ ...rtBtn, fontWeight: 800 }}>B</button>
-        <button type="button" aria-label="Cursiva" title="Cursiva" onMouseDown={e => { e.preventDefault(); exec('italic') }} style={{ ...rtBtn, fontStyle: 'italic' }}>I</button>
-        <button type="button" aria-label="Viñetas" title="Viñetas" onMouseDown={e => { e.preventDefault(); exec('insertUnorderedList') }} style={rtBtn}>• Lista</button>
-      </div>
-      <div
-        ref={ref}
-        className="ep-rt"
-        contentEditable
-        suppressContentEditableWarning
-        data-ph={placeholder}
-        onInput={e => onChange((e.target as HTMLDivElement).innerHTML)}
-        style={{ minHeight, maxHeight: 360, overflowY: 'auto', padding: '10px 12px', fontSize: 13.5, lineHeight: 1.5, color: '#14233D', outline: 'none' }}
-      />
-    </div>
-  )
-}
-
-/* ─── Íconos ─────────────────────────────────────────────────── */
-function PencilIcon() {
-  return <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
-}
-function ArrowIcon() {
-  return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3"><path d="M7 17 17 7M7 7h10v10" /></svg>
-}
-function RefreshIcon({ stroke = 'currentColor' }: { stroke?: string }) {
-  return <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke={stroke} strokeWidth="2.2"><path d="M23 4v6h-6M1 20v-6h6" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>
-}
-function DbIcon({ stroke = 'currentColor' }: { stroke?: string }) {
-  return <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={stroke} strokeWidth="2"><ellipse cx="12" cy="5" rx="8" ry="3" /><path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5" /><path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3" /></svg>
 }
