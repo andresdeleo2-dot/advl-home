@@ -10,7 +10,7 @@ import { useState, useRef } from 'react'
 import type { Dispatch, RefObject, SetStateAction } from 'react'
 import type { EpicasDatos } from './useEpicas'
 /* ─── Editor de épica: formulario completo, guardar y borrar (paso 5 del plan) ───
-   Salió de EpicasDashboard.tsx el 2026-12-03 tal cual (paso 4 de docs/plan-partir-epicas.md).
+   Salió de EpicasDashboard.tsx el 2026-12-03 tal cual (paso 5 de docs/plan-partir-epicas.md).
    Recibe datos y el estado de pantalla que lee o cambia (ui); el estado que sólo usa esta pieza vive aquí. */
 
 export type UiEditorEpica = {

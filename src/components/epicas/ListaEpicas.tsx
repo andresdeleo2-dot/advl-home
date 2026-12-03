@@ -10,7 +10,7 @@ import type { Dispatch, SetStateAction } from 'react'
 import type { EpicasDatos } from './useEpicas'
 import type { useFilasTarea } from './FilasTarea'
 /* ─── Panorama y lista de épicas: resumen, vencimientos, selector, filtros, tarjetas y tabla (paso 5 del plan) ───
-   Salió de EpicasDashboard.tsx el 2026-12-03 tal cual (paso 4 de docs/plan-partir-epicas.md).
+   Salió de EpicasDashboard.tsx el 2026-12-03 tal cual (paso 5 de docs/plan-partir-epicas.md).
    Recibe datos, filasTarea y el estado de pantalla que lee o cambia (ui); el estado que sólo usa esta pieza vive aquí. */
 
 export type UiListaEpicas = {

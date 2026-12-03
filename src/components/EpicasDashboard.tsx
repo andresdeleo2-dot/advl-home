@@ -1,7 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { readWaitSince } from '@/lib/waiting'
+import { useMemo, useRef, useState } from 'react'
 import Confetti from '@/components/Confetti'
 import type { Persona, Vida } from '@/lib/persona-card'
 import type { Epica, EpicaMilestone, EpicaTask, EpicaFeature, Iniciativa } from '@/lib/supabase'
@@ -14,6 +13,8 @@ import { useEpicas, EpicasCtx } from './epicas/useEpicas'
 import { useAccionesTarea } from './epicas/useAccionesTarea'
 import { useFichaTarea } from './epicas/FichaTarea'
 import { useFocoEpicas } from './epicas/useFocoEpicas'
+import { useEfectosPantalla } from './epicas/EfectosPantalla'
+import { useEfectosCarga } from './epicas/EfectosCarga'
 import { useListaEpicas } from './epicas/ListaEpicas'
 import { useEditorEpica } from './epicas/EditorEpica'
 import { usePopups } from './epicas/Popups'
@@ -25,11 +26,10 @@ import { useVistaSemana } from './epicas/VistaSemana'
 import { useVistaResumen } from './epicas/VistaResumen'
 import { useVistaBacklog } from './epicas/VistaBacklog'
 import { useFilasTarea } from './epicas/FilasTarea'
-import { dayPlansOf, dayPlanFor, investedMinOf, lastProgressDay, isMultiDay, applyPlanStatus, DRAFT_CACHE_KEY, ACTIVE_ORDER } from './epicas/planDia'
+import { dayPlansOf, dayPlanFor, investedMinOf, lastProgressDay, isMultiDay, applyPlanStatus, ACTIVE_ORDER } from './epicas/planDia'
 import { conNulos } from './epicas/sincronizar'
 import { AvisoFlotante, goldBtn } from './epicas/ui'
 import { type SortSpec } from './epicas/orden'
-import { traerCalificaciones, juntarCalificaciones } from '@/lib/calificacionDia'
 import BirthdayCelebration from './BirthdayCelebration'
 import {
   ARCHIVED,
@@ -38,17 +38,13 @@ import {
   DIF_WEIGHT,
   Dif,
   EpicDraft,
-  PREFS_KEY,
   PRIO_RANK,
   Prefs,
   PersonaOpt,
   addDays,
   clone,
   daysUntil,
-  loadPrefs,
-  PLAN_MODES,
   mondayISO,
-  monthLabel,
   prioFromDue,
   relLong,
   taskStyle,
@@ -67,13 +63,11 @@ export type FichaEmbebida = { eId: string; tid: string; onClose: (escrituras?: P
 
 export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics: Epica[]; ficha?: FichaEmbebida }) {
   const [today, setToday] = useState<string>(todayISO())
-  const todayRef = useRef(today)
   const [featuredId, setFeaturedId] = useState<string | null>(ficha?.eId ?? initialEpics[0]?.id ?? null)
   const datos = useEpicas({ initialEpics, ficha, setFeaturedId })
   const {
     epics, setEpics, epicsRef, loading, loadError, loadEpics,
     toast, setToast, showToast, patchEpic,
-    writeChain, modalOpenRef,
     dayPlansReady,
     weekBudgetReady, iniciativaIdReady,
   } = datos
@@ -212,7 +206,6 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
   // Tamaño de la ficha de tarea: 'grande' (casi pantalla completa, con columna de Información y
   // Actividad) o 'chica' (panel angosto a la derecha). Se recuerda por equipo (localStorage 'epicas.fichaTam.v1').
   const [fichaTam, setFichaTamState] = useState<'grande' | 'chica'>('grande')
-  useEffect(() => { try { const v = localStorage.getItem('epicas.fichaTam.v1'); if (v === 'chica' || v === 'grande') setFichaTamState(v) } catch { /* noop */ } }, [])
   const [fcOcultoDia, setFcOcultoDia] = useState('')     // día en que se ocultó la banda de fechas clave (localStorage 'epicas.fechasClaveOculto.v1')
   const [viewDate, setViewDate] = useState<string>(todayISO())               // día del plan en vista
   const [calOpen, setCalOpen] = useState(false)                              // popover de mes (masthead)
@@ -231,191 +224,16 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
   const editOpenSnapshotRef = useRef<EpicaTask | null>(null)   // tarea tal cual estaba al ABRIR el editor (para saber qué campos tocó el editor y no pisar cambios concurrentes del Modo foco)
   const acciones = useAccionesTarea(datos, { activeEpics, draftCacheRef, editOpenSnapshotRef, estCustomId, featQuickAdd, featQuickName, progressPending, progressTimer, setBacklogSel, setEstCustomId, setFeatQuickAdd, setFeatQuickName, setFeaturedId, setFichaTamState, setPersonaDetail, setPersonaLoading, setPrioMenu, setRowMenu, setTaskDraft, setTaskEdit, setTaskEditTarget, setWaitSince, today, viewDate, waitSince })
   const {
-    findTask, maxPlanOrderFor,
-    revertYAvisa, patchObjetivo,
-    openTaskEdit,
+    maxPlanOrderFor,
+    revertYAvisa,
   } = acciones
-  // Deep-link ?e=<epicaId>&t=<taskId> (usado por Panel y la búsqueda ⌘K): abre esa tarea al llegar.
-  // Antes el link existía (Panel ya lo mandaba) pero esta página nunca lo leía — no hacía nada.
-  useEffect(() => {
-    if (typeof window === 'undefined' || ficha) return
-    const p = new URLSearchParams(window.location.search)
-    const eId = p.get('e'), tid = p.get('t')
-    if (eId && tid) {
-      setTaskView({ eId, tid })
-      setFeaturedId(eId)
-      window.history.replaceState(null, '', window.location.pathname)
-    }
-  }, [])
-  useEffect(() => { setWaitSince(readWaitSince()) }, [])   // carga "esperando desde" tras montar (evita desajuste de hidratación)
-  // Lista ligera de personas de "Mi Vida" (para ligar una tarea) — se pide una sola vez al montar
-  useEffect(() => {
-    fetch('/api/personas').then(r => r.json()).then(j => { if (j?.ok && Array.isArray(j.data)) setPersonas(j.data) }).catch(() => {})
-  }, [])
-  // Persiste un avance pendiente si el componente se desmonta a media edición
-  useEffect(() => () => {
-    if (progressTimer.current) clearTimeout(progressTimer.current)
-    const p = progressPending.current
-    if (p) fetch('/api/tareas/sync', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ epicaId: p.id, update: p.tasks }), keepalive: true,
-    }).catch(() => {})
-  }, [])
-
-  // Recordatorios: cada minuto (y al abrir la app) revisa las tareas con remindAt
-  // vencido; dispara notificación del navegador (si hay permiso) + aviso in-app y
-  // limpia el recordatorio (una sola vez). remindedRef evita repetirlo en la sesión.
-  const remindedRef = useRef<Set<string>>(new Set())
-  useEffect(() => {
-    if (ficha) return   // los recordatorios los atiende Épicas; el Roadmap no dispara notificaciones
-    const check = () => {
-      const now = Date.now()
-      epicsRef.current.forEach(e => (e.tasks || []).forEach(t => {
-        if (!t.remindAt || t.status === 'Terminada' || t.status === ARCHIVED) return
-        const due = new Date(t.remindAt).getTime()
-        if (isNaN(due) || due > now) return
-        const key = (t.id || '') + ':' + t.remindAt
-        if (remindedRef.current.has(key)) return
-        remindedRef.current.add(key)
-        try { if ('Notification' in window && Notification.permission === 'granted') new Notification(`⏰ ${e.name}`, { body: t.t }) } catch { /* noop */ }
-        showToast(`⏰ Recordatorio · ${t.t}`)
-        const fresh = epicsRef.current.find(x => x.id === e.id)
-        const ii = fresh ? fresh.tasks.findIndex(x => x.id === t.id) : -1
-        if (fresh && ii >= 0) { const tasks = clone(fresh.tasks); tasks[ii].remindAt = ''; patchEpic(fresh.id, { tasks }) }
-      }))
-    }
-    const id = setInterval(check, 60000)
-    const t0 = setTimeout(check, 4000)   // primera pasada tras cargar
-    return () => { clearInterval(id); clearTimeout(t0) }
-  }, [])
-
-  // Orden del tablero del backlog: 'roadmap' = el de Roadmap › Prioridad (`tareas.orden`, se acomoda arrastrando).
-  useEffect(() => { try { const v = localStorage.getItem('epicas.board.orden.v1'); if (v === 'roadmap' || v === 'prioridad') setBoardSort(v) } catch { /* noop */ } }, [])
-  // Preferencias de vista: se aplican DESPUÉS de montar (leer localStorage en el
-  // initializer de useState provocaría un desajuste de hidratación con el SSR).
-  const prefsReady = useRef(false)
-  useEffect(() => {
-    if (ficha) return   // sin preferencias de vista: ni se leen ni se guardan (prefsReady queda en false)
-    const p = loadPrefs()
-    setSortBy(p.sortBy); setCompact(p.compact); setShowRowKpi(p.showRowKpi)
-    setEstadoFilter(p.estadoFilter); setCatFilter(p.catFilter)
-    setPlanSort(p.planSort); setPlanFilter(p.planFilter); setPlanMode(p.planMode === '2sem' || p.planMode === 'mes' ? '3sem' : p.planMode)
-    setWeekEpica(p.weekEpica); setWeekDif(p.weekDif); setRoutinesOpen(p.routinesOpen); setBoardHideDone(p.boardHideDone); setDayView(p.dayView); setBoardView(p.boardView || 'tablero'); setEpicView(p.epicView); setDayCapacity(p.dayCapacity || 8)
-    setEpicSort(p.epicSort); setEpicFilter(p.epicFilter)
-    // Migración de una sola vez: 'due' (Vence) era el default VIEJO, guardado en localStorage aunque
-    // nunca lo hayas elegido tú a propósito (se persistía solo). Como Vence casi nunca se llena, ese
-    // orden se veía prácticamente al azar. Si sigue en el default viejo exacto, pásalo al nuevo
-    // ('plan'/Hacer, el campo que sí usas) — si de verdad elegiste 'due' con otra dirección, se respeta.
-    const savedSort = (p.backlogSort && p.backlogSort.key === 'due' && p.backlogSort.dir === 'asc') ? { key: 'plan', dir: 'asc' } as const : p.backlogSort
-    setBacklogOpen(p.backlogOpen); setBacklogSort(savedSort); setBacklogDone(p.backlogDone)
-    setBacklogView(p.backlogView)
-    setBacklogFEpica(p.backlogFEpica); setBacklogFStatus(p.backlogFStatus); setBacklogFPrio(p.backlogFPrio)
-    setVistaOpen(p.vistaOpen)
-    // La épica destacada se restaura tal cual: loadEpics conserva el valor previo
-    // si el id sigue existiendo, y si no cae en la primera de la lista.
-    if (p.featuredId) setFeaturedId(p.featuredId)
-    prefsReady.current = true
-  }, [])
-  useEffect(() => {
-    if (!prefsReady.current) return
-    const prefs: Prefs = {
-      sortBy, compact, showRowKpi, estadoFilter, catFilter, planSort, planFilter, planMode,
-      weekEpica, weekDif, routinesOpen, boardHideDone, dayView, boardView, epicView, dayCapacity,
-      epicSort, epicFilter, backlogOpen, backlogSort, backlogDone, backlogView,
-      backlogFEpica, backlogFStatus, backlogFPrio, featuredId, vistaOpen,
-    }
-    try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)) } catch { /* noop */ }
-  }, [sortBy, compact, showRowKpi, estadoFilter, catFilter, planSort, planFilter, planMode,
-      weekEpica, weekDif, routinesOpen, boardHideDone, dayView, boardView, epicView, dayCapacity,
-      epicSort, epicFilter, backlogOpen, backlogSort, backlogDone, backlogView,
-      backlogFEpica, backlogFStatus, backlogFPrio, featuredId, vistaOpen])
 
   /* ─── Estado en la URL ───────────────────────────────────────
      Vista, día, épica y filtros viajan en el query string: el enlace es
      compartible y recargar te deja donde estabas. Se aplica DESPUÉS de las
      preferencias (la URL manda sobre lo guardado). */
-  const urlReady = useRef(false)
   // Permite abrir el editor de una tarea desde otra sección (Tiempo) por deep-link (?e=&t=).
   const openTaskEditRef = useRef<((epicId: string, tid: string) => void) | null>(null)
-  useEffect(() => {
-    if (ficha) return   // la URL es del Roadmap: este componente no la lee ni la reescribe (urlReady queda en false)
-    const applyFromUrl = () => {
-      const q = new URLSearchParams(window.location.search)
-      const v = q.get('v')
-      if (v && (PLAN_MODES as string[]).includes(v)) setPlanMode((v === '2sem' || v === 'mes' ? '3sem' : v) as typeof planMode)
-      else if (v === 'calendario' || v === 'timeline' || v === 'agenda') setPlanMode('semana')   // vistas retiradas (enlaces viejos)
-      const d = q.get('d'); if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) setViewDate(d)
-      const e = q.get('e'); if (e) setFeaturedId(e)
-      const fe = q.get('fe'); if (fe && e) pendingFeatureRef.current = fe
-      const tsk = q.get('t'); if (tsk && e) setTimeout(() => openTaskEditRef.current?.(e, tsk), 0)
-      // ?ir=epica (desde el tablero de Mi día): bajar directo a «Elige una épica» con esa épica ya destacada.
-      if (q.get('ir') === 'epica' && e) {
-        let n = 0
-        const bajar = () => { const el = document.getElementById('elige-epica'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); else if (n++ < 20) setTimeout(bajar, 150) }
-        setTimeout(bajar, 250)
-      }
-      const f = q.get('f'); if (f && ['todas', 'alta', 'vencidas', 'avance', 'estancada', 'multidia', 'arrastre'].includes(f)) setPlanFilter(f as typeof planFilter)
-      const ep = q.get('ep'); if (ep) setWeekEpica(ep)
-      const df = q.get('df'); if (df && ['todas', 'facil', 'media', 'dificil'].includes(df)) setWeekDif(df as typeof weekDif)
-      // et/os: pestaña Objetivos (pantalla completa) + en qué nodo estaba parado. Se leen
-      // juntos porque os sin et==='obj' no significa nada (la pestaña Tareas no usa objSel).
-      const et = q.get('et')
-      if (et === 'obj') {
-        setEpicTab('objetivos')
-        const os = q.get('os')
-        const parts = os ? os.split(':') : []
-        if (parts[0] === 'f' && parts[1]) setObjSel({ kind: 'feature', fId: parts[1] })
-        else if (parts[0] === 'i' && parts[1] && parts[2]) setObjSel({ kind: 'iniciativa', fId: parts[1], iniId: parts[2] })
-        else if (parts[0] === 'si' && parts[1]) setObjSel({ kind: 'sinIniciativa', fId: parts[1] })
-        else if (parts[0] === 'sf') setObjSel({ kind: 'sinFeature' })
-        else setObjSel({ kind: 'epica' })
-      } else {
-        // Sin esto, un popstate (atrás/adelante del navegador) que aterriza en una URL sin
-        // et=obj dejaba la vista Objetivos pegada en pantalla aunque la URL ya no la mencionara
-        // — este efecto también corre en cada popstate, no sólo al montar.
-        setEpicTab('tareas'); setObjSel({ kind: 'epica' })
-      }
-    }
-    applyFromUrl()
-    urlReady.current = true
-    window.addEventListener('popstate', applyFromUrl)
-    return () => window.removeEventListener('popstate', applyFromUrl)
-  }, [])
-  useEffect(() => {
-    if (!urlReady.current) return
-    const q = new URLSearchParams()
-    q.set('v', planMode)
-    q.set('d', viewDate)
-    if (featuredId) q.set('e', featuredId)
-    if (planFilter !== 'todas') q.set('f', planFilter)
-    if (weekEpica !== 'todas') q.set('ep', weekEpica)
-    if (weekDif !== 'todas') q.set('df', weekDif)
-    if (epicTab === 'objetivos') {
-      q.set('et', 'obj')
-      const os = objSel.kind === 'feature' ? `f:${objSel.fId}`
-        : objSel.kind === 'iniciativa' ? `i:${objSel.fId}:${objSel.iniId}`
-        : objSel.kind === 'sinIniciativa' ? `si:${objSel.fId}`
-        : objSel.kind === 'sinFeature' ? 'sf'
-        : ''
-      if (os) q.set('os', os)
-    }
-    const next = `${window.location.pathname}?${q.toString()}`
-    if (next !== window.location.pathname + window.location.search) window.history.replaceState(null, '', next)
-  }, [planMode, viewDate, featuredId, planFilter, weekEpica, weekDif, epicTab, objSel])
-
-  // El día se recalcula solo: una pestaña abierta pasada la medianoche seguía
-  // mostrando "Hoy" del día anterior y no recalculaba las arrastradas.
-  useEffect(() => {
-    const id = setInterval(() => {
-      const d = todayISO()
-      if (d === todayRef.current) return
-      const prev = todayRef.current
-      todayRef.current = d
-      setToday(d)
-      setViewDate(v => (v === prev ? d : v))   // si estabas viendo "hoy", sigues viendo hoy
-    }, 30000)
-    return () => clearInterval(id)
-  }, [])
 
   // Gestión de foco de los modales: al abrir uno, el foco entra al panel y Tab queda
   // atrapado dentro; al cerrarlo, vuelve al elemento que lo abrió. Antes el foco se
@@ -425,39 +243,9 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
      en /tiempo. Al terminar, escribimos el tiempo a la bitácora de la tarea (y la
      cerramos si "✓ y hecha") con las mismas rutas de Épicas.
      Se declara ANTES de anyModal para poder pausar el refresco mientras el Modo foco edita. */
+  useEfectosCarga(datos, { backlogDone, backlogFEpica, backlogFPrio, backlogFStatus, backlogOpen, backlogSort, backlogView, boardHideDone, boardView, catFilter, compact, dayCapacity, dayView, epicFilter, epicSort, epicTab, epicView, estadoFilter, featuredId, ficha, objSel, openTaskEditRef, pendingFeatureRef, planFilter, planMode, planSort, progressPending, progressTimer, routinesOpen, setBacklogDone, setBacklogFEpica, setBacklogFPrio, setBacklogFStatus, setBacklogOpen, setBacklogSort, setBacklogView, setBoardHideDone, setBoardSort, setBoardView, setCatFilter, setCompact, setDayCapacity, setDayView, setEpicFilter, setEpicSort, setEpicTab, setEpicView, setEstadoFilter, setFeaturedId, setFichaTamState, setObjSel, setPersonas, setPlanFilter, setPlanMode, setPlanSort, setRoutinesOpen, setShowRowKpi, setSortBy, setTaskView, setToday, setViewDate, setVistaOpen, setWaitSince, setWeekDif, setWeekEpica, showRowKpi, sortBy, today, viewDate, vistaOpen, weekDif, weekEpica })
   const focus = useFocoEpicas(datos, acciones)
-
-  const anyModal = !!(editing || taskEdit || taskView || routineStat || pickerOpen || focus.busy || dayCloseOpen || weekCloseOpen || triageOpen || objsOpen || diaryOpen)
-  useEffect(() => { modalOpenRef.current = anyModal }, [anyModal])
-  // Presupuesto semanal por épica (horas/semana). Si la columna week_budget existe (migración
-  // corrida), se guarda en Supabase y SINCRONIZA entre dispositivos; si no, cae a localStorage.
-  useEffect(() => { try { const raw = localStorage.getItem('advl_epicas_budget'); if (raw) setEpicBudgets(JSON.parse(raw)) } catch { /* noop */ } }, [])
-  // Comentario libre por día (para el Cierre del día). Local por ahora (sin migración).
-  useEffect(() => { try { const raw = localStorage.getItem('epicas.dayNotes.v1'); if (raw) setDayNotes(JSON.parse(raw)) } catch { /* noop */ } }, [])
-  // Calificación del día (1-10, con decimales). Se guarda junto al comentario (mismo día).
-  // Desde 2026-11-25 la fuente es Mi día (servidor, lib/calificacionDia): así Épicas, Tiempo y Mi día ven la misma.
-  useEffect(() => {
-    let local: Record<string, number> = {}
-    try { const raw = localStorage.getItem('epicas.dayScores.v1'); if (raw) { local = JSON.parse(raw); setDayScores(local) } } catch { /* noop */ }
-    if (ficha) return
-    traerCalificaciones(todayISO()).then(srv => { if (Object.keys(srv).length) setDayScores(prev => juntarCalificaciones({ ...local, ...prev }, srv)) })
-  }, [])   // eslint-disable-line react-hooks/exhaustive-deps
-  // Día cerrado: se marca al pulsar "Cerrar el día" (con confeti). Se puede reabrir/ver de nuevo.
-  useEffect(() => { try { const raw = localStorage.getItem('epicas.dayClosed.v1'); if (raw) setDayClosed(JSON.parse(raw)) } catch { /* noop */ } }, [])
-  // Comentario/calificación/cierre de la SEMANA — mismo molde que día, clave = lunes ISO de esa semana.
-  useEffect(() => { try { const raw = localStorage.getItem('epicas.weekNotes.v1'); if (raw) setWeekNotes(JSON.parse(raw)) } catch { /* noop */ } }, [])
-  useEffect(() => { try { const raw = localStorage.getItem('epicas.weekScores.v1'); if (raw) setWeekScores(JSON.parse(raw)) } catch { /* noop */ } }, [])
-  useEffect(() => { try { const raw = localStorage.getItem('epicas.weekClosed.v1'); if (raw) setWeekClosed(JSON.parse(raw)) } catch { /* noop */ } }, [])
-  useEffect(() => {
-    try {
-      const v = JSON.parse(localStorage.getItem('epicas.revisionSemanal.v1') || 'null')
-      if (v && typeof v === 'object' && !Array.isArray(v)) setRevisiones(v)
-      setRevOcultoDia(localStorage.getItem('epicas.revisionSemanalOculto.v1') || '')
-    } catch { /* noop */ }
-  }, [])
-  useEffect(() => { try { setFcOcultoDia(localStorage.getItem('epicas.fechasClaveOculto.v1') || '') } catch { /* noop */ } }, [])
   const celebrateClose = () => { setDcCelebrate(true); setTimeout(() => setDcCelebrate(false), 4000) }
-  useEffect(() => { if (!dayCloseOpen) { setDcClose(false); setDcShowAll(false); setDcSel(new Set()); setDcEpic('todas'); setDcCompare(false); setDcSubsAll(false) } }, [dayCloseOpen])
   const budgetOf = (e: Epica): number => weekBudgetReady.current ? (e.week_budget || 0) : (epicBudgets[e.id] || 0)
   // Minutos invertidos esta semana (L-D) en las tareas de una épica (suma de la bitácora).
   const investedThisWeek = (e: Epica): number => {
@@ -465,146 +253,6 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
     return (e.tasks || []).reduce((s, t) => s + (t.progressLog || []).reduce((a, l) => a + ((l.d >= mon && l.d <= sun && typeof (l as { min?: number }).min === 'number') ? (l as { min?: number }).min! : 0), 0), 0)
   }
   const daysSinceISO = (d: string): number | null => d ? Math.max(0, Math.floor((new Date(today + 'T00:00:00').getTime() - new Date(d + 'T00:00:00').getTime()) / 86400000)) : null
-  const lastFocus = useRef<HTMLElement | null>(null)
-  useEffect(() => {
-    if (!anyModal) {
-      lastFocus.current?.focus?.({ preventScroll: true })
-      lastFocus.current = null
-      return
-    }
-    lastFocus.current = document.activeElement as HTMLElement | null
-    const panel = document.querySelector('[role="dialog"]') as HTMLElement | null
-    if (!panel) return
-    const focusables = () => Array.from(panel.querySelectorAll<HTMLElement>(
-      'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'
-    )).filter(el => el.offsetParent !== null)
-    // preventScroll: sin esto, .focus() hace que el navegador salte al elemento — dentro del
-    // editor de Épica eso es el input "Nombre" hasta arriba, así que cualquier cosa que dispare
-    // este efecto de nuevo (con el modal ya abierto y desplazado) te mandaba de vuelta al inicio.
-    focusables()[0]?.focus({ preventScroll: true })
-    const onTab = (ev: KeyboardEvent) => {
-      if (ev.key !== 'Tab') return
-      const f = focusables()
-      if (!f.length) return
-      const first = f[0], last = f[f.length - 1]
-      if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus({ preventScroll: true }) }
-      else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus({ preventScroll: true }) }
-    }
-    panel.addEventListener('keydown', onTab)
-    return () => panel.removeEventListener('keydown', onTab)
-  }, [anyModal])
-
-  // B abre "Agregar al plan" (⌘K es sólo de la búsqueda global); Escape cierra el overlay más superficial
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const el = document.activeElement as HTMLElement | null
-      const typing = el?.tagName === 'INPUT' || el?.tagName === 'TEXTAREA' || el?.tagName === 'SELECT' || el?.isContentEditable
-      if ((e.key === 'b' || e.key === 'B') && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && !typing && !anyModal && !epicPeek
-        && !resumenDay && !movePick && !milestonePick && !subPop && !rowMenu && !prioMenu && !calOpen) {
-        e.preventDefault(); setPickerOpen(true)
-      } else if (e.key === 'Escape') {
-        // Ya lo atendió su componente (la revisión semanal y sus campos marcan preventDefault).
-        if (e.defaultPrevented) return
-        // De más superficial a más profundo: un solo Escape no debe cerrar el modal
-        // completo si sólo había un popover encima.
-        if (rowMenu || prioMenu || calOpen) { setRowMenu(null); setPrioMenu(null); setCalOpen(false); return }
-        if (subPop) { setSubPop(null); return }
-        if (milestonePick) { setMilestonePick(null); return }
-        if (resumenDay) { setResumenDay(null); return }
-        if (epicPeek) { setEpicPeek(null); return }
-        if (movePick) { setMovePick(null); return }
-        if (pickerOpen) { setPickerOpen(false); return }
-        if (routineStat) { setRoutineStat(null); return }
-        if (diaryOpen) { setDiaryOpen(false); return }
-        if (objsOpen) { setObjsOpen(false); return }
-        if (triageOpen) { setTriageOpen(false); return }
-        if (dayCloseOpen) { setDayCloseOpen(false); return }
-        // El editor completo SÍ cierra con Escape, pero pasando por closeTaskEdit() — igual que la X,
-        // el fondo o "Cancelar" — para que si hay cambios sin guardar se cacheen como borrador
-        // ("Borrador restaurado ↩" la próxima vez). Antes hacía setTaskEdit(null) directo: Escape,
-        // el reflejo que el resto de la app entrena todo el tiempo, era la ÚNICA forma de perder
-        // cambios en silencio.
-        if (taskEdit) { closeTaskEdit(); return }
-        // taskView y el editor inline de la épica pueden abrirse COMO OVERLAY encima de la vista
-        // Objetivos (p.ej. tocar ⤢ en una fila de la mesa de revisión, o "Editar" en la épica
-        // destacada) — así que van ANTES del check de epicTab: si no, un Escape cerraba Objetivos
-        // por debajo mientras el overlay que el usuario está viendo se quedaba abierto encima.
-        if (taskView) { setTaskView(null); return }
-        // Después del vistazo/editor: "Abrir" de la revisión semanal los pone ENCIMA de ella.
-        if (weekCloseOpen) { setWeekCloseOpen(false); return }
-        if (editing) { setEditing(null); setEditMode(null); return }
-        // La vista Objetivos SÍ cierra con Escape (a diferencia de arriba): sus inputs de adentro
-        // (título, "+ Objetivo"/"+ Iniciativa"/"+ Tarea") ya cortan la propagación en su propio
-        // Escape, así que si este handler global llega a enterarse es porque no había nada más
-        // superficial que cancelar y el usuario quiere salir de la pantalla completa.
-        if (epicTab === 'objetivos') { setEpicTab('tareas'); setObjSel({ kind: 'epica' }); return }
-      }
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-    // taskDraft/taskEditTarget entran aquí SÓLO por closeTaskEdit(): sin ellos, el handler de Escape
-    // quedaría cerrado sobre el borrador de cuando se abrió el editor (taskEdit no cambia mientras
-    // tecleas) y compararía contra ESE, no contra lo más reciente — perdiendo la edición en curso
-    // igual que el bug que esto arregla, sólo que en silencio. Resuscribir el listener por cada
-    // tecla es barato (addEventListener/removeEventListener no hacen nada pesado).
-  }, [rowMenu, prioMenu, calOpen, movePick, pickerOpen, routineStat, taskEdit, taskView, editing, resumenDay, epicPeek, milestonePick, subPop, diaryOpen, objsOpen, weekCloseOpen, triageOpen, dayCloseOpen, taskDraft, taskEditTarget, epicTab, anyModal])
-
-  // cierra menú ⋯ / popovers (prioridad, calendario, mover) al hacer clic fuera.
-  // Detección por contención (data-pop) en vez de stopPropagation: así un clic en una flecha
-  // del calendario no cierra el popover en el mousedown (lo que impedía navegar de mes/año).
-  useEffect(() => {
-    if (!rowMenu && !prioMenu && !calOpen && !movePick && !waitEditKey && !featureEditKey) return
-    const onDoc = (ev: MouseEvent) => {
-      if ((ev.target as HTMLElement | null)?.closest?.('[data-pop]')) return
-      setRowMenu(null); setPrioMenu(null); setCalOpen(false); setMovePick(null)
-      setWaitEditKey(null); setWaitTaskPickerKey(null); setFeatureEditKey(null)
-    }
-    // Los popovers de ⋯/prioridad/en espera/Feature se anclan por coordenadas de viewport
-    // (portal): al hacer scroll dejarían de seguir a su botón, así que se cierran.
-    const onScroll = () => { setRowMenu(null); setPrioMenu(null); setWaitEditKey(null); setWaitTaskPickerKey(null); setFeatureEditKey(null) }
-    document.addEventListener('mousedown', onDoc)
-    window.addEventListener('scroll', onScroll, true)
-    return () => { document.removeEventListener('mousedown', onDoc); window.removeEventListener('scroll', onScroll, true) }
-  }, [rowMenu, prioMenu, calOpen, movePick, waitEditKey, featureEditKey])
-
-  // La selección son índices de tareas planeadas para el día en vista: al cambiar de día
-  // dejan de tener sentido.
-  useEffect(() => { setPlanSel(new Set()) }, [viewDate])
-  // El filtro por objetivo pertenece a una épica: al cambiar de destacada, se limpia
-  // Al cambiar de épica, los filtros que apuntan a ids de ESA épica quedarían colgando (un
-  // featureId que ya no existe deja el panel de revisión vacío sin explicar por qué). El filtro
-  // por día NO se limpia: ése es global a propósito.
-  const objFilterMounted = useRef(false)
-  useEffect(() => {
-    // Se salta la PRIMERA corrida (montaje): featuredId también se fija ahí mismo, en el mismo
-    // commit, al restaurar la épica desde la URL o las preferencias — sin este guard, este efecto
-    // se ejecutaba DESPUÉS del que restaura objSel desde ?os= y lo pisaba con {kind:'epica'} antes
-    // de que el usuario llegara a verlo.
-    if (!objFilterMounted.current) { objFilterMounted.current = true; return }
-    setEpicObjFilter('todas'); setEpicFeatureFilter('todas'); setEpicIniciativaFilter('todas'); setObjSel({ kind: 'epica' })
-  }, [featuredId])
-
-  // Objetivos que se cumplen solos (los medidos con tareas) quedan sellados con
-  // su fecha, para poder celebrarlos en el resumen de la semana.
-  useEffect(() => {
-    for (const e of epics) {
-      const m = (e.kpis || []).find(m => !m.doneAt && milestoneDone(m, e))
-      if (!m) continue
-      patchObjetivo(e.id, m.id, { done: true, doneAt: todayISO() })
-      showToast(`✦ Objetivo cumplido: ${m.t}`)
-      break   // uno por pasada; el siguiente render agarra el que siga
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [epics])
-
-  // El dropdown de enlaces de la épica arranca cerrado cada vez que abres una tarea
-  useEffect(() => { setTaskLinksOpen(true); setNewSubtask('') }, [taskView])
-
-  // centra el chip del día seleccionado en la tira
-  useEffect(() => {
-    dayStripRef.current?.querySelector('[data-day-selected]')
-      ?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' })
-  }, [viewDate])
 
   /* ─── Derivados de filtros (activas / archivadas / categoría) ─ */
   // Iniciativas abiertas sin tarea abierta (sin siguiente paso, o bloqueadas por otra abierta), por id.
@@ -671,26 +319,11 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
   }), [epics, estadoFilter, catFilter])
 
   const featured = useMemo(() => visibleEpics.find(e => e.id === featuredId) || visibleEpics[0] || epics[0] || null, [visibleEpics, featuredId, epics])
-  // ?e=&fe= (desde /roadmap "Editar en Épicas ↗"): selecciona ese feature con su franja de links a la
-  // vista. Va DESPUÉS del efecto que limpia filtros al cambiar de épica, para ganarle en el mismo commit.
-  useEffect(() => {
-    const fId = pendingFeatureRef.current
-    if (!fId || !featured || !(featured.features || []).some(f => f.id === fId)) return
-    pendingFeatureRef.current = null
-    setEpicTab('tareas'); setEpicFeatureFilter(fId); setEpicIniciativaFilter('todas')
-    setTimeout(() => document.getElementById('feature-links-strip')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 250)
-  }, [featured])
-
-  /* ─── Próximos vencimientos (tareas con fecha ≤45d o vencidas) ─ */
-
-  /* ─── Overview (sobre épicas activas, no archivadas) ─────────── */
 
   const sourceCount = useMemo(
     () => epics.reduce((n, e) => n + (e.source_table ? 1 : 0) + (e.links?.length || 0), 0),
     [epics],
   )
-
-  /* ─── Lista (resto, ordenada) ────────────────────────────── */
 
   /* ─── Plan de hoy: derivados ─────────────────────────────── */
   const isToday = viewDate === today
@@ -761,22 +394,6 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
   }, [activeEpics])
   // Fechas clave abiertas por día (sin horizonte: el calendario navega meses) para marcar tira/semana/calendario.
   const fechasClaveDia = useMemo(() => fechasClavePorDia(fechasClave(activeEpics, today, Infinity)), [activeEpics, today])
-
-  /* ─── Plan de hoy: acciones (cada tarjeta = 1 patchEpic) ──── */
-
-  /* ─── Selección múltiple en el enfoque ───────────────────── */
-
-  /* ─── Tablero: arrastrar tarjetas entre columnas ──────────────
-     Pointer events (no HTML5 drag) para que también funcione en táctil.
-     Un umbral de 6px distingue "arrastrar" de "clic para abrir la tarea". */
-
-  /* ─── Vista semana: arrastrar tarjetas entre días ─────────────
-     Mismo patrón que el tablero, pero la columna destino es un día
-     y soltar reprograma la tarea (planTaskToDay), no cambia su estado. */
-
-  /* ─── Vista multi-semana (sprint): arrastrar tarjetas entre semanas ───
-     Soltar en otra semana reprograma la tarea al MISMO día de la semana destino
-     (lun→lun, mié→mié…), como mover una historia al siguiente sprint. */
 
   /* ─── Interacciones inline en la destacada ───────────────── */
   // Mueve un "Día de trabajo" de una fecha a otra (arrastrar el chip de ese día). Si el destino ya
@@ -849,15 +466,6 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
       .then(r => r.json()).then(j => { if (!j.ok) revertYAvisa(epicaId, revert, 'No se pudo guardar la iniciativa') })
       .catch(() => revertYAvisa(epicaId, revert, 'No se pudo guardar la iniciativa'))
   }
-  /* ─── Popup de edición por tarea ─────────────────────────── */
-  /** `seed` prellena el borrador de una tarea nueva (p. ej. el día del plan
-   *  desde el que se creó), para no tener que elegirlo a mano. */
-  // ── Borrador del editor: si cierras por error una edición SIN guardar, se conserva
-  // lo que estabas escribiendo (por tarea, en memoria + localStorage). Al reabrir
-  // "Editar" se restaura para no empezar de cero. Al guardar/eliminar se descarta. ──
-  useEffect(() => { try { const r = localStorage.getItem(DRAFT_CACHE_KEY); if (r) draftCacheRef.current = JSON.parse(r) } catch { /* noop */ } }, [])
-  openTaskEditRef.current = (epicId, tid) => openTaskEdit(epicId, tid)
-
   /* ─── Modal ──────────────────────────────────────────────── */
   // Sesión del editor de épica. `snap` = la épica tal como estaba al abrir (null si es nueva): Guardar
   // manda sólo lo que el editor cambió respecto a ella, aplicado sobre el estado actual.
@@ -942,7 +550,6 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
   // Iniciativas de la destacada sin siguiente paso (orden de pantalla) y cuántas hay por feature.
   const sinPasoFeatured = [...faltaPasoMap.values()].filter(x => x.epicaId === featured.id && !x.bloqueadaPor)
   const sinPasoPorFeat = new Map<string, number>()
-  sinPasoFeatured.forEach(x => sinPasoPorFeat.set(x.featureId, (sinPasoPorFeat.get(x.featureId) || 0) + 1))
   const filteredActive = indexed.filter(t => t.status !== 'Terminada' && t.status !== ARCHIVED && passEpicFilter(t))
   const epicSortCmp = (a: (typeof indexed)[number], b: (typeof indexed)[number]) => {
     if (epicSort === 'prioridad') return (PRIO_RANK[a.priority || 'media'] - PRIO_RANK[b.priority || 'media']) || ((daysUntil(a.due) ?? 1e9) - (daysUntil(b.due) ?? 1e9))
@@ -964,13 +571,6 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
   }
   const doneSorted = [...doneItems].sort((a, b) => doneKey(b) - doneKey(a))
   const doneMonths: { label: string; items: typeof doneSorted }[] = []
-  doneSorted.forEach(t => {
-    const lab = monthLabel(t.doneAt || t.due || '')
-    const g = doneMonths.find(x => x.label === lab)
-    if (g) g.items.push(t); else doneMonths.push({ label: lab, items: [t] })
-  })
-
-  /* ─── Plan de hoy: render ────────────────────────────────── */
 
   /* ─── Fila de filtros compartida (épica/dificultad/completadas) ─── */
   const passPlanFilter = (t: EpicaTask) => (planFilter === 'alta' ? t.priority === 'alta'
@@ -980,26 +580,11 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
     : planFilter === 'multidia' ? isMultiDay(t)
     : planFilter === 'arrastre' ? isCarried(t) : true) && passWork(t, today)
 
-
-  // Modo ficha: al cerrar el popup (y su editor) o si la tarea ya no existe, se avisa al Roadmap para que se desmonte.
-  const fichaCerrada = useRef(false)
-  useEffect(() => {
-    if (!ficha || fichaCerrada.current) return
-    if (!taskEdit && (!taskView || !findTask(taskView.eId, taskView.tid))) {
-      fichaCerrada.current = true
-      // Un avance a medio teclear se manda ya (no esperar al desmontaje) y entra en lo que el Roadmap espera.
-      if (progressTimer.current) clearTimeout(progressTimer.current)
-      const p = progressPending.current; progressPending.current = null
-      const avance = p ? fetch('/api/tareas/sync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ epicaId: p.id, update: p.tasks }), keepalive: true }).catch(() => {}) : null
-      ficha.onClose(Promise.all([...writeChain.current.values(), avance]))
-    }
-  }, [ficha, taskView, taskEdit, epics])
-
   /* ─── Ficha de la tarea y sus popups (subtarea, persona, editor completo) ───
      Se pinta igual en Épicas y en el modo ficha (Mi día y Roadmap). */
 
   const ficha_ = useFichaTarea(datos, acciones, { activeEpics, draftCacheRef, editOpenSnapshotRef, editingComment, fichaTam, focus, logExpanded, logPop, newComment, newSubtask, personaDetail, personaLoading, personas, setBacklogSel, setEditingComment, setEstCustomId, setFeaturedId, setLogExpanded, setLogPop, setMdSel, setNewComment, setNewSubtask, setPersonaDetail, setPlanSel, setSubPop, setSubSort, setTaskDraft, setTaskEdit, setTaskEditTarget, setTaskLinksOpen, setTaskView, setViewDate, setWaitSince, subNoteTimer, subPop, subSort, taskDraft, taskEdit, taskEditTarget, taskLinksOpen, taskNoteTimers, taskView, today, viewDate })
-  const { closeTaskEdit, renderFicha } = ficha_
+  const { renderFicha } = ficha_
   const filasTarea = useFilasTarea(datos, acciones, ficha_, { activeEpics, backlogFEpica, backlogFFeature, backlogFIniciativa, calMonth, chipMenuRect, dayEpica, dayFeature, dayIniciativa, dayTableEdit, dayTableSort, detShowRoutines, edSessionRef, estEditKey, faltaPasoMap, featured, fechasClaveDia, focus, inScope, mdDay, mdMultiSel, mdSel, orderSeq, orderTapMode, planCounts, planMode, planSel, removeUndoRef, setCalMonth, setChipMenuRect, setDayTableSort, setEditInline, setEditMode, setEditing, setEstEditKey, setFeatureEditKey, setMdMultiSel, setMdSel, setOrderSeq, setOrderTapMode, setPlanSel, setPlanSort, setRoutineStat, setRowMenu, setTaskView, setWaitEditKey, setWaitSince, setWaitTaskPickerKey, setWeekEpica, setWeekFeature, setWeekIniciativa, setWorkFilter, taskDays, today, waitEditKey, waitTaskPickerKey, weekEpica, weekFeature, weekIniciativa, workFilter })
   const {
     passWork,
@@ -1042,6 +627,7 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
   const {
     renderRevisionSemanal,
   } = cierreSemana
+  useEfectosPantalla(datos, acciones, ficha_, { calOpen, dayCloseOpen, dayStripRef, diaryOpen, doneMonths, doneSorted, draftCacheRef, editing, epicPeek, epicTab, featured, featuredId, featureEditKey, ficha, focus, milestonePick, movePick, objsOpen, openTaskEditRef, pendingFeatureRef, pickerOpen, prioMenu, progressPending, progressTimer, resumenDay, routineStat, rowMenu, setCalOpen, setDayClosed, setDayCloseOpen, setDayNotes, setDayScores, setDcClose, setDcCompare, setDcEpic, setDcSel, setDcShowAll, setDcSubsAll, setDiaryOpen, setEditing, setEditMode, setEpicBudgets, setEpicFeatureFilter, setEpicIniciativaFilter, setEpicObjFilter, setEpicPeek, setEpicTab, setFcOcultoDia, setFeatureEditKey, setMilestonePick, setMovePick, setNewSubtask, setObjSel, setObjsOpen, setPickerOpen, setPlanSel, setPrioMenu, setResumenDay, setRevisiones, setRevOcultoDia, setRoutineStat, setRowMenu, setSubPop, setTaskLinksOpen, setTaskView, setTriageOpen, setWaitEditKey, setWaitTaskPickerKey, setWeekClosed, setWeekCloseOpen, setWeekNotes, setWeekScores, sinPasoFeatured, sinPasoPorFeat, subPop, taskDraft, taskEdit, taskEditTarget, taskView, triageOpen, viewDate, waitEditKey, weekCloseOpen })
   return (
     <EpicasCtx.Provider value={datos}>
     <div style={{ minHeight: '100%' }}>
