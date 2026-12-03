@@ -2,7 +2,7 @@
 
 *Armado el 2026-12-03 sobre el commit e131269.*
 
-**Avance:** Paso 0 y Paso 1 hechos (f3ae69d). Paso 2 hecho en su parte de datos (74a53a5, ver su nota). Paso 3 partido en 3a, 3b y 3c; hechos el 3a (acciones de tarea, 22cdf23), el 3b (ficha y editor de la tarea, f76ff3a) y el 3c (ficha suelta para Mi día y Roadmap, db55fe1). Paso 4: hechos el 4.0 (piezas de fila compartidas, 77c04d6) y el Backlog. Sigue el Resumen.
+**Avance:** Paso 0 y Paso 1 hechos (f3ae69d). Paso 2 hecho en su parte de datos (74a53a5, ver su nota). Paso 3 partido en 3a, 3b y 3c; hechos el 3a (acciones de tarea, 22cdf23), el 3b (ficha y editor de la tarea, f76ff3a) y el 3c (ficha suelta para Mi día y Roadmap, db55fe1). Paso 4: hechos el 4.0 (piezas de fila compartidas, 77c04d6) el Backlog (99a5a58) y el Resumen (6523bc0). Sigue la Semana.
 
 ## Por qué
 
@@ -86,7 +86,8 @@ Las filas, chips y menús que usan varias vistas (`renderTaskRow`, `renderPlanRo
 > **Cómo va (2026-12-03):**
 > - **4.0 · Piezas de fila compartidas (hecho, 77c04d6):** al medir, 45 funciones (unas 840 líneas) las usan dos o más vistas; si se movían con la primera vista quedaban en el archivo equivocado. Pasaron a `epicas/FilasTarea.tsx` (`useFilasTarea(datos, acciones, ficha_, ui)`), menos 5 que se usan **al pintar** antes de crear el hook (`taskDays`, `isStuck`, `isCarried`, `stuckReason`, `inScope`, que usan `planItems` y otros `useMemo`). Esas se quedan en el principal y el hook las recibe por `ui`.
 > - **Lección:** el primer intento rompió el pre-pintado de `/epicas` («Cannot access 'taskDays' before initialization»). El chequeo de orden trataba como «no se ejecuta al pintar» cualquier función anidada, pero los `forEach`/`map` dentro de un `useMemo` sí se ejecutan. Ahora es conservador: sólo cuenta como diferido lo que va en `useCallback`/`useEffect`/temporizadores o en un atributo JSX (`onClick`…). Además, **siempre correr `next build`** (pre-pinta `/epicas` con datos reales) antes de publicar.
-> - **4.1 · Backlog (hecho):** `epicas/VistaBacklog.tsx` (`useVistaBacklog`): `renderBacklog`, `renderBoard`, el arrastre de tarjetas, `newTaskFromBacklog`, filtros de feature/iniciativa y `elegirBoardSort`. Con él se mudó el estado que sólo usa él (`boardDrag`, `boardOverCol`, `boardDropIdx`, `boardDragRef`, `backlogEdit`, `editCell`); los filtros del backlog se quedan en el principal porque las preferencias guardadas los leen y escriben.
+> - **4.1 · Backlog (hecho, 99a5a58):** `epicas/VistaBacklog.tsx` (`useVistaBacklog`): `renderBacklog`, `renderBoard`, el arrastre de tarjetas, `newTaskFromBacklog`, filtros de feature/iniciativa y `elegirBoardSort`. Con él se mudó el estado que sólo usa él (`boardDrag`, `boardOverCol`, `boardDropIdx`, `boardDragRef`, `backlogEdit`, `editCell`); los filtros del backlog se quedan en el principal porque las preferencias guardadas los leen y escriben.
+> - **4.2 · Resumen (hecho, 6523bc0):** `epicas/VistaResumen.tsx` (`useVistaResumen(filasTarea, ui)`): `renderPlanResumen` y sus tres estados propios (`faltanOpen`, `faltanView`, `movidasOpen`). Sólo pide 9 valores por `ui`.
 > - Las vistas se crean con hooks que devuelven funciones de pintar (`renderX`), no como componentes: así el código se mueve idéntico. Convertirlas en componentes con su propio estado es un paso posterior, ya con cada vista en su archivo.
 
 ### Paso 5 · Limpieza
