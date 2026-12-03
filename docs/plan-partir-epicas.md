@@ -2,7 +2,7 @@
 
 *Armado el 2026-12-03 sobre el commit e131269.*
 
-**Avance:** Paso 0 y Paso 1 hechos (f3ae69d). Paso 2 hecho en su parte de datos (74a53a5, ver su nota). Paso 3 partido en 3a, 3b y 3c; hechos el 3a (acciones de tarea, 22cdf23), el 3b (ficha y editor de la tarea, f76ff3a) y el 3c (ficha suelta para Mi día y Roadmap, db55fe1). Paso 4: hechos el 4.0 (piezas de fila compartidas, 77c04d6) el Backlog (99a5a58) y el Resumen (6523bc0). Sigue la Semana.
+**Avance:** Paso 0 y Paso 1 hechos (f3ae69d). Paso 2 hecho en su parte de datos (74a53a5, ver su nota). Paso 3 partido en 3a, 3b y 3c; hechos el 3a (acciones de tarea, 22cdf23), el 3b (ficha y editor de la tarea, f76ff3a) y el 3c (ficha suelta para Mi día y Roadmap, db55fe1). Paso 4: hechos el 4.0 (piezas de fila compartidas, 77c04d6) el Backlog (99a5a58), el Resumen (6523bc0), la Semana (8b48afa), el Enfoque de hoy (72877b6), la Épica destacada (07986ad), el Cierre del día (bccacf4), la Revisión semanal (d11d6e1) y los popups (327215b). Paso 5 hecho: editor de épica (356b18f), panorama y lista (2defb20) y efectos (3531b8c). **Plan terminado: `EpicasDashboard.tsx` quedó en 698 líneas (empezó en 12,750).**
 
 ## Por qué
 
@@ -88,9 +88,14 @@ Las filas, chips y menús que usan varias vistas (`renderTaskRow`, `renderPlanRo
 > - **Lección:** el primer intento rompió el pre-pintado de `/epicas` («Cannot access 'taskDays' before initialization»). El chequeo de orden trataba como «no se ejecuta al pintar» cualquier función anidada, pero los `forEach`/`map` dentro de un `useMemo` sí se ejecutan. Ahora es conservador: sólo cuenta como diferido lo que va en `useCallback`/`useEffect`/temporizadores o en un atributo JSX (`onClick`…). Además, **siempre correr `next build`** (pre-pinta `/epicas` con datos reales) antes de publicar.
 > - **4.1 · Backlog (hecho, 99a5a58):** `epicas/VistaBacklog.tsx` (`useVistaBacklog`): `renderBacklog`, `renderBoard`, el arrastre de tarjetas, `newTaskFromBacklog`, filtros de feature/iniciativa y `elegirBoardSort`. Con él se mudó el estado que sólo usa él (`boardDrag`, `boardOverCol`, `boardDropIdx`, `boardDragRef`, `backlogEdit`, `editCell`); los filtros del backlog se quedan en el principal porque las preferencias guardadas los leen y escriben.
 > - **4.2 · Resumen (hecho, 6523bc0):** `epicas/VistaResumen.tsx` (`useVistaResumen(filasTarea, ui)`): `renderPlanResumen` y sus tres estados propios (`faltanOpen`, `faltanView`, `movidasOpen`). Sólo pide 9 valores por `ui`.
+> - **4.3 a 4.8 (hechos):** `VistaSemana` (planner, ajuste y sprint con su arrastre), `VistaHoy` (Enfoque de hoy con filas del plan, arrastre por manija, acciones en bloque y tira de días), `EpicaDestacada` (objetivos, features, iniciativas, rutinas y filas de la épica), `CierreDia`, `CierreSemana` (hoja de la Revisión semanal y sus arreglos) y `Popups` (elegir épica, mover, objetivo, día del burndown, vistazo, triage, objetivos, diario, rutina).
+> - Los bloques que vivían directo en el JSX del `return` (destacada, cierre, popups, panorama, lista) se envolvieron tal cual en `const renderX = () => (<>…</>)` y se dejó `{renderX()}` en su lugar; después se movieron como las funciones.
 > - Las vistas se crean con hooks que devuelven funciones de pintar (`renderX`), no como componentes: así el código se mueve idéntico. Convertirlas en componentes con su propio estado es un paso posterior, ya con cada vista en su archivo.
 
 ### Paso 5 · Limpieza
+
+> **Hecho (2026-12-03):** `EditorEpica` (editor de la épica), `ListaEpicas` (panorama, vencimientos, selector, lista y tabla) y los efectos en dos hooks que conservan su orden: `useEfectosCarga` (antes de `useFocoEpicas`) y `useEfectosPantalla` (al final, antes del `return`). El principal quedó con los estados, los derivados que se usan al pintar, la llamada a cada pieza y el `return` (698 líneas). El archivo más grande es `EpicaDestacada.tsx` (1,911): partirlo más ya sería rediseño, no mudanza.
+
 - `EpicasDashboard.tsx` queda como «el armado»: contexto, barra de arriba, el orden de las secciones y nada más. La meta es menos de unas 800 líneas, sin ningún archivo de Épicas de más de unas 1,500.
 - Anotar el mapa nuevo en `advl-home-arquitectura` (qué vive en cada archivo), para que el siguiente chat vaya directo al archivo correcto.
 
