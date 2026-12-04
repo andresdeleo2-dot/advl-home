@@ -40,10 +40,10 @@ export async function GET() {
   const startOfWeek = new Date(now)
   startOfWeek.setDate(now.getDate() - daysFromMonday)
   startOfWeek.setHours(0, 0, 0, 0)
-  // Ventana amplia: 3 semanas atrás y 3 adelante, para que el selector de día/semana
-  // muestre juntas de días pasados y futuros (no sólo hoy).
+  // Ventana amplia: 3 semanas atrás y 6 adelante (la semana actual y 5 más), para que el selector de día/semana
+  // y «Tu semana» de Mi día (‹ › hasta 5 semanas adelante) muestren juntas de días pasados y futuros.
   const timeMin = new Date(startOfWeek.getTime() - 21 * 24 * 60 * 60 * 1000).toISOString()
-  const timeMax = new Date(startOfWeek.getTime() + 21 * 24 * 60 * 60 * 1000).toISOString()
+  const timeMax = new Date(startOfWeek.getTime() + 42 * 24 * 60 * 60 * 1000).toISOString()
 
   const results = await Promise.all(
     CALENDAR_IDS.map(id => {

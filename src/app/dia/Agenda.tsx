@@ -1,7 +1,8 @@
 'use client'
 
-/* Tu agenda (Mi día): la próxima junta en grande, la barra del día y un popup con todo lo de la junta.
-   Todo sale de /api/calendar (Google Calendar directo, sin IA). */
+/* Tu agenda (Mi día): la próxima junta en grande, la barra del día, lo que viene en los próximos días y un popup con
+   todo lo de la junta. Todo sale de /api/calendar (Google Calendar directo, sin IA). Los ayudantes de aquí (juntas de
+   un día, minutos en juntas, la ficha) también los usa «Tu semana» (SemanaAgenda.tsx). */
 
 import { Fragment, useEffect, useRef, useState } from 'react'
 
@@ -13,15 +14,27 @@ export type Evento = {
 }
 
 const DN = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado']
+const DN3 = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb']
 const MN = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
-const fechaDe = (iso: string) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d) }
-const hora = (ms: number) => new Date(ms).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' })
-const horaCorta = (ms: number) => { const d = new Date(ms); const h = d.getHours() % 12 || 12; return d.getMinutes() ? `${h}:${String(d.getMinutes()).padStart(2, '0')}` : `${h}` }
-const ampm = (ms: number) => (new Date(ms).getHours() < 12 ? 'a.m.' : 'p.m.')
-const etiquetaHora = (h: number) => `${h % 12 || 12} ${h < 12 || h === 24 ? 'am' : 'pm'}`
-const dur = (min: number) => (min < 60 ? `${min} min` : min % 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min / 60} h`)
-const titulo = (e: Evento) => e.title?.trim() || 'Reunión'
-const MIN = 60_000
+export const MIN = 60_000
+const DIA = 24 * 60 * MIN
+export const fechaDe = (iso: string) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d) }
+/** Fecha local (AAAA-MM-DD) de un instante. */
+export const isoLocal = (ms: number) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+export const hora = (ms: number) => new Date(ms).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' })
+export const horaCorta = (ms: number) => { const d = new Date(ms); const h = d.getHours() % 12 || 12; return d.getMinutes() ? `${h}:${String(d.getMinutes()).padStart(2, '0')}` : `${h}` }
+export const ampm = (ms: number) => (new Date(ms).getHours() < 12 ? 'a.m.' : 'p.m.')
+export const etiquetaHora = (h: number) => `${h % 12 || 12} ${h < 12 || h === 24 ? 'am' : 'pm'}`
+export const dur = (min: number) => (min < 60 ? `${min} min` : min % 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min / 60} h`)
+export const titulo = (e: Evento) => e.title?.trim() || 'Reunión'
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+
+/** «Cumpleaños …» va como recordatorio del día (chip), no como junta, aunque tenga hora. */
+export const esCumple = (e: Evento) => /^\s*(cumplea[ñn]os|🎂)/i.test(e.title || '')
+/** Le dijiste que no: se ve tachada y no cuenta como junta. */
+export const meRechazo = (e: Evento) => !!e.attendees?.some(a => a.self && a.status === 'declined')
+/** Texto del chip de un evento de todo el día: «🎂 Diego» para los cumpleaños. */
+export const etiquetaTodoDia = (e: Evento) => (esCumple(e) ? `🎂 ${titulo(e).replace(/^\s*(cumplea[ñn]os|🎂)\s*(de\s+)?/i, '') || 'Cumpleaños'}` : titulo(e))
 
 /** «en 45 min», «en 1 h 20 min». */
 const enCuanto = (ms: number) => { const m = Math.max(1, Math.round(ms / MIN)); return `en ${dur(m)}` }
@@ -39,7 +52,7 @@ function textoPlano(html?: string): string {
 }
 
 /** Liga para entrar a la videollamada: la de la conferencia, o la primera de Meet/Zoom/Teams en lugar o notas. */
-function ligaVideo(e: Evento): string | null {
+export function ligaVideo(e: Evento): string | null {
   if (e.videoLink) return e.videoLink
   if (e.hangoutLink) return e.hangoutLink
   for (const t of [e.location, textoPlano(e.description)]) {
@@ -48,71 +61,127 @@ function ligaVideo(e: Evento): string | null {
   }
   return null
 }
-const plataforma = (u: string) => (/meet\.google/i.test(u) ? 'Meet' : /zoom\.us/i.test(u) ? 'Zoom' : /teams\./i.test(u) ? 'Teams' : /webex/i.test(u) ? 'Webex' : 'la llamada')
+export const plataforma = (u: string) => (/meet\.google/i.test(u) ? 'Meet' : /zoom\.us/i.test(u) ? 'Zoom' : /teams\./i.test(u) ? 'Teams' : /webex/i.test(u) ? 'Webex' : 'la llamada')
 
-type Estado = 'paso' | 'ahora' | 'pronto' | 'luego'
-type EvDia = Evento & { a: number; b: number; carril: number; estado: Estado; video: string | null }
-const estadoDe = (a: number, b: number, ahora: number): Estado => (b <= ahora ? 'paso' : a <= ahora ? 'ahora' : a - ahora <= 15 * MIN ? 'pronto' : 'luego')
+export type Estado = 'paso' | 'ahora' | 'pronto' | 'luego'
+export type EvDia = Evento & { a: number; b: number; carril: number; estado: Estado; video: string | null; rechazada: boolean }
+export const estadoDe = (a: number, b: number, ahora: number): Estado => (b <= ahora ? 'paso' : a <= ahora ? 'ahora' : a - ahora <= 15 * MIN ? 'pronto' : 'luego')
 
-/** Texto del estado: «Ahora · faltan 20 min», «En 10 min», «Ya pasó». */
+/** Una junta suelta (de cualquier día) lista para la ficha. */
+function aEvDia(e: Evento, ahora: number): EvDia {
+  const a = new Date(e.start).getTime(), b = e.end ? new Date(e.end).getTime() : a + 30 * MIN
+  return { ...e, a, b, carril: 0, estado: estadoDe(a, b, ahora), video: ligaVideo(e), rechazada: meRechazo(e) }
+}
+
+/** Las juntas de un día (recortadas a ese día y en carriles si se enciman) y lo de todo el día (incluye cumpleaños). */
+export function eventosDelDia(eventos: Evento[], dia: string, ahora: number) {
+  const d0 = fechaDe(dia).getTime(), d1 = d0 + DIA
+  const conHora = eventos.filter(e => !e.allDay && !esCumple(e) && e.start && e.end && new Date(e.end).getTime() > d0 && new Date(e.start).getTime() < d1)
+    .map(e => ({ ...e, a: Math.max(d0, new Date(e.start).getTime()), b: Math.min(d1, new Date(e.end!).getTime()) }))
+    .sort((x, y) => x.a - y.a || y.b - x.b)
+  const finCarril: number[] = []
+  const evs: EvDia[] = conHora.map(e => {
+    let c = finCarril.findIndex(f => f <= e.a); if (c < 0) { c = finCarril.length; finCarril.push(0) }
+    finCarril[c] = e.b
+    return { ...e, carril: c, estado: estadoDe(e.a, e.b, ahora), video: ligaVideo(e), rechazada: meRechazo(e) }
+  })
+  const todoElDia = eventos.filter(e => {
+    if (!e.start) return false
+    if (e.allDay) return e.start.slice(0, 10) <= dia && (e.end ? e.end.slice(0, 10) > dia : e.start.slice(0, 10) === dia)
+    return esCumple(e) && isoLocal(new Date(e.start).getTime()) === dia
+  })
+  return { evs, carriles: Math.max(1, finCarril.length), todoElDia, d0, d1 }
+}
+
+/** Minutos ocupados: las juntas encimadas se juntan antes de sumar (10–11 y 10:30–11:30 son 1.5 h, no 2 h). */
+export function minutosOcupados(evs: { a: number; b: number }[]) {
+  let ocupado = 0, hasta = -Infinity
+  for (const { a, b } of [...evs].sort((x, y) => x.a - y.a)) { const desde = Math.max(a, hasta); if (b > desde) ocupado += b - desde; hasta = Math.max(hasta, b) }
+  return Math.round(ocupado / MIN)
+}
+
+/** Cuántas juntas (con hora, sin cumpleaños ni las que rechazaste) empiezan cada día. Para los puntitos de la tira. */
+export function juntasPorDia(eventos: Evento[] | null): Map<string, number> {
+  const m = new Map<string, number>()
+  for (const e of eventos || []) {
+    if (e.allDay || !e.start || esCumple(e) || meRechazo(e)) continue
+    const d = isoLocal(new Date(e.start).getTime())
+    m.set(d, (m.get(d) || 0) + 1)
+  }
+  return m
+}
+
+/** Texto del estado: «Ahora · termina en 20 min», «En 10 min», «Mañana», «Ya pasó». */
 function leyenda(e: EvDia, ahora: number): string {
   if (e.estado === 'paso') return 'Ya pasó'
   if (e.estado === 'ahora') return `Ahora · termina ${enCuanto(e.b - ahora)}`
   const falta = e.a - ahora
-  return falta < 12 * 60 * MIN ? cap(enCuanto(falta)) : 'Más tarde'
+  if (falta < 12 * 60 * MIN) return cap(enCuanto(falta))
+  const dias = Math.round((fechaDe(isoLocal(e.a)).getTime() - fechaDe(isoLocal(ahora)).getTime()) / DIA)
+  return dias === 0 ? 'Más tarde' : dias === 1 ? 'Mañana' : dias > 1 && dias < 7 ? `En ${dias} días` : 'Más adelante'
 }
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+/** «Mañana», «Lun 7», «Jue 17 dic». */
+function cuandoCorto(ms: number, ahora: number) {
+  const dias = Math.round((fechaDe(isoLocal(ms)).getTime() - fechaDe(isoLocal(ahora)).getTime()) / DIA)
+  const d = new Date(ms)
+  return dias === 1 ? 'Mañana' : dias < 7 ? `${cap(DN3[d.getDay()])} ${d.getDate()}` : `${cap(DN3[d.getDay()])} ${d.getDate()} ${MN[d.getMonth()]}`
+}
 
 function Liguitas({ texto }: { texto: string }) {
   const partes = texto.split(/(https?:\/\/[^\s<>"')]+)/g)
   return <>{partes.map((p, i) => (i % 2 ? <a key={i} href={p} target="_blank" rel="noopener noreferrer" className="ag-a">{p.replace(/^https?:\/\/(www\.)?/, '').slice(0, 48)}{p.length > 56 ? '…' : ''}</a> : <Fragment key={i}>{p}</Fragment>))}</>
 }
 
-const IcoVideo = () => <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="2" y="6" width="14" height="12" rx="2" /><path d="m16 10 6-3v10l-6-3" /></svg>
+export const IcoVideo = () => <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="2" y="6" width="14" height="12" rx="2" /><path d="m16 10 6-3v10l-6-3" /></svg>
 
-export default function Agenda({ eventos, hoy }: { eventos: Evento[] | null; hoy: string }) {
+type Abierta = { lista: EvDia[]; i: number } | null
+
+/** Tu agenda de un día. `otroDia`: un día de la tira que no es hoy (sin cuenta regresiva ni «lo que viene»).
+ *  `verSemana`: liga a la semana completa (Mi día › Semana). */
+export default function Agenda({ eventos, hoy, otroDia, verSemana }: { eventos: Evento[] | null; hoy: string; otroDia?: boolean; verSemana?: () => void }) {
   const [ahora, setAhora] = useState(() => Date.now())
-  const [abierta, setAbierta] = useState<number | null>(null)
+  const [abierta, setAbierta] = useState<Abierta>(null)
   // Cuenta regresiva viva: se refresca cada 30 s (la página solo lo hace cada 5 min).
   useEffect(() => { const iv = setInterval(() => setAhora(Date.now()), 30_000); return () => clearInterval(iv) }, [])
   if (!eventos) return null
 
-  const d0 = fechaDe(hoy).getTime(), d1 = d0 + 24 * 60 * MIN
-  const conHora = eventos.filter(e => !e.allDay && e.start && e.end && new Date(e.end).getTime() > d0 && new Date(e.start).getTime() < d1)
-    .map(e => ({ ...e, a: Math.max(d0, new Date(e.start).getTime()), b: Math.min(d1, new Date(e.end!).getTime()) }))
-    .sort((x, y) => x.a - y.a)
-  const todoElDia = eventos.filter(e => e.allDay && e.start && e.start.slice(0, 10) <= hoy && (e.end ? e.end.slice(0, 10) > hoy : e.start.slice(0, 10) === hoy))
+  const { evs, carriles, todoElDia, d0, d1 } = eventosDelDia(eventos, hoy, ahora)
+  const validas = evs.filter(e => !e.rechazada)
+  const ocupado = minutosOcupados(validas)
 
   // La barra va de 8 a 21, y se estira si tienes algo más temprano o más tarde.
-  const h0 = Math.min(8, ...conHora.map(e => new Date(e.a).getHours()))
-  const h1 = Math.max(21, ...conHora.map(e => { const d = new Date(e.b); return d.getHours() + (d.getMinutes() ? 1 : 0) || 24 }))
+  const h0 = Math.min(8, ...evs.map(e => new Date(e.a).getHours()))
+  const h1 = Math.max(21, ...evs.map(e => { const d = new Date(e.b); return d.getHours() + (d.getMinutes() ? 1 : 0) || 24 }))
   const ini = d0 + h0 * 60 * MIN, fin = d0 + h1 * 60 * MIN, total = fin - ini
   const pct = (t: number) => ((Math.min(fin, Math.max(ini, t)) - ini) / total) * 100
-
-  // Reuniones que se enciman van en carriles.
-  const finCarril: number[] = []
-  const evs: EvDia[] = conHora.map(e => {
-    let c = finCarril.findIndex(f => f <= e.a); if (c < 0) { c = finCarril.length; finCarril.push(0) }
-    finCarril[c] = e.b
-    return { ...e, carril: c, estado: estadoDe(e.a, e.b, ahora), video: ligaVideo(e) }
-  })
-  const carriles = Math.max(1, finCarril.length)
-  const siguiente = evs.find(e => e.estado !== 'paso')
+  const siguiente = otroDia ? undefined : validas.find(e => e.estado !== 'paso')
   const etiquetas: number[] = []
   for (let h = h0; h <= h1; h++) if (h === h0 || h === h1 || (h % 3 === 0 && h - h0 >= 2 && h1 - h >= 2)) etiquetas.push(h)
+
+  // Lo que viene en los próximos 7 días (para que la semana no te tome por sorpresa) y, si no hay nada, la siguiente.
+  const futuras = otroDia ? [] : eventos.filter(e => !e.allDay && !esCumple(e) && !meRechazo(e) && e.start && new Date(e.start).getTime() >= d1)
+    .sort((x, y) => new Date(x.start).getTime() - new Date(y.start).getTime())
+  const proximas = futuras.filter(e => new Date(e.start).getTime() < d1 + 7 * DIA).slice(0, 4).map(e => aEvDia(e, ahora))
+  const masAdelante = !proximas.length && futuras[0] ? aEvDia(futuras[0], ahora) : null
+  const abrir = (lista: EvDia[], e: EvDia) => setAbierta({ lista, i: lista.indexOf(e) })
+  // Con una sola junta, la tarjeta grande basta: la barra y la lista repetirían lo mismo.
+  const muestraBarra = evs.length > 1
+  const resumenDia = validas.length ? `${validas.length} ${validas.length === 1 ? 'junta' : 'juntas'} · ${dur(ocupado)}` : otroDia ? 'sin juntas' : 'sin juntas hoy'
 
   return (
     <section className="ag">
       <style>{CSS_AG}</style>
-      <div className="md-lbl"><span>Tu agenda</span><span>{evs.length ? `${evs.length} ${evs.length === 1 ? 'reunión' : 'reuniones'}` : 'sin reuniones'}</span></div>
+      <div className="md-lbl"><span>{otroDia ? 'Juntas de ese día' : 'Tu agenda'}</span>
+        <span className="ag-lbl-der">{resumenDia}{verSemana && <> · <button type="button" className="md-link ag-semana" onClick={verSemana}>Tu semana →</button></>}</span>
+      </div>
 
       {todoElDia.length > 0 && (
-        <div className="ag-todo">{todoElDia.map((e, i) => <span key={i} className="ag-todo-chip" title="Todo el día">{titulo(e)}</span>)}</div>
+        <div className="ag-todo">{todoElDia.map((e, i) => <span key={i} className="ag-todo-chip" title={`Todo el día · ${titulo(e)}`}>{etiquetaTodoDia(e)}</span>)}</div>
       )}
 
       {siguiente && (
         <div className="ag-prox" data-estado={siguiente.estado}>
-          <button type="button" className="ag-prox-btn" onClick={() => setAbierta(evs.indexOf(siguiente))} aria-haspopup="dialog">
+          <button type="button" className="ag-prox-btn" onClick={() => abrir(evs, siguiente)} aria-haspopup="dialog">
             <span className="ag-prox-hora"><b>{horaCorta(siguiente.a)}</b><small>{ampm(siguiente.a)}</small></span>
             <span className="ag-prox-txt">
               <span className="ag-prox-cuando">
@@ -129,45 +198,68 @@ export default function Agenda({ eventos, hoy }: { eventos: Evento[] | null; hoy
           </button>
           {siguiente.video && (siguiente.estado === 'ahora' || siguiente.estado === 'pronto')
             ? <a className="ag-unirse" href={siguiente.video} target="_blank" rel="noopener noreferrer"><IcoVideo /> Unirse</a>
-            : <button type="button" className="ag-ver" onClick={() => setAbierta(evs.indexOf(siguiente))}>Ver</button>}
+            : <button type="button" className="ag-ver" onClick={() => abrir(evs, siguiente)}>Ver</button>}
         </div>
       )}
-      {!siguiente && evs.length > 0 && <p className="md-meta ag-listo">Ya pasaron tus {evs.length === 1 ? 'reunión de hoy' : `${evs.length} reuniones de hoy`}. El resto del día es tuyo.</p>}
+      {!otroDia && !siguiente && validas.length > 0 && <p className="md-meta ag-listo">Ya pasaron tus {validas.length === 1 ? 'junta de hoy' : `${validas.length} juntas de hoy`}. El resto del día es tuyo.</p>}
+      {!evs.length && <p className="ag-vacio">{otroDia ? 'Sin juntas ese día.' : 'Hoy no tienes juntas: el día es tuyo.'}</p>}
 
-      <div className="ag-barra" style={{ height: carriles > 1 ? 30 * carriles + 8 : 46, ['--hora' as string]: `${100 / (h1 - h0)}%` }} aria-label={`Agenda de ${h0} a ${h1} h`}>
-        {evs.map((e, i) => (
-          <button type="button" key={i} className="ag-ev" data-estado={e.estado} onClick={() => setAbierta(i)}
-            title={`${titulo(e)} · ${hora(e.a)} – ${hora(e.b)}`} aria-label={`${titulo(e)}, ${hora(e.a)}`}
-            style={{ left: `${pct(e.a)}%`, width: `max(26px, ${pct(e.b) - pct(e.a)}%)`, top: `calc(4px + ${(e.carril / carriles) * 100}% - ${(e.carril / carriles) * 8}px)`, height: `calc(${100 / carriles}% - ${8 / carriles}px)` }}>
-            <span>{titulo(e)}</span>
-          </button>
-        ))}
-        {ahora > ini && ahora < fin && <div className="ag-ahora" style={{ left: `${pct(ahora)}%` }}><i /></div>}
-      </div>
-      <div className="ag-horas" aria-hidden>
-        {etiquetas.map(h => <span key={h} style={{ left: `${((h - h0) / (h1 - h0)) * 100}%`, transform: h === h0 ? 'none' : h === h1 ? 'translateX(-100%)' : 'translateX(-50%)' }}>{etiquetaHora(h)}</span>)}
-      </div>
+      {muestraBarra && (
+        <>
+          <div className="ag-barra" style={{ height: carriles > 1 ? 30 * carriles + 8 : 46, ['--hora' as string]: `${100 / (h1 - h0)}%` }} aria-label={`Agenda de ${h0} a ${h1} h`}>
+            {evs.map((e, i) => (
+              <button type="button" key={i} className="ag-ev" data-estado={e.estado} data-no={e.rechazada || undefined} onClick={() => abrir(evs, e)}
+                title={`${titulo(e)} · ${hora(e.a)} – ${hora(e.b)}`} aria-label={`${titulo(e)}, ${hora(e.a)}`}
+                style={{ left: `${pct(e.a)}%`, width: `max(26px, ${pct(e.b) - pct(e.a)}%)`, top: `calc(4px + ${(e.carril / carriles) * 100}% - ${(e.carril / carriles) * 8}px)`, height: `calc(${100 / carriles}% - ${8 / carriles}px)` }}>
+                <span>{titulo(e)}</span>
+              </button>
+            ))}
+            {ahora > ini && ahora < fin && <div className="ag-ahora" style={{ left: `${pct(ahora)}%` }}><i /></div>}
+          </div>
+          <div className="ag-horas" aria-hidden>
+            {etiquetas.map(h => <span key={h} style={{ left: `${((h - h0) / (h1 - h0)) * 100}%`, transform: h === h0 ? 'none' : h === h1 ? 'translateX(-100%)' : 'translateX(-50%)' }}>{etiquetaHora(h)}</span>)}
+          </div>
+        </>
+      )}
 
-      {evs.length > 0 && (
+      {(muestraBarra || (otroDia && evs.length > 0)) && (
         <ul className="ag-lista">
           {evs.map((e, i) => (
             <li key={i}>
-              <button type="button" className="ag-fila" data-estado={e.estado} onClick={() => setAbierta(i)} aria-haspopup="dialog">
+              <button type="button" className="ag-fila" data-estado={e.estado} data-no={e.rechazada || undefined} onClick={() => abrir(evs, e)} aria-haspopup="dialog">
                 <span className="ag-fila-hora">{hora(e.a)}</span>
                 <span className="ag-fila-tit">{titulo(e)}</span>
                 {e.video && <span className="ag-fila-ico" title={plataforma(e.video)}><IcoVideo /></span>}
-                <span className="ag-fila-est">{e.estado === 'paso' ? 'pasó' : e.estado === 'ahora' ? 'ahora' : enCuanto(e.a - ahora)}</span>
+                <span className="ag-fila-est">{e.rechazada ? 'no vas' : otroDia ? dur(Math.round((e.b - e.a) / MIN)) : e.estado === 'paso' ? 'pasó' : e.estado === 'ahora' ? 'ahora' : enCuanto(e.a - ahora)}</span>
               </button>
             </li>
           ))}
         </ul>
       )}
 
-      {abierta != null && evs[abierta] && (
-        <JuntaPopup key={abierta} e={evs[abierta]} ahora={ahora} hoy={hoy} cerrar={() => setAbierta(null)}
-          anterior={abierta > 0 ? () => setAbierta(abierta - 1) : undefined}
-          siguiente={abierta < evs.length - 1 ? () => setAbierta(abierta + 1) : undefined}
-          pos={`${abierta + 1} de ${evs.length}`} />
+      {(proximas.length > 0 || masAdelante) && (
+        <div className="ag-viene">
+          <p className="ag-viene-t">{proximas.length ? 'En los próximos días' : 'Tu siguiente junta'}</p>
+          <ul className="ag-lista">
+            {(proximas.length ? proximas : [masAdelante!]).map((e, i, lista) => (
+              <li key={i}>
+                <button type="button" className="ag-fila ag-fila-viene" onClick={() => abrir(lista, e)} aria-haspopup="dialog">
+                  <span className="ag-fila-dia">{cuandoCorto(e.a, ahora)}</span>
+                  <span className="ag-fila-hora">{hora(e.a)}</span>
+                  <span className="ag-fila-tit">{titulo(e)}</span>
+                  {e.video && <span className="ag-fila-ico" title={plataforma(e.video)}><IcoVideo /></span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {abierta && abierta.lista[abierta.i] && (
+        <JuntaPopup key={`${abierta.i}-${abierta.lista[abierta.i].a}`} e={abierta.lista[abierta.i]} ahora={ahora} cerrar={() => setAbierta(null)}
+          anterior={abierta.i > 0 ? () => setAbierta({ ...abierta, i: abierta.i - 1 }) : undefined}
+          siguiente={abierta.i < abierta.lista.length - 1 ? () => setAbierta({ ...abierta, i: abierta.i + 1 }) : undefined}
+          pos={`${abierta.i + 1} de ${abierta.lista.length}`} />
       )}
     </section>
   )
@@ -177,8 +269,10 @@ const RESP: Record<string, { t: string; c: string }> = {
   accepted: { t: 'Va', c: 'si' }, tentative: { t: 'Tal vez', c: 'quiza' }, declined: { t: 'No va', c: 'no' }, needsAction: { t: 'Sin responder', c: 'nada' },
 }
 
-function JuntaPopup({ e, ahora, hoy, cerrar, anterior, siguiente, pos }: {
-  e: EvDia; ahora: number; hoy: string; cerrar: () => void; anterior?: () => void; siguiente?: () => void; pos: string
+/** Ficha de una junta (de cualquier día): unirse, invitados con su respuesta, lugar y notas. ‹ › recorre la lista.
+ *  Trae sus estilos para poder abrirse desde «Tu semana» aunque «Tu agenda» no esté en pantalla. */
+export function JuntaPopup({ e, ahora, cerrar, anterior, siguiente, pos }: {
+  e: EvDia; ahora: number; cerrar: () => void; anterior?: () => void; siguiente?: () => void; pos: string
 }) {
   const xRef = useRef<HTMLButtonElement>(null)
   const [todos, setTodos] = useState(false)
@@ -193,7 +287,7 @@ function JuntaPopup({ e, ahora, hoy, cerrar, anterior, siguiente, pos }: {
   }, [cerrar, anterior, siguiente])
   useEffect(() => { const o = document.body.style.overflow; document.body.style.overflow = 'hidden'; xRef.current?.focus(); return () => { document.body.style.overflow = o } }, [])
 
-  const d = fechaDe(hoy)
+  const d = new Date(e.a)
   const min = Math.round((e.b - e.a) / MIN)
   const notas = textoPlano(e.description)
   const gente = [...(e.attendees || [])].sort((x, y) => Number(y.organizer) - Number(x.organizer) || Number(x.self) - Number(y.self))
@@ -205,9 +299,10 @@ function JuntaPopup({ e, ahora, hoy, cerrar, anterior, siguiente, pos }: {
 
   return (
     <div className="ag-velo" onClick={cerrar}>
+      <style>{CSS_AG}</style>
       <div className="ag-pop" role="dialog" aria-modal="true" aria-label={titulo(e)} data-estado={e.estado} onClick={ev => ev.stopPropagation()}>
         <div className="ag-pop-cab">
-          <span className="ag-pop-est" data-estado={e.estado}>{e.estado !== 'paso' && e.estado !== 'luego' && <i className="ag-punto" aria-hidden />}{leyenda(e, ahora)}</span>
+          <span className="ag-pop-est" data-estado={e.estado}>{e.estado !== 'paso' && e.estado !== 'luego' && <i className="ag-punto" aria-hidden />}{e.rechazada ? 'Le dijiste que no' : leyenda(e, ahora)}</span>
           <button ref={xRef} type="button" className="md-icobtn" onClick={cerrar} aria-label="Cerrar">✕</button>
         </div>
         <h2 className="ag-pop-tit">{titulo(e)}</h2>
@@ -272,9 +367,12 @@ function JuntaPopup({ e, ahora, hoy, cerrar, anterior, siguiente, pos }: {
   )
 }
 
-const CSS_AG = `
+export const CSS_AG = `
+.ag-lbl-der{display:inline-flex;gap:4px;align-items:baseline;text-transform:none;letter-spacing:0;font-size:12.5px}
+.ag-semana{font-size:12.5px}
 .ag-todo{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
-.ag-todo-chip{font-size:12px;padding:3px 10px;border-radius:999px;background:var(--md-suave);color:var(--md-tinta2)}
+.ag-todo-chip{font-size:12px;padding:3px 10px;border-radius:999px;background:var(--md-suave);color:var(--md-tinta2);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ag-vacio{margin:0 2px 4px;font-size:14px;color:var(--md-tinta2)}
 .ag-prox{display:flex;align-items:stretch;gap:0;background:#fff;border:1px solid var(--md-linea);border-left:4px solid var(--md-azul);border-radius:14px;margin:0 0 12px;overflow:hidden;transition:box-shadow .15s}
 .ag-prox:hover{box-shadow:0 4px 14px -8px rgba(28,26,23,.25)}
 .ag-prox[data-estado="pronto"]{border-color:var(--md-ambar);border-left-color:var(--md-ambar);background:var(--md-ambar-bg)}
@@ -305,6 +403,7 @@ const CSS_AG = `
 .ag-ev[data-estado="paso"]{background:#c9d3e4;color:#4a5a78;box-shadow:none}
 .ag-ev[data-estado="pronto"]{background:var(--md-acento2)}
 .ag-ev[data-estado="ahora"]{outline:2px solid var(--md-azul);outline-offset:1px}
+.ag-ev[data-no]{background:#e3e0da;color:var(--md-tenue);text-decoration:line-through}
 .ag-ahora{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--md-acento);z-index:3;pointer-events:none}
 .ag-ahora i{position:absolute;top:-1px;left:-3px;width:8px;height:8px;border-radius:50%;background:var(--md-acento)}
 .ag-horas{position:relative;height:16px;margin-top:4px;font-size:11.5px;color:var(--md-tenue)}
@@ -313,12 +412,18 @@ const CSS_AG = `
 .ag-fila{width:100%;display:flex;align-items:center;gap:10px;border:0;background:transparent;border-radius:8px;padding:7px 8px;font:inherit;font-size:13.5px;color:var(--md-tinta);cursor:pointer;text-align:left}
 .ag-fila:hover{background:var(--md-azul-bg)}
 .ag-fila-hora{min-width:68px;color:var(--md-tinta2);font-variant-numeric:tabular-nums;font-size:12.5px}
+.ag-fila-dia{min-width:54px;font-size:12px;font-weight:600;color:var(--md-azul)}
 .ag-fila-tit{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ag-fila-ico{color:var(--md-azul);display:inline-flex}
 .ag-fila-est{font-size:11.5px;color:var(--md-tenue);white-space:nowrap}
 .ag-fila[data-estado="paso"]{color:var(--md-tenue)}.ag-fila[data-estado="paso"] .ag-fila-tit{text-decoration:line-through;text-decoration-color:var(--md-linea)}
+.ag-fila[data-no] .ag-fila-tit{text-decoration:line-through;color:var(--md-tenue)}
 .ag-fila[data-estado="ahora"] .ag-fila-est{color:var(--md-azul);font-weight:600}
 .ag-fila[data-estado="pronto"] .ag-fila-est{color:var(--md-acento);font-weight:600}
+.ag-viene{margin-top:10px;padding-top:8px;border-top:1px dashed var(--md-linea)}
+.ag-viene .ag-lista{margin-top:2px}
+.ag-viene-t{margin:0 2px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--md-tenue)}
+.ag-fila-viene .ag-fila-hora{min-width:62px}
 .ag-a{color:var(--md-azul);text-decoration:underline;text-underline-offset:2px;word-break:break-word}
 .ag-velo{position:fixed;inset:0;z-index:80;background:rgba(28,26,23,.45);display:flex;align-items:center;justify-content:center;padding:24px 14px;overflow:auto;animation:ag-entra .15s ease-out}
 @keyframes ag-entra{from{opacity:0}to{opacity:1}}

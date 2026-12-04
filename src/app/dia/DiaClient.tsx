@@ -10,7 +10,8 @@ import { useDictado, juntar } from '@/lib/useDictado'
 import { Preguntale, SaludDia, TuSemana, type PanelExtra } from '@/app/panel/PanelDia'
 import { Bandeja, itemsDe, type CamposTarea, type AccionesBandeja } from './Bandeja'
 import { TuGente } from './TuGente'
-import Agenda, { type Evento } from './Agenda'
+import Agenda, { juntasPorDia, type Evento } from './Agenda'
+import SemanaAgenda from './SemanaAgenda'
 import { SIN_AREA, areaDe, rangoEstado } from '@/lib/areas'
 import {
   obsidianUrl, saludEpicas, esperandoAOtros, racha, sumarDias, resolverPlan, diasHasta, textoRecordatorio,
@@ -74,6 +75,7 @@ export default function DiaClient() {
   const [epicas, setEpicas] = useState<Epica[] | null>(null)
   const [cumples, setCumples] = useState<Cumple[]>([])
   const [eventos, setEventos] = useState<Evento[] | null>(null)
+  const [calError, setCalError] = useState(false)   // Google Calendar no respondió (no es lo mismo que «sin juntas»)
   const [saludHoy, setSaludHoy] = useState<boolean | null>(null)
   const [extra, setExtra] = useState<PanelExtra | null>(null)   // salud y personas sin verse (lo que antes era el Panel)
   const [modo, setModo] = useState<Modo>('hoy')
@@ -122,7 +124,10 @@ export default function DiaClient() {
     cargarDia(); cargarEpicas()
     fetch('/api/cumples').then(r => r.json()).then(j => { if (j?.ok) setCumples(j.personas || []) }).catch(() => {})
     fetch('/api/panel').then(r => r.json()).then(j => { if (j?.ok) setExtra(j as PanelExtra) }).catch(() => {})
-    fetch('/api/calendar').then(r => r.json()).then(j => setEventos(Array.isArray(j) ? j : Array.isArray(j?.events) ? j.events : [])).catch(() => setEventos([]))
+    fetch('/api/calendar').then(r => r.json()).then(j => {
+      const lista = Array.isArray(j) ? j : Array.isArray(j?.events) ? j.events : null
+      setEventos(lista || []); setCalError(!lista)
+    }).catch(() => { setEventos([]); setCalError(true) })
     // Salud: ¿ya anotaste hoy en /peso? Solo si usas el diario (hay días anotados).
     fetch('/api/peso/diario').then(r => r.json()).then(j => {
       if (!j?.ok || !j.disponible || !Array.isArray(j.dias) || !j.dias.length) return
@@ -623,10 +628,10 @@ export default function DiaClient() {
           </div>
         )}
 
-        {dia && (modo === 'hoy' || modo === 'noche') && <TiraSemana dia={dia} hoy={hoy} fecha={fecha} elegir={verDia} />}
+        {dia && (modo === 'hoy' || modo === 'noche') && <TiraSemana dia={dia} hoy={hoy} fecha={fecha} elegir={verDia} eventos={eventos} />}
 
         {dia && fecha !== hoy && (
-          <VistaOtroDia fecha={fecha} hoy={hoy} otro={diaOtro} epicas={epicas} cumples={cumples} cierre={dia.cierres.find(c => c.fecha === fecha)?.calificacion ?? null} volver={() => verDia(hoy)} />
+          <VistaOtroDia fecha={fecha} hoy={hoy} otro={diaOtro} epicas={epicas} cumples={cumples} eventos={eventos} cierre={dia.cierres.find(c => c.fecha === fecha)?.calificacion ?? null} volver={() => verDia(hoy)} />
         )}
 
         {dia && fecha === hoy && modo === 'ritual' && data && (
@@ -646,7 +651,7 @@ export default function DiaClient() {
             pendientes={pendientes} decisiones={decisionesAbiertas} respuestas={respuestas} porDecidir={porDecidir.length}
             abrirRitual={() => { ir('ritual'); setCreadasVisto(hoy); ponerLS('dia.creadas.visto', hoy) }} ordenar={() => { setModo('tus3'); setModoElegido(true); window.scrollTo({ top: 0 }) }} irBoveda={() => ir('boveda')} responder={responder} capturar={capturar} aviso={mostrarAviso}
             cerebroAbiertas={cerebroAbiertas} crearRapida={crearRapida} ayerPri={ayerPri} reprogramar={reprogramar} moverVarias={moverVarias}
-            abrirTarea={abrirTarea} terminarTarea={terminarTarea} abrirEpica={setEpicaPop}
+            abrirTarea={abrirTarea} terminarTarea={terminarTarea} abrirEpica={setEpicaPop} verSemana={() => ir('semana')}
             creadasN={creadasVisto === hoy ? 0 : creadas.length} />
         )}
 
@@ -655,7 +660,8 @@ export default function DiaClient() {
             toggleHecha={toggleHecha} marcar={marcarPrioridad} puedeMarcar={puedeMarcar} capturar={capturar} calificar={calificar} reprogramar={reprogramar} />
         )}
 
-        {dia && modo === 'semana' && <VistaSemana dia={dia} hoy={hoy} epicas={epicas} />}
+        {dia && modo === 'semana' && <VistaSemana dia={dia} hoy={hoy} epicas={epicas} eventos={eventos} calError={calError}
+          verDia={f => { verDia(f); setModo('hoy'); window.scrollTo({ top: 0, behavior: 'smooth' }) }} />}
         {dia && modo === 'boveda' && <VistaBoveda dia={dia} hoy={hoy} respuestas={respuestas} responder={responder} deshacer={deshacerRespuesta} aviso={mostrarAviso} />}
 
         {dia && fecha === hoy && <Pie dia={dia} />}
@@ -852,6 +858,7 @@ function VistaHoy(p: {
   cerebroAbiertas: number; porDecidir: number; crearRapida: (titulo: string, epicaId: string, cuando: PlanRapido) => Promise<string>
   ayerPri: DiaPrioridad[]; reprogramar: (tareaId: string, plan: string | null) => Promise<void>; moverVarias: (ids: string[], plan: string | null) => Promise<void>
   abrirTarea: (id: string) => void; terminarTarea: (id: string) => Promise<void>; abrirEpica: (id: string) => void; creadasN: number
+  verSemana: () => void
 }) {
   const { dia, data, hoy, epicas } = p
   // Tus 3: lo que propuso Claude, ya ligado a tareas reales; si no hay, lo agendado para hoy.
@@ -916,11 +923,14 @@ function VistaHoy(p: {
   // Dos columnas parejas: lo de la derecha que no es de épicas (esperando, salud, gente…) va a la columna que
   // vaya más corta, según cuántos renglones trae cada cosa. En el celular (una columna) todo queda en su orden.
   const ancho = useAncho(900)
+  // Juntas de hoy: en la Mac la agenda va arriba a la derecha, junto a «Ahora»; en el celular, después de tus 3.
+  const juntasHoy = useMemo(() => juntasPorDia(p.eventos).get(hoy) || 0, [p.eventos, hoy])
+  const agenda = <Agenda eventos={p.eventos} hoy={hoy} verSemana={p.verSemana} />
   const bloques = useMemo(() => {
     const nEp = todasEpicas ? salud.length : salud.filter(s => s.estado !== 'al_dia' && s.estado !== 'pausa').length
-    let izq = 3.5 + Math.max(0, tres.length - 1) * 0.8 + (pend.tambien.length ? pend.tambien.length * 1.1 + 1 : 0) + 3
+    let izq = 3.5 + Math.max(0, tres.length - 1) * 0.8 + (pend.tambien.length ? pend.tambien.length * 1.1 + 1 : 0)
       + (pend.deAyer.length + pend.sueltas.length) * 1.1 + (pend.antes.length ? 1.6 : 0) + (pend.deAyer.length + pend.sueltas.length + pend.antes.length ? 1 : 0)
-    let der = salud.length ? nEp * 1.7 + 2.2 : 3
+    let der = (salud.length ? nEp * 1.3 + 2.2 : 3) + (juntasHoy > 1 ? 4.5 + juntasHoy * 0.6 : juntasHoy ? 3 : 2.6)
     const lista: { k: string; w: number; n: React.ReactNode }[] = [
       ...(esperando.length ? [{ k: 'esperando', w: Math.min(5, esperando.length) * 1.1 + 1, n: (
 <section>
@@ -951,7 +961,7 @@ function VistaHoy(p: {
     }
     return out
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ancho, todasEpicas, salud, tres, pend, esperando, p.extra, p.cumples, hoy, data, dia.aprendido, p.abrirTarea, epicas])
+  }, [ancho, todasEpicas, salud, tres, pend, esperando, p.extra, p.cumples, hoy, data, dia.aprendido, p.abrirTarea, epicas, juntasHoy])
 
   const noCorrio = !dia.resumen && dia.disponible
   return (
@@ -1014,13 +1024,14 @@ function VistaHoy(p: {
             </div>
           )}
 
+          {!ancho && agenda}
           <TambienHoy tambien={pend.tambien} terminar={p.terminarTarea} abrir={p.abrirTarea} />
-          <Agenda eventos={p.eventos} hoy={hoy} />
           <QuedoPendiente pend={pend} hoy={hoy} epicas={epicas} terminar={p.terminarTarea} abrir={p.abrirTarea} reprogramar={p.reprogramar} moverVarias={p.moverVarias} crearRapida={p.crearRapida} />
           {bloques.izq.map(b => <Fragment key={b.k}>{b.n}</Fragment>)}
         </div>
 
         <div className="md-col">
+          {ancho && <div className="md-agenda-der">{agenda}</div>}
           {salud.length > 0 && <EpicasAtencion salud={salud} hoy={hoy} todas={todasEpicas} setTodas={setTodasEpicas} reprogramar={p.reprogramar} abrir={p.abrirTarea} abrirEpica={p.abrirEpica} />}
           {!epicas && <div className="md-card md-sk" style={{ height: 180 }} />}
           {bloques.der.map(b => <Fragment key={b.k}>{b.n}</Fragment>)}
@@ -1046,18 +1057,18 @@ function PorDecidir({ n, creadas, pendientes, decisiones, cerebro, abrir }: { n:
   )
   const nuevos = pendientes.filter(c => c.tipo === 'nuevo').length
   const sug = pendientes.length - nuevos
-  const primeros = [...pendientes.map(c => c.titulo), ...decisiones.map(d => d.pregunta)].slice(0, 3)
+  const primero = pendientes[0]?.titulo || decisiones[0]?.pregunta || null
   const min = Math.max(1, Math.round(n * 20 / 60))   // ~20 s por tarjeta
   const desglose = [nuevos ? `${nuevos} ${nuevos === 1 ? 'pendiente nuevo' : 'pendientes nuevos'}` : null, sug ? `${sug} ${sug === 1 ? 'sugerencia' : 'sugerencias'}` : null,
-    decisiones.length ? `${decisiones.length} ${decisiones.length === 1 ? 'decisión' : 'decisiones'}` : null, cerebro ? `${cerebro} para tu cerebro` : null].filter(Boolean).join(' · ')
+    decisiones.length ? `${decisiones.length} ${decisiones.length === 1 ? 'decisión' : 'decisiones'}` : null, cerebro ? `${cerebro} para tu cerebro` : null, yaCreadas || null].filter(Boolean).join(' · ')
+  // Compacta (un renglón y el botón): se ve completa sin empujar «Ahora» fuera de la pantalla.
   return (
-    <button type="button" className="md-card md-decidir md-mt12" onClick={abrir}>
+    <button type="button" className="md-card md-decidir md-mt12" onClick={abrir} title="Lo que decidas se guarda en Obsidian y Claude lo usa para tu día">
+      <span className="md-decidir-n" aria-hidden>{n}</span>
       <div className="md-grow">
-        <p className="md-kicker">Antes de empezar</p>
-        <p className="md-decidir-num">{n} por decidir <span className="md-meta">· unos {min} min</span></p>
-        {primeros.length > 0 && <ul className="md-decidir-lista">{primeros.map((t, i) => <li key={i}>{t}</li>)}{n > primeros.length && <li className="md-meta">y {n - primeros.length} más</li>}</ul>}
-        {yaCreadas && <p className="md-meta md-mt4"><b>{cap(yaCreadas)}.</b></p>}
-        <p className="md-meta md-mt4">{desglose}. Lo que decidas se guarda en Obsidian y Claude lo usa para tu día.</p>
+        <p className="md-decidir-num">Por decidir <span className="md-meta">· unos {min} min</span></p>
+        {primero && <p className="md-decidir-sig">Empieza por: {primero}</p>}
+        <p className="md-meta md-decidir-des">{desglose}</p>
       </div>
       <span className="md-btn md-primario md-decidir-btn">Decidir ahora →</span>
     </button>
@@ -1244,17 +1255,21 @@ function FilaEpica({ s, hoy, reprogramar, abrir, abrirEpica }: { s: SaludEpica; 
   const t = foco || s.siguiente
   const porque = !t ? null : t.due && t.due < hoy ? `venció el ${corta(t.due)}` : t.plan && t.plan < hoy ? `agendada el ${corta(t.plan)}` : t.plan === hoy ? 'agendada hoy' : t.plan ? `agendada el ${corta(t.plan)}` : null
   const av = avanceEpica(s.e, hoy)
+  // Dos renglones: nombre, avance y estado arriba; el siguiente paso abajo.
   return (
     <div className="md-row md-ep">
       <span className="md-dot" style={{ background: s.e.color || color }} />
       <div className="md-grow">
-        <div className="md-entre"><button type="button" className="md-abrir md-fuerte" onClick={() => abrirEpica(s.e.id)} title="Ver el tablero de la épica">{s.e.name}</button><span className="md-meta" style={{ color }}>{s.etiqueta}</span></div>
-        {av.total > 0 && (
-          <div className="md-ep-av" title={`${av.hechas} de ${av.total} tareas terminadas`}>
-            <div className="md-ep-barra"><div style={{ width: `${av.pct}%`, background: s.e.color || 'var(--md-verde)' }} /></div>
-            <span className="md-meta">{av.hechas}/{av.total}{av.semana > 0 && <span className="md-ep-sem"> · +{av.semana} esta semana</span>}</span>
-          </div>
-        )}
+        <div className="md-ep-l1">
+          <button type="button" className="md-abrir md-fuerte md-ep-nom" onClick={() => abrirEpica(s.e.id)} title="Ver el tablero de la épica">{s.e.name}</button>
+          {av.total > 0 && (
+            <span className="md-ep-av" title={`${av.hechas} de ${av.total} tareas terminadas${av.semana ? ` · ${av.semana} esta semana` : ''}`}>
+              <span className="md-ep-barra"><span style={{ width: `${av.pct}%`, background: s.e.color || 'var(--md-verde)' }} /></span>
+              <span className="md-meta">{av.hechas}/{av.total}{av.semana > 0 && <span className="md-ep-sem"> +{av.semana}</span>}</span>
+            </span>
+          )}
+          <span className="md-meta md-ep-est" style={{ color }}>{s.etiqueta}</span>
+        </div>
         {t
           ? <div className="md-meta">Siguiente: {t.id ? <button type="button" className="md-abrir md-abrir-chico" onClick={() => abrir(t.id!)}>{t.t}</button> : t.t}{porque ? ` · ${porque}` : ''}</div>
           : <div className="md-meta">Sin siguiente paso · <Link className="md-link" href={`/epicas?e=${encodeURIComponent(s.e.id)}`}>agregar uno</Link></div>}
@@ -1685,8 +1700,10 @@ function AnocheBoveda({ cambios, aprendido }: { cambios: { que: string; nota: st
   )
 }
 
-function TiraSemana({ dia, hoy, fecha, elegir }: { dia: DiaGet; hoy: string; fecha: string; elegir: (f: string) => void }) {
+/** La semana en una tira compacta: cada día dice cómo lo calificaste y, con puntitos azules, cuántas juntas tiene. */
+function TiraSemana({ dia, hoy, fecha, elegir, eventos }: { dia: DiaGet; hoy: string; fecha: string; elegir: (f: string) => void; eventos: Evento[] | null }) {
   const cal = new Map(dia.cierres.map(c => [c.fecha, c.calificacion]))
+  const juntas = useMemo(() => juntasPorDia(eventos), [eventos])
   // Semana de lunes a domingo que contiene el día que estás viendo.
   const lunes = sumarDias(fecha, -((fechaDe(fecha).getDay() + 6) % 7))
   const dias = Array.from({ length: 7 }, (_, i) => sumarDias(lunes, i))
@@ -1694,24 +1711,36 @@ function TiraSemana({ dia, hoy, fecha, elegir }: { dia: DiaGet; hoy: string; fec
   const mes = (() => { const a = fechaDe(dias[0]), b = fechaDe(dias[6]); return a.getMonth() === b.getMonth() ? cap(MN[a.getMonth()]) : `${cap(MN[a.getMonth()]).slice(0, 3)} – ${cap(MN[b.getMonth()]).slice(0, 3)}` })()
   return (
     <div className="md-tira">
-      <div className="md-entre md-tira-cab">
-        <button className="md-icobtn" onClick={() => elegir(sumarDias(fecha, -7))} aria-label="Semana anterior">‹</button>
-        <span className="md-meta">{mes}{fecha !== hoy && <> · <button className="md-link" onClick={() => elegir(hoy)}>Volver a hoy</button></>}</span>
-        <button className="md-icobtn" onClick={() => elegir(sumarDias(fecha, 7))} aria-label="Semana siguiente">›</button>
+      <div className="md-tira-cab">
+        <span className="md-meta">{mes}</span>
+        {fecha !== hoy
+          ? <button className="md-link" onClick={() => elegir(hoy)}>Volver a hoy</button>
+          : n >= 2 ? <span className="md-meta">{n} días seguidos cerrando tu día</span> : null}
       </div>
-      <div className="md-semana" role="tablist" aria-label="Elige un día">
-        {dias.map(d => {
-          const c = cal.get(d)
-          const tono = c == null ? 'var(--md-tenue)' : c >= 7 ? 'var(--md-verde)' : 'var(--md-ambar)'
-          return (
-            <button key={d} role="tab" aria-selected={d === fecha} className="md-dia" data-sel={d === fecha} data-hoy={d === hoy} data-futuro={d > hoy} onClick={() => elegir(d)}>
-              {DN3[fechaDe(d).getDay()]}<b>{fechaDe(d).getDate()}</b>
-              <span style={{ color: d === hoy ? 'var(--md-acento)' : tono }}>{d === hoy ? 'hoy' : c != null ? c : d < hoy ? '·' : ' '}</span>
-            </button>
-          )
-        })}
+      <div className="md-tira-fila">
+        <button className="md-icobtn md-tira-fl" onClick={() => elegir(sumarDias(fecha, -7))} aria-label="Semana anterior">‹</button>
+        <div className="md-semana" role="tablist" aria-label="Elige un día">
+          {dias.map(d => {
+            const c = cal.get(d)
+            const j = juntas.get(d) || 0
+            const f = fechaDe(d)
+            const tono = c == null ? 'var(--md-tenue)' : c >= 7 ? 'var(--md-verde)' : 'var(--md-ambar)'
+            return (
+              <button key={d} role="tab" aria-selected={d === fecha} className="md-dia" data-sel={d === fecha} data-hoy={d === hoy} data-futuro={d > hoy} onClick={() => elegir(d)}
+                aria-label={`${cap(DN[f.getDay()])} ${f.getDate()}${d === hoy ? ', hoy' : ''}${j ? `, ${j} ${j === 1 ? 'junta' : 'juntas'}` : ''}${c != null ? `, le diste ${c} de 10` : ''}`}
+                title={j ? `${j} ${j === 1 ? 'junta' : 'juntas'}` : undefined}>
+                <span className="md-dia-l">{d === hoy ? 'hoy' : DN3[f.getDay()]}</span>
+                <b>{f.getDate()}</b>
+                <span className="md-dia-i" aria-hidden>
+                  {c != null && d < hoy && <em style={{ color: tono }}>{c}</em>}
+                  {j > 0 && <span className="md-dia-j">{Array.from({ length: Math.min(3, j) }, (_, k) => <i key={k} />)}</span>}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+        <button className="md-icobtn md-tira-fl" onClick={() => elegir(sumarDias(fecha, 7))} aria-label="Semana siguiente">›</button>
       </div>
-      {n >= 2 && fecha === hoy && <p className="md-meta md-centro-txt">{n} días seguidos cerrando tu día</p>}
     </div>
   )
 }
@@ -1738,8 +1767,8 @@ function AyerCorto({ data }: { data: DiaData }) {
 }
 
 /** Otro día de la tira: si ya pasó, cómo te fue; si viene, qué tienes agendado. Solo para ver. */
-function VistaOtroDia({ fecha, hoy, otro, epicas, cumples, cierre, volver }: {
-  fecha: string; hoy: string; otro: DiaGet | null; epicas: Epica[] | null; cumples: Cumple[]; cierre: number | null; volver: () => void
+function VistaOtroDia({ fecha, hoy, otro, epicas, cumples, eventos, cierre, volver }: {
+  fecha: string; hoy: string; otro: DiaGet | null; epicas: Epica[] | null; cumples: Cumple[]; eventos: Evento[] | null; cierre: number | null; volver: () => void
 }) {
   const pasado = fecha < hoy
   const data = otro?.resumen?.data ?? null
@@ -1802,6 +1831,7 @@ function VistaOtroDia({ fecha, hoy, otro, epicas, cumples, cierre, volver }: {
           {!pasado && <Lista titulo="Vence ese día" xs={tareas.vencen} />}
         </div>
         <div className="md-col">
+          <Agenda eventos={eventos} hoy={fecha} otroDia />
           {pasado && <Lista titulo="Terminaste" xs={tareas.hechas} vacio="No hay tareas terminadas ese día." />}
           {pasado && <Lista titulo="Se quedó agendado sin terminar" xs={tareas.agendadas} />}
           {!pasado && <p className="md-meta md-mt12"><Link className="md-link" href="/epicas">Abrir Épicas para agendar →</Link></p>}
@@ -2052,41 +2082,69 @@ function VistaNoche({ dia, data, hoy, prioridades, respaldo, tareaDe, marcar, pu
 }
 
 /* ── Semana ── */
-function VistaSemana({ dia, hoy, epicas }: { dia: DiaGet; hoy: string; epicas: Epica[] | null }) {
-  const cal = new Map(dia.cierres.map(c => [c.fecha, c.calificacion]))
+function VistaSemana({ dia, hoy, epicas, eventos, calError, verDia }: {
+  dia: DiaGet; hoy: string; epicas: Epica[] | null; eventos: Evento[] | null; calError: boolean; verDia: (f: string) => void
+}) {
+  const cal = useMemo(() => new Map(dia.cierres.map(c => [c.fecha, c.calificacion])), [dia.cierres])
   const califSemana = dia.cierres.filter(c => c.calificacion != null && c.fecha >= sumarDias(hoy, -6))
   const prom = califSemana.length ? Math.round(califSemana.reduce((s, c) => s + (c.calificacion || 0), 0) / califSemana.length * 10) / 10 : null
   const nRacha = racha(dia.cierres.filter(c => c.calificacion != null).map(c => c.fecha), hoy)
   const hechos = dia.semana.reduce((s, x) => s + (x.data.hechos?.length || 0), 0)
   const kpis = (
-    <div className="md-kpis md-mt12">
+    <div className="md-kpis-sem">
       <div><b>{prom ?? '—'}</b><span>promedio (1–10)</span></div>
       <div><b>{nRacha ? `${nRacha} ${nRacha === 1 ? 'día' : 'días'}` : '—'}</b><span>racha cerrando el día</span></div>
       <div><b>{hechos || '—'}</b><span>cosas hechas</span></div>
     </div>
   )
   const graficas = <div className="md-card md-mt12" style={{ padding: '16px 18px' }}><TuSemana dia={dia} epics={epicas} hoy={hoy} /></div>
-  if (!dia.semana.length) return <div className="md-fade"><h1 className="md-fecha">Tu semana</h1>{kpis}{graficas}<div className="md-card md-mt12"><p className="md-h3">Tu semana aparece aquí</p><p className="md-sub">Cada mañana se agrega el día anterior: lo que hiciste y lo que quedó.</p></div></div>
+  // Los días sin nada que contar (Mac apagada, sin diario) con la misma frase se juntan en una sola línea.
+  type Item = { k: 'dia'; s: DiaGet['semana'][number]; d: string } | { k: 'vacio'; ds: string[]; frase: string }
+  const items: Item[] = []
+  for (const s of dia.semana) {
+    const d = s.data.diario || sumarDias(s.fecha, -1)
+    const vacio = !s.data.hechos?.length && cal.get(d) == null
+    const prev = items[items.length - 1]
+    if (vacio && prev?.k === 'vacio' && prev.frase === (s.data.frase || '')) { prev.ds.push(d); continue }
+    items.push(vacio ? { k: 'vacio', ds: [d], frase: s.data.frase || '' } : { k: 'dia', s, d })
+  }
+  const rangoDias = (ds: string[]) => {
+    const [a, b] = [ds[ds.length - 1], ds[0]]   // vienen del más nuevo al más viejo
+    if (a === b) return cap(diaLargo(a))
+    const fa = fechaDe(a), fb = fechaDe(b)
+    return fa.getMonth() === fb.getMonth() ? `Del ${fa.getDate()} al ${fb.getDate()} de ${MN[fb.getMonth()]}` : `Del ${corta(a)} al ${corta(b)}`
+  }
   return (
     <div className="md-fade">
-      <h1 className="md-fecha">Tu semana</h1>
+      <SemanaAgenda eventos={eventos} error={calError} hoy={hoy} epicas={epicas} calif={cal} verDia={verDia} />
+
+      <div className="md-lbl md-sem-sep"><span>Cómo te fue</span><span>últimos 7 días</span></div>
       {kpis}
       {graficas}
-      <div className="md-linea-tiempo md-mt12">
-        {dia.semana.map(s => {
-          const d = s.data.diario || sumarDias(s.fecha, -1)
-          const c = cal.get(d)
-          return (
-            <article key={s.fecha} className="md-lt-item">
-              <div className="md-lt-punto" style={{ background: c == null ? 'var(--md-linea)' : c >= 7 ? 'var(--md-verde)' : 'var(--md-ambar)' }} />
-              <div className="md-entre"><span className="md-fuerte">{cap(diaLargo(d))}</span>{c != null && <span className="md-meta">{c}/10</span>}</div>
-              <p className="md-sub md-mt4">{s.data.frase}</p>
-              {s.data.hechos.length > 0 && <ul className="md-ul">{s.data.hechos.slice(0, 5).map((h, i) => <li key={i}>{h.t}</li>)}</ul>}
-            </article>
-          )
-        })}
-      </div>
-      {dia.semana.length < 7 && <p className="md-meta md-mt12">Se completa sola: {7 - dia.semana.length} días más y tienes tu primera semana entera. Hoy es {diaLargo(hoy)}.</p>}
+      {!dia.semana.length ? (
+        <div className="md-card md-mt12"><p className="md-h3">Tus días aparecen aquí</p><p className="md-sub">Cada mañana se agrega el día anterior: lo que hiciste y lo que quedó.</p></div>
+      ) : (
+        <div className="md-linea-tiempo md-mt12">
+          {items.map(it => {
+            if (it.k === 'vacio') return (
+              <article key={it.ds[0]} className="md-lt-item md-lt-vacio">
+                <div className="md-lt-punto" style={{ background: 'var(--md-linea)' }} />
+                <p className="md-meta"><span className="md-tinta2">{rangoDias(it.ds)}</span> · {it.frase || 'sin diario'}</p>
+              </article>
+            )
+            const c = cal.get(it.d)
+            return (
+              <article key={it.s.fecha} className="md-lt-item">
+                <div className="md-lt-punto" style={{ background: c == null ? 'var(--md-linea)' : c >= 7 ? 'var(--md-verde)' : 'var(--md-ambar)' }} />
+                <div className="md-entre"><span className="md-fuerte">{cap(diaLargo(it.d))}</span>{c != null && <span className="md-meta">{c}/10</span>}</div>
+                <p className="md-sub md-mt4">{it.s.data.frase}</p>
+                {it.s.data.hechos.length > 0 && <ul className="md-ul">{it.s.data.hechos.slice(0, 5).map((h, i) => <li key={i}>{h.t}</li>)}</ul>}
+              </article>
+            )
+          })}
+        </div>
+      )}
+      {dia.semana.length > 0 && dia.semana.length < 7 && <p className="md-meta md-mt12">Se completa sola: {7 - dia.semana.length} días más y tienes tu primera semana entera.</p>}
     </div>
   )
 }
@@ -2369,10 +2427,13 @@ button.md-chip-btn{cursor:pointer;border:1px solid var(--md-linea);background:#f
 .md-dot{width:9px;height:9px;border-radius:50%;margin-top:6px;flex:none}
 .md-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:14px}
 button.md-chip{border:none;cursor:pointer;font-family:inherit}
-.md-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;border-radius:14px;overflow:hidden;background:var(--md-linea);border:1px solid var(--md-linea)}
-.md-kpis>div{background:#fff;padding:12px 14px;display:flex;flex-direction:column;gap:4px}
-.md-kpis b{font-family:var(--dia-serif),Georgia,serif;font-weight:400;font-size:26px;line-height:1}
-.md-kpis span{font-size:11.5px;color:var(--md-tenue)}
+.md-kpis-sem{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;border-radius:14px;overflow:hidden;background:var(--md-linea);border:1px solid var(--md-linea)}
+.md-kpis-sem>div{background:#fff;padding:12px 14px;display:flex;flex-direction:column;gap:4px}
+.md-kpis-sem b{font-family:var(--dia-serif),Georgia,serif;font-weight:400;font-size:26px;line-height:1}
+.md-kpis-sem span{font-size:11.5px;color:var(--md-tenue)}
+.md-sem-sep{margin-top:34px}
+.md-lt-item.md-lt-vacio{padding-bottom:14px}.md-lt-vacio .md-lt-punto{width:9px;height:9px;left:-25.5px;top:6px}.md-lt-vacio p{margin:0}
+.md-agenda-der .ag>.md-lbl{margin-top:2px}
 .md-chip{font-size:12.5px;padding:5px 11px;border-radius:999px;white-space:nowrap;text-decoration:none;display:inline-block;font-weight:500}
 .md-tono-ambar,.md-tipo-sugerencia,.md-tipo-evitando{background:var(--md-ambar-bg);color:var(--md-acento)}
 .md-tono-rojo{background:var(--md-rojo-bg);color:var(--md-rojo)}
@@ -2386,12 +2447,15 @@ button.md-chip{border:none;cursor:pointer;font-family:inherit}
 .md-col{min-width:0}
 .md-ahora{background:var(--md-papel);border-color:#e6d6bf}
 .md-listo{background:var(--md-verde-bg);border-color:#cfd8bf}.md-listo .md-h3,.md-listo .md-sub{color:var(--md-verde)}
-.md-decidir{display:flex;gap:16px;align-items:center;width:100%;cursor:pointer;background:var(--md-suave);border:1.5px solid var(--md-acento2);font:inherit;color:inherit;text-align:left;padding:16px 18px}
+.md-decidir{display:flex;gap:16px;align-items:center;width:100%;cursor:pointer;background:var(--md-suave);border:1.5px solid var(--md-acento2);font:inherit;color:inherit;text-align:left;padding:12px 16px}
 .md-decidir:hover{background:#f1e4d6}
-.md-decidir-num{font-family:var(--dia-serif),Georgia,serif;font-size:24px;margin:2px 0 6px;color:var(--md-acento)}
-.md-decidir-lista{margin:0;padding-left:18px;font-size:14.5px;line-height:1.5}.md-decidir-lista li{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.md-decidir-n{flex:none;width:48px;height:48px;border-radius:14px;background:var(--md-acento);color:#fff;display:grid;place-items:center;font-family:var(--dia-serif),Georgia,serif;font-size:26px;line-height:1}
+.md-decidir-num{font-family:var(--dia-serif),Georgia,serif;font-size:20px;line-height:1.15;margin:0;color:var(--md-acento)}
+.md-decidir-sig{margin:3px 0 0;font-size:14px;color:var(--md-tinta);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.md-decidir-des{margin:2px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.md-decidir .md-grow{min-width:0}
 .md-decidir-btn{flex:none;white-space:nowrap}
-@media(max-width:700px){.md-decidir{flex-direction:column;align-items:stretch}.md-decidir-btn{text-align:center}}
+@media(max-width:700px){.md-decidir{flex-wrap:wrap;gap:12px;padding:12px 14px}.md-decidir .md-grow{flex:1 1 0}.md-decidir-btn{flex:1 1 100%;text-align:center}.md-decidir-sig,.md-decidir-des{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}}
 .md-acciones{display:flex;gap:4px;flex:none;flex-wrap:wrap;justify-content:flex-end}
 .md-btn-tenue{color:var(--md-tinta2)}
 .md-row-pend{align-items:center}
@@ -2404,10 +2468,13 @@ button.md-chip{border:none;cursor:pointer;font-family:inherit}
 .md-check[data-hecha="true"]{color:var(--md-tenue)}.md-check[data-hecha="true"] .md-grow{text-decoration:line-through}
 .md-caja{width:20px;height:20px;border-radius:6px;border:1.5px solid var(--md-linea);display:inline-flex;align-items:center;justify-content:center;font-size:12px;flex:none;color:#fff}
 .md-check[data-hecha="true"] .md-caja{background:var(--md-verde);border-color:var(--md-verde)}
-.md-semana{display:flex;gap:4px}
-.md-dia{flex:1;text-align:center;padding:7px 0;border-radius:12px;font-size:11px;color:var(--md-tenue)}
-.md-dia b{display:block;font-weight:600;font-size:15px;color:var(--md-tinta)}
-.md-dia[data-hoy="true"]{background:#fff;border:1px solid var(--md-linea)}
+.md-semana{display:flex;gap:4px;flex:1;min-width:0}
+.md-dia{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:1px;padding:5px 0 4px;border-radius:12px;font-size:11px;color:var(--md-tenue)}
+.md-dia b{display:block;font-weight:600;font-size:16px;line-height:1.15;color:var(--md-tinta)}
+.md-dia-l{font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;line-height:1.2}
+.md-dia-i{display:flex;gap:3px;align-items:center;justify-content:center;height:9px}
+.md-dia-i em{font-style:normal;font-size:10px;font-weight:600;line-height:1}
+.md-dia-j{display:inline-flex;gap:2px}.md-dia-j i{width:5px;height:5px;border-radius:50%;background:var(--md-azul)}
 .md-agenda{position:relative;height:34px;border-radius:10px;background:var(--md-verde-bg);overflow:hidden}
 .md-evento{position:absolute;top:0;bottom:0;background:var(--md-azul-bg);border-left:2px solid var(--md-azul);padding:0 6px;display:flex;align-items:center;overflow:hidden}
 .md-evento span{font-size:11px;color:var(--md-azul);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -2460,7 +2527,16 @@ button.md-titulo-ahora{display:block;width:100%;font-family:var(--dia-serif),Geo
 .md-tarea[data-hecha] .md-circ{background:var(--md-verde);border-color:var(--md-verde)}
 .md-semana-ep{margin:-2px 0 8px}
 .md-ep-av{display:flex;align-items:center;gap:8px;margin:5px 0 3px}
-.md-ep-barra{flex:1;max-width:160px;height:4px;border-radius:4px;background:var(--md-linea2);overflow:hidden}.md-ep-barra>div{height:100%;border-radius:4px}
+.md-ep-barra{flex:1;max-width:160px;height:4px;border-radius:4px;background:var(--md-linea2);overflow:hidden}.md-ep-barra>div,.md-ep-barra>span{display:block;height:100%;border-radius:4px}
+.md-ep-l1{display:flex;align-items:center;gap:10px;flex-wrap:wrap;row-gap:2px}
+.md-ep-nom{min-width:0}
+.md-ep-l1 .md-ep-av{display:inline-flex;margin:0;gap:6px;flex:1 1 90px;min-width:90px;max-width:190px}
+.md-ep-l1 .md-ep-barra{display:block;flex:1;min-width:40px}
+.md-ep-est{margin-left:auto;white-space:nowrap}
+.md-ep .md-meta+.md-meta,.md-ep-l1+.md-meta{margin-top:2px}
+.md-row.md-ep{padding:9px 0}
+.md-row.md-ep .md-btn{align-self:center}
+@media(max-width:700px){.md-fecha{font-size:28px}.md-ayer-frase{font-size:18px}.md-tabs{margin-bottom:12px}}
 .md-ep-sem{color:var(--md-verde);font-weight:600}
 .md-creadas{margin-top:14px}.md-creadas-sub{margin:-4px 0 8px}
 .md-velo{position:fixed;inset:0;z-index:70;background:rgba(28,26,23,.45);display:flex;align-items:flex-start;justify-content:center;padding:32px 14px;overflow:auto;animation:md-aparece .15s ease-out}
@@ -2543,12 +2619,17 @@ button.md-fuerte{font-weight:600}
 .md-sk{background:linear-gradient(90deg,#f3eee6,#faf7f1,#f3eee6);background-size:200% 100%;animation:md-brillo 1.3s infinite;border:0}
 .md-fade{animation:md-aparece .25s ease-out}
 code{font-size:.9em;background:#f1ebe1;padding:1px 5px;border-radius:5px}
-.md-tira{margin-bottom:4px}.md-tira-cab{margin-bottom:6px}.md-tira-cab .md-icobtn{font-size:20px;padding:2px 10px}
-.md-dia{border:1px solid transparent;background:none;font:inherit;cursor:pointer;transition:background .15s}
+.md-tira{margin-bottom:2px}
+.md-tira-cab{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:0 46px;min-height:18px;margin-bottom:2px}
+.md-tira-fila{display:flex;align-items:center;gap:4px}
+.md-tira-fl{font-size:20px;padding:6px 12px;flex:none}
+.md-dia{border:1px solid transparent;background:none;font-family:inherit;cursor:pointer;transition:background .15s}
 .md-dia:hover{background:#fff}
 .md-dia[data-futuro="true"] b{color:var(--md-tinta2)}
 .md-dia[data-sel="true"]{background:#fff;border-color:var(--md-linea);box-shadow:0 1px 2px rgba(28,26,23,.06)}
-.md-dia[data-hoy="true"] b{color:var(--md-acento)}
+.md-dia[data-hoy="true"] b,.md-dia[data-hoy="true"] .md-dia-l{color:var(--md-acento)}
+.md-dia[data-hoy="true"] .md-dia-l{font-weight:700}
+@media(max-width:700px){.md-tira-cab{padding:0 4px}.md-tira-fl{padding:6px 4px}.md-semana{gap:2px}}
 .md-ayer{border-left:2px solid #e6d6bf;padding:2px 0 2px 14px}
 .md-ayer-frase{font-family:var(--dia-serif),Georgia,serif;font-size:21px;line-height:1.3;margin:4px 0 6px;color:var(--md-tinta)}
 .md-mic{width:36px;height:36px;border-radius:50%;border:1px solid var(--md-linea);background:#fff;color:var(--md-tinta2);display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;flex:none;padding:0}
