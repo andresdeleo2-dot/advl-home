@@ -127,6 +127,8 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
   const [dropIndex, setDropIndex] = useState<number | null>(null)
   const [planMoveDay, setPlanMoveDay] = useState('')               // date input de la barra de acciones
   const [hideYesterday, setHideYesterday] = useState(false)
+  const [arrastreAbierto, setArrastreAbierto] = useState(false)   // «De días anteriores» va plegado a una línea; se abre al tocarla
+  const [fcAbierto, setFcAbierto] = useState<boolean | null>(null)   // fechas clave: null = solas (abiertas si hay alguna por venir; plegadas si todas ya vencieron)
   const [fcVerTodas, setFcVerTodas] = useState(false)    // banda de fechas clave: ver más de 3
   const [dragOverDay, setDragOverDay] = useState<string | null>(null)        // chip de la tira bajo el drag
   const calRef = useRef<HTMLDivElement>(null)
@@ -843,6 +845,8 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
               ) : !isToday && (
                 <button onClick={() => setViewDate(today)} style={{ border: '1px solid rgba(194,147,58,0.4)', background: 'rgba(194,147,58,0.10)', color: '#A87A2C', borderRadius: 10, padding: '9px 14px', font: '700 12.5px var(--font-ui)', cursor: 'pointer', whiteSpace: 'nowrap' }}>‹ Hoy</button>
               )}
+              {/* Aire: las vistas quedan a la izquierda y la carga, el avance y las acciones, a la derecha. */}
+              <span aria-hidden="true" style={{ flex: '1 1 0', minWidth: 0 }} />
               {/* Presupuesto del día: suma de pesos por dificultad de lo pendiente */}
               {!board && planPend.length > 0 && (() => {
                 const load = planPend.reduce((n, x) => n + taskWeight(x.t), 0)
@@ -990,11 +994,13 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
             const tono = nVenc ? '#B0522E' : '#A87A2C'
             const resumen = `${fcs.length} ${fcs.length === 1 ? 'fecha clave' : 'fechas clave'}${nVenc ? ` · ${nVenc} ${nVenc === 1 ? 'vencida' : 'vencidas'}` : ''}`
             const actBtn: CSSProperties = { minHeight: 34, minWidth: 34, boxSizing: 'border-box', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4, borderRadius: 9, padding: '0 11px', font: '800 11.5px var(--font-ui)', cursor: 'pointer', whiteSpace: 'nowrap', textDecoration: 'none' }
-            if (fcOcultoDia === today) return (
-              <button onClick={() => ocultarFechasClave('')} title="Mostrar las fechas clave"
+            // Vencidas hace semanas no son noticia: van en una línea. Si alguna está por venir (hoy o en ≤3 días), la banda sale abierta.
+            const abiertas = fcAbierto ?? (fcOcultoDia !== today && fcs.some(f => f.dias >= 0))
+            if (!abiertas) return (
+              <button onClick={() => { ocultarFechasClave(''); setFcAbierto(true) }} title="Ver las fechas clave"
                 style={{ ...actBtn, marginTop: 16, width: '100%', gap: 8, borderRadius: 11, border: '1px dashed rgba(194,147,58,0.45)', background: 'transparent', padding: '0 13px', color: tono, textAlign: 'left' }}>
                 <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>⚑ {resumen}</span>
-                <span style={{ fontWeight: 700, color: 'rgba(20,35,61,0.45)' }}>Mostrar ▾</span>
+                <span style={{ fontWeight: 700, color: 'rgba(20,35,61,0.45)' }}>Ver ▾</span>
               </button>
             )
             const KIND_LBL = { hito: 'Hito', objetivo: 'Objetivo', iniciativa: 'Iniciativa', feature: 'Feature' } as const
@@ -1006,7 +1012,7 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
                   <span style={{ font: '800 10.5px/1 var(--font-ui)', letterSpacing: '.06em', textTransform: 'uppercase', color: tono }}>Fechas clave</span>
                   <span style={{ fontSize: 10.5, fontWeight: 800, color: 'rgba(20,35,61,0.45)' }}>{fcs.length}</span>
                   <span style={{ flex: 1 }} />
-                  <button onClick={() => { ocultarFechasClave(today); setFcVerTodas(false) }} title="Plegar a una línea hasta mañana" style={{ ...actBtn, border: 'none', background: 'transparent', color: 'rgba(20,35,61,0.5)', font: '700 11px var(--font-ui)', padding: '0 8px' }}>Ocultar por hoy</button>
+                  <button onClick={() => { ocultarFechasClave(today); setFcVerTodas(false); setFcAbierto(false) }} title="Plegar a una línea hasta mañana" style={{ ...actBtn, border: 'none', background: 'transparent', color: 'rgba(20,35,61,0.5)', font: '700 11px var(--font-ui)', padding: '0 8px' }}>Ocultar por hoy</button>
                 </div>
                 <div style={{ padding: '2px 6px 4px' }}>
                   {shown.map((fc, k) => {
@@ -1041,6 +1047,47 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
               </div>
             )
           })()}
+
+          {/* De días anteriores: plegado a una línea (la lista de 10 empujaba el plan de hoy hasta abajo). */}
+          {isToday && arrastradas.length > 0 && !hideYesterday && (
+            <div style={{ marginTop: 8, borderRadius: arrastreAbierto ? 13 : 11, background: arrastreAbierto ? 'rgba(176,82,46,0.06)' : 'transparent', border: arrastreAbierto ? '1px solid rgba(176,82,46,0.28)' : '1px dashed rgba(176,82,46,0.4)', overflow: 'hidden' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', minHeight: 34, padding: '0 6px 0 13px', background: arrastreAbierto ? 'rgba(176,82,46,0.08)' : 'transparent' }}>
+                <button type="button" onClick={() => setArrastreAbierto(v => !v)} aria-expanded={arrastreAbierto} title={arrastreAbierto ? 'Plegar la lista' : 'Ver las tareas'}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flex: '1 1 200px', minWidth: 0, minHeight: 34, cursor: 'pointer', border: 'none', background: 'transparent', padding: 0, textAlign: 'left', font: '700 12px var(--font-ui)', color: '#B0522E' }}>
+                  <span aria-hidden="true">⏳</span>
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{arrastradas.length} {arrastradas.length === 1 ? 'tarea de días anteriores' : 'tareas de días anteriores'}</span>
+                  <span style={{ fontWeight: 700, color: 'rgba(20,35,61,0.45)', whiteSpace: 'nowrap' }}>{arrastreAbierto ? 'Plegar ▴' : 'Ver ▾'}</span>
+                </button>
+                <button onClick={bringOverdue} aria-label="Reprogramar todas para hoy" title="Reprogramar todas para hoy" style={{ minHeight: 34, border: 'none', background: 'transparent', color: '#B0522E', font: '800 11.5px var(--font-ui)', cursor: 'pointer', whiteSpace: 'nowrap', padding: '0 6px' }}>Traer todas a hoy →</button>
+                <button onClick={() => setHideYesterday(true)} aria-label="Ocultar por ahora" title="Ocultar por ahora" style={{ minHeight: 34, minWidth: 30, border: 'none', background: 'transparent', color: 'rgba(20,35,61,0.55)', cursor: 'pointer', fontSize: 14, lineHeight: 1 }}>✕</button>
+              </div>
+              {arrastreAbierto && (
+              <div style={{ padding: '2px 6px 4px' }}>
+                {arrastradas.map(({ e, t, i }) => {
+                  const dc = diasCon(t)
+                  const late = Math.round((new Date(today + 'T00:00:00').getTime() - new Date((t.plan || today) + 'T00:00:00').getTime()) / 86400000)
+                  const dt = dueTone(t.due, false)
+                  return (
+                    <div key={planKey(e.id, t)} onClick={() => setTaskView({ eId: e.id, tid: t.id! })} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 8px', borderRadius: 9, cursor: 'pointer' }}
+                      onMouseEnter={ev => (ev.currentTarget.style.background = 'rgba(176,82,46,0.05)')} onMouseLeave={ev => (ev.currentTarget.style.background = 'transparent')}>
+                      <span style={{ flexShrink: 0, width: 8, height: 8, borderRadius: 99, background: e.color }} />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: 13, fontWeight: 600, color: '#16365F', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.t}</div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginTop: 3, flexWrap: 'wrap' }}>
+                          <span style={{ fontSize: 10.5, color: 'rgba(20,35,61,0.5)' }}>{e.name}</span>
+                          <span style={{ fontSize: 10, fontWeight: 700, color: '#B0522E' }}>· se planeó hace {late}{late === 1 ? ' día' : ' días'}</span>
+                          {dc >= 1 && <span title="Desde que empezaste con esta tarea" style={{ fontSize: 10, fontWeight: 700, color: 'rgba(20,35,61,0.5)' }}>· 🕐 {dc}{dc === 1 ? ' día' : ' días'} en esto</span>}
+                          {t.due && <span style={{ fontSize: 10, fontWeight: 700, color: dt.c }}>· {fmtDue(t.due)}</span>}
+                        </div>
+                      </div>
+                      <button onClick={ev => { ev.stopPropagation(); planTaskToDay(e, i, today) }} aria-label="Traer solo esta a hoy" title="Traer solo esta a hoy" style={{ flexShrink: 0, border: '1px solid rgba(176,82,46,0.4)', background: '#fff', color: '#B0522E', borderRadius: 8, padding: '4px 9px', font: '800 11px var(--font-ui)', cursor: 'pointer', whiteSpace: 'nowrap' }}>Hoy →</button>
+                    </div>
+                  )
+                })}
+              </div>
+              )}
+            </div>
+          )}
 
           {/* Próximos recordatorios (los remindAt sólo suenan con la app abierta; aquí se VEN). */}
           {isToday && remindReady.current && (() => {
@@ -1096,98 +1143,6 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
                     )
                   })}
                 </div>
-              </div>
-            )
-          })()}
-
-          {isToday && arrastradas.length > 0 && !hideYesterday && (
-            <div style={{ marginTop: 16, borderRadius: 13, background: 'rgba(176,82,46,0.06)', border: '1px solid rgba(176,82,46,0.28)', overflow: 'hidden' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '9px 13px', background: 'rgba(176,82,46,0.08)' }}>
-                <span style={{ fontSize: 14 }}>⏳</span>
-                <span style={{ font: '800 10.5px/1 var(--font-ui)', letterSpacing: '.06em', textTransform: 'uppercase', color: '#B0522E' }}>De días anteriores</span>
-                <span style={{ fontSize: 10.5, fontWeight: 800, color: 'rgba(176,82,46,0.6)' }}>{arrastradas.length}</span>
-                <span style={{ flex: 1 }} />
-                <button onClick={bringOverdue} aria-label="Reprogramar todas para hoy" title="Reprogramar todas para hoy" style={{ border: 'none', background: 'transparent', color: '#B0522E', font: '800 11.5px var(--font-ui)', cursor: 'pointer', whiteSpace: 'nowrap' }}>Traer todas a hoy →</button>
-                <button onClick={() => setHideYesterday(true)} aria-label="Ocultar por ahora" title="Ocultar por ahora" style={{ border: 'none', background: 'transparent', color: 'rgba(20,35,61,0.55)', cursor: 'pointer', fontSize: 14, lineHeight: 1 }}>✕</button>
-              </div>
-              <div style={{ padding: '2px 6px 4px' }}>
-                {arrastradas.map(({ e, t, i }) => {
-                  const dc = diasCon(t)
-                  const late = Math.round((new Date(today + 'T00:00:00').getTime() - new Date((t.plan || today) + 'T00:00:00').getTime()) / 86400000)
-                  const dt = dueTone(t.due, false)
-                  return (
-                    <div key={planKey(e.id, t)} onClick={() => setTaskView({ eId: e.id, tid: t.id! })} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 8px', borderRadius: 9, cursor: 'pointer' }}
-                      onMouseEnter={ev => (ev.currentTarget.style.background = 'rgba(176,82,46,0.05)')} onMouseLeave={ev => (ev.currentTarget.style.background = 'transparent')}>
-                      <span style={{ flexShrink: 0, width: 8, height: 8, borderRadius: 99, background: e.color }} />
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 13, fontWeight: 600, color: '#16365F', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.t}</div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginTop: 3, flexWrap: 'wrap' }}>
-                          <span style={{ fontSize: 10.5, color: 'rgba(20,35,61,0.5)' }}>{e.name}</span>
-                          <span style={{ fontSize: 10, fontWeight: 700, color: '#B0522E' }}>· se planeó hace {late}{late === 1 ? ' día' : ' días'}</span>
-                          {dc >= 1 && <span title="Desde que empezaste con esta tarea" style={{ fontSize: 10, fontWeight: 700, color: 'rgba(20,35,61,0.5)' }}>· 🕐 {dc}{dc === 1 ? ' día' : ' días'} en esto</span>}
-                          {t.due && <span style={{ fontSize: 10, fontWeight: 700, color: dt.c }}>· {fmtDue(t.due)}</span>}
-                        </div>
-                      </div>
-                      <button onClick={ev => { ev.stopPropagation(); planTaskToDay(e, i, today) }} aria-label="Traer solo esta a hoy" title="Traer solo esta a hoy" style={{ flexShrink: 0, border: '1px solid rgba(176,82,46,0.4)', background: '#fff', color: '#B0522E', borderRadius: 8, padding: '4px 9px', font: '800 11px var(--font-ui)', cursor: 'pointer', whiteSpace: 'nowrap' }}>Hoy →</button>
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* Lo que TRABAJASTE / CERRASTE hoy aunque estuviera planeado para otro día (o nada planeado hoy). */}
-          {isToday && (() => {
-            const extra = activityToday.filter(x => !planItems.some(p => p.t.id === x.t.id))
-            const hmm = (m: number) => m >= 60 ? `${Math.round(m / 60 * 10) / 10}h` : `${m}m`
-            const dayTotal = focus.workedTodayMin || 0              // TOTAL de trabajo hoy (Tiempo): tareas + general + rutinas
-            const taskMin = activityToday.reduce((s, x) => s + x.min, 0)   // sólo el tiempo en tareas de épica
-            const otherMin = Math.max(0, dayTotal - taskMin)        // general + rutinas (no son tareas)
-            if (extra.length === 0 && dayTotal === 0) return null
-            return (
-              <div style={{ marginTop: 16, borderRadius: 13, background: 'rgba(62,142,142,0.05)', border: '1px solid rgba(62,142,142,0.25)', overflow: 'hidden' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '9px 13px', background: 'rgba(62,142,142,0.08)' }}>
-                  <span style={{ fontSize: 14 }}>🔆</span>
-                  <span style={{ font: '800 10.5px/1 var(--font-ui)', letterSpacing: '.06em', textTransform: 'uppercase', color: '#2E6E6E' }}>Trabajaste hoy</span>
-                  {dayTotal > 0 && <span style={{ fontSize: 11.5, fontWeight: 800, color: '#2E6E6E' }}>⏱ {hmm(dayTotal)}</span>}
-                  {(focus.runningTodayMin || 0) > 0 && <span style={{ fontSize: 10, fontWeight: 700, color: '#6f8256' }}>▶ +{hmm(focus.runningTodayMin)} en curso</span>}
-                  {(focus.breakTodayMin || 0) > 0 && <span title="Tiempo de break — no cuenta como trabajado" style={{ fontSize: 11.5, fontWeight: 800, color: '#2E6E5A' }}>☕ {hmm(focus.breakTodayMin)}</span>}
-                  {(focus.runningBreakMin || 0) > 0 && <span style={{ fontSize: 10, fontWeight: 700, color: '#2E6E5A' }}>▶ +{hmm(focus.runningBreakMin)} en curso</span>}
-                  <span style={{ flex: 1 }} />
-                  <a href="/tiempo" style={{ fontSize: 10, fontWeight: 700, color: 'rgba(46,110,110,0.75)', textDecoration: 'none' }}>ver en Tiempo →</a>
-                </div>
-                <div style={{ padding: '2px 6px 4px' }}>
-                  {extra.map(({ e, t, min, closed, dayDone }) => (
-                    <div key={planKey(e.id, t)} onClick={() => setTaskView({ eId: e.id, tid: t.id! })} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 8px', borderRadius: 9, cursor: 'pointer' }}
-                      onMouseEnter={ev => (ev.currentTarget.style.background = 'rgba(62,142,142,0.05)')} onMouseLeave={ev => (ev.currentTarget.style.background = 'transparent')}>
-                      <span style={{ flexShrink: 0, width: 16, textAlign: 'center', fontSize: 12, color: closed ? '#2E6E6E' : '#A87A2C' }}>{closed ? '✓' : dayDone ? '◐' : '⏱'}</span>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 13, fontWeight: 600, color: '#16365F', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textDecoration: closed ? 'line-through' : 'none' }}>{t.t}</div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginTop: 3, flexWrap: 'wrap' }}>
-                          <span style={{ width: 7, height: 7, borderRadius: 99, background: e.color, flexShrink: 0 }} />
-                          <span style={{ fontSize: 10.5, color: 'rgba(20,35,61,0.5)' }}>{e.name}</span>
-                          <span style={{ fontSize: 10, fontWeight: 700, color: closed ? '#2E6E6E' : '#A87A2C' }}>· {closed ? `cerrada hoy${min > 0 ? ` · ${hmm(min)}` : ''}` : dayDone ? `trabajada hoy${min > 0 ? ` · ${hmm(min)}` : ''}` : `hoy ${hmm(min)}`}</span>
-                          {t.plan && t.plan !== today && <span style={{ fontSize: 10, fontWeight: 700, color: 'rgba(20,35,61,0.45)' }}>· plan {fmtDue(t.plan)}</span>}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-                {/* Reconciliación con Tiempo: cuánto fue en tareas vs. en general/rutinas (que no son tareas). */}
-                {otherMin > 0 && (
-                  <div style={{ padding: '2px 13px 10px' }}>
-                    <div style={{ fontSize: 10.5, color: 'rgba(20,35,61,0.5)', marginBottom: (focus.todayOther?.length || 0) > 0 ? 5 : 0 }}>
-                      ⏱ <b style={{ color: '#2E6E6E' }}>{hmm(taskMin)}</b> en tareas · <b style={{ color: '#A87A2C' }}>{hmm(otherMin)}</b> en general y rutinas <span style={{ color: 'rgba(20,35,61,0.4)' }}>(de Tiempo)</span>
-                    </div>
-                    {(focus.todayOther || []).length > 0 && (
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-                        {focus.todayOther.map(o => (
-                          <span key={o.name} title={`${o.name} · ${hmm(o.min)} hoy`} style={{ font: '700 10px var(--font-ui)', color: '#A87A2C', background: 'rgba(168,122,44,0.10)', border: '1px solid rgba(168,122,44,0.25)', borderRadius: 99, padding: '2px 8px', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.name} · {hmm(o.min)}</span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
               </div>
             )
           })()}
@@ -1497,6 +1452,62 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
               )}
             </>
           )}
+
+          {/* Lo que TRABAJASTE / CERRASTE hoy aunque estuviera planeado para otro día (o nada planeado hoy). */}
+          {isToday && (() => {
+            const extra = activityToday.filter(x => !planItems.some(p => p.t.id === x.t.id))
+            const hmm = (m: number) => m >= 60 ? `${Math.round(m / 60 * 10) / 10}h` : `${m}m`
+            const dayTotal = focus.workedTodayMin || 0              // TOTAL de trabajo hoy (Tiempo): tareas + general + rutinas
+            const taskMin = activityToday.reduce((s, x) => s + x.min, 0)   // sólo el tiempo en tareas de épica
+            const otherMin = Math.max(0, dayTotal - taskMin)        // general + rutinas (no son tareas)
+            if (extra.length === 0 && dayTotal === 0) return null
+            return (
+              <div style={{ marginTop: 16, borderRadius: 13, background: 'rgba(62,142,142,0.05)', border: '1px solid rgba(62,142,142,0.25)', overflow: 'hidden' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '9px 13px', background: 'rgba(62,142,142,0.08)' }}>
+                  <span style={{ fontSize: 14 }}>🔆</span>
+                  <span style={{ font: '800 10.5px/1 var(--font-ui)', letterSpacing: '.06em', textTransform: 'uppercase', color: '#2E6E6E' }}>Trabajaste hoy</span>
+                  {dayTotal > 0 && <span style={{ fontSize: 11.5, fontWeight: 800, color: '#2E6E6E' }}>⏱ {hmm(dayTotal)}</span>}
+                  {(focus.runningTodayMin || 0) > 0 && <span style={{ fontSize: 10, fontWeight: 700, color: '#6f8256' }}>▶ +{hmm(focus.runningTodayMin)} en curso</span>}
+                  {(focus.breakTodayMin || 0) > 0 && <span title="Tiempo de break — no cuenta como trabajado" style={{ fontSize: 11.5, fontWeight: 800, color: '#2E6E5A' }}>☕ {hmm(focus.breakTodayMin)}</span>}
+                  {(focus.runningBreakMin || 0) > 0 && <span style={{ fontSize: 10, fontWeight: 700, color: '#2E6E5A' }}>▶ +{hmm(focus.runningBreakMin)} en curso</span>}
+                  <span style={{ flex: 1 }} />
+                  <a href="/tiempo" style={{ fontSize: 10, fontWeight: 700, color: 'rgba(46,110,110,0.75)', textDecoration: 'none' }}>ver en Tiempo →</a>
+                </div>
+                <div style={{ padding: '2px 6px 4px' }}>
+                  {extra.map(({ e, t, min, closed, dayDone }) => (
+                    <div key={planKey(e.id, t)} onClick={() => setTaskView({ eId: e.id, tid: t.id! })} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 8px', borderRadius: 9, cursor: 'pointer' }}
+                      onMouseEnter={ev => (ev.currentTarget.style.background = 'rgba(62,142,142,0.05)')} onMouseLeave={ev => (ev.currentTarget.style.background = 'transparent')}>
+                      <span style={{ flexShrink: 0, width: 16, textAlign: 'center', fontSize: 12, color: closed ? '#2E6E6E' : '#A87A2C' }}>{closed ? '✓' : dayDone ? '◐' : '⏱'}</span>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: 13, fontWeight: 600, color: '#16365F', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textDecoration: closed ? 'line-through' : 'none' }}>{t.t}</div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginTop: 3, flexWrap: 'wrap' }}>
+                          <span style={{ width: 7, height: 7, borderRadius: 99, background: e.color, flexShrink: 0 }} />
+                          <span style={{ fontSize: 10.5, color: 'rgba(20,35,61,0.5)' }}>{e.name}</span>
+                          <span style={{ fontSize: 10, fontWeight: 700, color: closed ? '#2E6E6E' : '#A87A2C' }}>· {closed ? `cerrada hoy${min > 0 ? ` · ${hmm(min)}` : ''}` : dayDone ? `trabajada hoy${min > 0 ? ` · ${hmm(min)}` : ''}` : `hoy ${hmm(min)}`}</span>
+                          {t.plan && t.plan !== today && <span style={{ fontSize: 10, fontWeight: 700, color: 'rgba(20,35,61,0.45)' }}>· plan {fmtDue(t.plan)}</span>}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                {/* Reconciliación con Tiempo: cuánto fue en tareas vs. en general/rutinas (que no son tareas). */}
+                {otherMin > 0 && (
+                  <div style={{ padding: '2px 13px 10px' }}>
+                    <div style={{ fontSize: 10.5, color: 'rgba(20,35,61,0.5)', marginBottom: (focus.todayOther?.length || 0) > 0 ? 5 : 0 }}>
+                      ⏱ <b style={{ color: '#2E6E6E' }}>{hmm(taskMin)}</b> en tareas · <b style={{ color: '#A87A2C' }}>{hmm(otherMin)}</b> en general y rutinas <span style={{ color: 'rgba(20,35,61,0.4)' }}>(de Tiempo)</span>
+                    </div>
+                    {(focus.todayOther || []).length > 0 && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                        {focus.todayOther.map(o => (
+                          <span key={o.name} title={`${o.name} · ${hmm(o.min)} hoy`} style={{ font: '700 10px var(--font-ui)', color: '#A87A2C', background: 'rgba(168,122,44,0.10)', border: '1px solid rgba(168,122,44,0.25)', borderRadius: 99, padding: '2px 8px', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.name} · {hmm(o.min)}</span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )
+          })()}
 
           {/* 🔔 EN ESPERA / POR REVISAR — bandeja PERSISTENTE (no depende del día ni del plan).
               Se queda aquí en cualquier día hasta que marques "ya llegó · quitar espera". */}
