@@ -359,7 +359,7 @@ export function useVistaBacklog(datos: EpicasDatos, acciones: AccionesTarea, fil
 
 
     return (
-      <div id="backlog" className="glass" style={{ borderRadius: 16, overflow: 'hidden', marginTop: 34, scrollMarginTop: 16 }}>
+      <div id="backlog" className="glass" style={{ borderRadius: 16, overflow: 'hidden', marginTop: 34, scrollMarginTop: 66 }}>
         {/* El interruptor de vista es interactivo, así que no puede ir DENTRO del
             botón que pliega: el encabezado es un contenedor con dos controles. */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '15px 17px' }}>

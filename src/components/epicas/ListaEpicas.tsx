@@ -293,7 +293,7 @@ export function useListaEpicas(datos: EpicasDatos, filasTarea: ReturnType<typeof
     const nSemana = vencimientos.filter(v => v.dl >= 0 && v.dl <= 7).length
 
     return (<>
-        <div id="elige-epica" style={{ marginBottom: 22, scrollMarginTop: 12 }}>
+        <div id="elige-epica" style={{ marginBottom: 22, scrollMarginTop: 66 }}>
           <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12, marginBottom: 12, flexWrap: 'wrap' }}>
             <div style={{ minWidth: 0 }}>
               <div style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.2em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.55)' }}>Tus frentes</div>
@@ -413,8 +413,8 @@ export function useListaEpicas(datos: EpicasDatos, filasTarea: ReturnType<typeof
     </>)
   }
   const renderListaEpicas = () => (<>
-        {/* filtros: estado (activas/archivadas) + categoría */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px 14px', alignItems: 'center', marginBottom: 14 }}>
+        {/* filtros: estado (activas/archivadas) + área */}
+        <div id="todas-epicas" style={{ display: 'flex', flexWrap: 'wrap', gap: '10px 14px', alignItems: 'center', marginBottom: 14, scrollMarginTop: 66 }}>
           <div style={{ display: 'inline-flex', background: 'rgba(15,35,64,0.05)', borderRadius: 11, padding: 3 }}>
             {([['activas', 'Activas', activeEpics.length], ['archivadas', 'Archivadas', archivedCount], ['todas', 'Todas', epics.length]] as const).map(([k, label, n]) => (
               <button key={k} onClick={() => setEstadoFilter(k)} style={{ border: 'none', cursor: 'pointer', borderRadius: 9, padding: '7px 13px', fontSize: 12.5, fontWeight: 600, background: estadoFilter === k ? '#fff' : 'transparent', color: estadoFilter === k ? '#10233F' : 'rgba(20,35,61,0.5)', boxShadow: estadoFilter === k ? '0 1px 2px rgba(15,35,64,0.1)' : 'none' }}>{label} <span style={{ opacity: .55, fontWeight: 500 }}>{n}</span></button>

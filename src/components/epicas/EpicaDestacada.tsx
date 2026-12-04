@@ -994,7 +994,7 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
     )
   }
   const renderDestacada = () => (<>
-        <div id="epica-destacada" className="ep-pop" style={{ background: '#fff', border: '1px solid rgba(15,35,64,0.10)', borderRadius: 20, boxShadow: '0 24px 50px -34px rgba(15,35,64,0.5)', overflow: 'hidden', marginBottom: 34 }}>
+        <div id="epica-destacada" className="ep-pop" style={{ scrollMarginTop: 66, background: '#fff', border: '1px solid rgba(15,35,64,0.10)', borderRadius: 20, boxShadow: '0 24px 50px -34px rgba(15,35,64,0.5)', overflow: 'hidden', marginBottom: 34 }}>
           <div style={{ height: 4, background: featured.color }} />
           {editing && editInline && editing.id === featured.id ? renderEditor(true) : (
           <div style={{ display: 'flex', flexWrap: 'wrap' }}>
@@ -1744,7 +1744,7 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
                     {/* Índice + detalle. flexWrap en vez de media query: en pantalla angosta el
                         índice queda arriba y el detalle debajo, sin CSS extra. */}
                     <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: 18, maxWidth: 1440, width: '100%', margin: '0 auto', padding: '18px 24px 90px', boxSizing: 'border-box' }}>
-                      <aside style={{ flex: '0 0 260px', minWidth: 240, position: 'sticky', top: 0, maxHeight: 'calc(100vh - 190px)', overflowY: 'auto', background: '#fff', border: '1px solid rgba(15,35,64,0.09)', borderRadius: 14, padding: 10 }}>
+                      <aside style={{ flex: '0 0 260px', minWidth: 240, position: 'sticky', top: 62, maxHeight: 'calc(100vh - 190px)', overflowY: 'auto', background: '#fff', border: '1px solid rgba(15,35,64,0.09)', borderRadius: 14, padding: 10 }}>
                         {rail}
                       </aside>
                       <section style={{ flex: '1 1 560px', minWidth: 320 }}>
@@ -1794,10 +1794,22 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
                     <option value="creada">Más recientes</option>
                     <option value="nombre">Nombre</option>
                   </select>
-                  {([['todas', 'Todas'], ['planeadas', 'Planeadas'], ['sinplan', 'Sin plan'], ['vencidas', 'Vencidas'], ['alta', 'Alta'], ['estancada', '🐌 Estancadas'], ['multidia', '⧗ Varios días'], ['arrastre', '⏳ Anteriores']] as [typeof epicFilter, string][]).map(([k, label]) => {
+                  {/* Los cuatro filtros de diario van a la vista; los otros cuatro, en «Más filtros» (era una barra de dos renglones). */}
+                  {([['todas', 'Todas'], ['planeadas', 'Planeadas'], ['sinplan', 'Sin plan'], ['vencidas', 'Vencidas']] as [typeof epicFilter, string][]).map(([k, label]) => {
                     const on = epicFilter === k
-                    return <button key={k} onClick={() => setEpicFilter(k)} style={{ cursor: 'pointer', borderRadius: 99, padding: '4px 10px', fontSize: 11, fontWeight: 600, border: on ? '1px solid #10233F' : '1px solid rgba(15,35,64,0.12)', background: on ? '#10233F' : '#fff', color: on ? '#fff' : 'rgba(20,35,61,0.55)' }}>{label}</button>
+                    return <button key={k} onClick={() => setEpicFilter(k)} aria-pressed={on} style={{ cursor: 'pointer', borderRadius: 99, padding: '4px 10px', fontSize: 11, fontWeight: 600, border: on ? '1px solid #10233F' : '1px solid rgba(15,35,64,0.12)', background: on ? '#10233F' : '#fff', color: on ? '#fff' : 'rgba(20,35,61,0.55)' }}>{label}</button>
                   })}
+                  {(() => {
+                    const MAS: [typeof epicFilter, string][] = [['alta', 'Prioridad alta'], ['estancada', 'Estancadas'], ['multidia', 'De varios días'], ['arrastre', 'De días anteriores']]
+                    const on = MAS.some(([k]) => k === epicFilter)
+                    return (
+                      <select value={on ? epicFilter : ''} onChange={e => setEpicFilter((e.target.value || 'todas') as typeof epicFilter)} title="Más filtros"
+                        style={{ cursor: 'pointer', borderRadius: 99, padding: '4px 8px', fontSize: 11, fontWeight: 600, outline: 'none', border: on ? '1px solid #10233F' : '1px solid rgba(15,35,64,0.12)', background: on ? '#10233F' : '#fff', color: on ? '#fff' : 'rgba(20,35,61,0.55)' }}>
+                        <option value="">Más filtros</option>
+                        {MAS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                      </select>
+                    )
+                  })()}
                   {/* (El filtro por día/semana ahora es GLOBAL: vive arriba, sobre "Elige una épica") */}
                   {/* Filtro por objetivo — sólo lista objetivos con tareas bajo el chip activo (cascada) */}
                   {(objOptions.length > 0 || (epicObjFilter !== 'todas')) && (

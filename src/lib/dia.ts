@@ -147,11 +147,13 @@ function ultimaActividad(e: Epica): string | null {
   return max
 }
 
-/** La siguiente tarea de la épica: la agendada más pronto, luego prioridad y vencimiento. Esperando no cuenta. */
+/** La siguiente tarea de la épica: la que ya está en curso; si no, la agendada más pronto, luego prioridad y vencimiento. Esperando no cuenta. */
 export function siguienteDe(e: Epica, hoy: string): EpicaTask | null {
   const abiertas = (e.tasks || []).filter(t => ABIERTA(t) && t.status !== 'Esperando')
+  const yaEnCurso = (t: EpicaTask) => (t.status === 'En curso' ? 0 : 1)
   abiertas.sort((a, b) =>
-    (a.plan && a.plan >= hoy ? a.plan : '9999').localeCompare(b.plan && b.plan >= hoy ? b.plan : '9999')
+    yaEnCurso(a) - yaEnCurso(b)
+    || (a.plan && a.plan >= hoy ? a.plan : '9999').localeCompare(b.plan && b.plan >= hoy ? b.plan : '9999')
     || (PRIO[a.priority || 'media'] - PRIO[b.priority || 'media'])
     || (a.due || '9999').localeCompare(b.due || '9999')
     || (a.orden ?? 1e9) - (b.orden ?? 1e9))

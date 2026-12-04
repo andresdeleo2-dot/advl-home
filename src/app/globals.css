@@ -521,3 +521,26 @@ body {
 [data-epic-row]:hover .ep-ubic-vacio, [data-epic-row]:focus-within .ep-ubic-vacio, [data-epic-row] .ep-ubic-vacio[aria-expanded="true"],
 [data-epic-row]:hover .ep-fecha-mas, [data-epic-row]:focus-within .ep-fecha-mas { opacity: 1; }
 @media (hover: none) { [data-epic-row] .ep-ubic-vacio, [data-epic-row] .ep-fecha-mas { opacity: 0.8; } }
+/* Índice de la página de Épicas: una pastilla pegada arriba para brincar entre sus partes. */
+.ep-indice {
+  position: sticky; top: 8px; z-index: 30; width: fit-content; max-width: 100%; margin: 0 auto 16px;
+  display: flex; gap: 2px; padding: 4px; border-radius: 999px; overflow-x: auto; scrollbar-width: none;
+  background: rgba(246, 244, 238, 0.88); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(15, 35, 64, 0.10); box-shadow: 0 12px 26px -18px rgba(15, 35, 64, 0.55);
+}
+.ep-indice::-webkit-scrollbar { display: none; }
+.ep-indice button {
+  display: inline-flex; align-items: center; gap: 7px; flex-shrink: 0; cursor: pointer; border: none; border-radius: 999px;
+  padding: 7px 14px; font: 700 12px/1 var(--font-ui); color: rgba(20, 35, 61, 0.6); background: transparent; white-space: nowrap;
+  transition: background .14s ease, color .14s ease;
+}
+.ep-indice button:hover { background: rgba(15, 35, 64, 0.06); color: #14233D; }
+.ep-indice button[data-on="true"] { background: #10233F; color: #F3EFE6; }
+.ep-indice button:focus-visible { outline: 2px solid #C2933A; outline-offset: 1px; }
+.ep-indice-txt { max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 640px) {
+  .ep-indice { margin-bottom: 12px; }
+  .ep-indice button { padding: 8px 12px; }
+  .ep-indice-txt { max-width: 120px; }
+}
+@media print { .ep-indice { display: none !important; } }

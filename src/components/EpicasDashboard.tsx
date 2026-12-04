@@ -16,6 +16,7 @@ import { useFocoEpicas } from './epicas/useFocoEpicas'
 import { useEfectosPantalla } from './epicas/EfectosPantalla'
 import { useEfectosCarga } from './epicas/EfectosCarga'
 import { useListaEpicas } from './epicas/ListaEpicas'
+import IndiceEpicas from './epicas/Indice'
 import { useEditorEpica } from './epicas/EditorEpica'
 import { usePopups } from './epicas/Popups'
 import { useCierreSemana } from './epicas/CierreSemana'
@@ -649,8 +650,11 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
           </div>
         )}
 
+        {/* ÍNDICE — pegado arriba: brinca entre Hoy, Backlog, Tus frentes, la épica y Todas las épicas */}
+        <IndiceEpicas epica={featured ? { name: featured.name, color: featured.color } : null} />
+
         {/* PLAN DE HOY — enfoque del día, lo primero de la página */}
-        {renderPlanToday()}
+        <div id="enfoque-hoy" style={{ scrollMarginTop: 66 }}>{renderPlanToday()}</div>
 
         {/* BACKLOG — justo después del enfoque de hoy */}
         {renderBacklog()}
