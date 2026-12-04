@@ -844,7 +844,7 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
                 <button onClick={() => setViewDate(today)} style={{ border: '1px solid rgba(194,147,58,0.4)', background: 'rgba(194,147,58,0.10)', color: '#A87A2C', borderRadius: 10, padding: '9px 14px', font: '700 12.5px var(--font-ui)', cursor: 'pointer', whiteSpace: 'nowrap' }}>‹ Hoy</button>
               )}
               {/* Las vistas quedan a la izquierda; la carga, el avance y las acciones forman su grupo a la derecha. */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', justifyContent: 'flex-end', marginLeft: 'auto' }}>
+              <div className="ep-hoy-acc" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', justifyContent: 'flex-end', marginLeft: 'auto' }}>
               {/* Presupuesto del día: suma de pesos por dificultad de lo pendiente */}
               {!board && planPend.length > 0 && (() => {
                 const load = planPend.reduce((n, x) => n + taskWeight(x.t), 0)

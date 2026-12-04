@@ -552,3 +552,7 @@ body {
 .plan-row .plan-vacio { opacity: 0.35; transition: opacity .12s ease; }
 .plan-row:hover .plan-vacio, .plan-row:focus-within .plan-vacio, .plan-vacio[aria-expanded="true"] { opacity: 1; }
 @media (hover: none) { .plan-row .plan-vacio { opacity: 0.75; } }
+/* Barra del enfoque en celular: las acciones a la izquierda y a lo ancho (alineadas a la derecha quedaban en escalera). */
+@media (max-width: 640px) {
+  .ep-hoy-acc { margin-left: 0 !important; justify-content: flex-start !important; width: 100%; gap: 8px !important; }
+}
