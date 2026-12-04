@@ -69,8 +69,9 @@ export function rangoEstado(status?: string | null): 0 | 1 | 2 {
   return 0
 }
 
-/** Agrupa por área (en el orden de AREAS) y, dentro, primero lo que está en curso. Conserva el orden de entrada en cada rango. */
-export function agruparPorArea<T extends { categoria?: string | null; status?: string | null }>(xs: T[]): { area: Area; items: T[] }[] {
+/** Agrupa por área (en el orden de AREAS) y, dentro, primero lo que está en curso. Conserva el orden de entrada en cada rango.
+ *  Con `porEstado = false` no reordena dentro del área (la tabla de épicas respeta ahí el orden manual). */
+export function agruparPorArea<T extends { categoria?: string | null; status?: string | null }>(xs: T[], porEstado = true): { area: Area; items: T[] }[] {
   const m = new Map<string, { area: Area; items: T[] }>()
   for (const x of xs) {
     const a = areaDe(x.categoria)
@@ -78,7 +79,7 @@ export function agruparPorArea<T extends { categoria?: string | null; status?: s
     m.get(a.id)!.items.push(x)
   }
   const out = Array.from(m.values()).sort((p, q) => ordenArea(p.area) - ordenArea(q.area) || p.area.nombre.localeCompare(q.area.nombre, 'es'))
-  for (const g of out) {
+  if (porEstado) for (const g of out) {
     g.items = g.items.map((x, i) => ({ x, i })).sort((p, q) => rangoEstado(p.x.status) - rangoEstado(q.x.status) || p.i - q.i).map(p => p.x)
   }
   return out

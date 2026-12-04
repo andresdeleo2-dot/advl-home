@@ -1,10 +1,11 @@
 'use client'
 
-import { EPIC_STATUSES, pendCount, pctOf, statusStyle, dueTone, clickable, fmtDue, mondayISO, addDays, weekRangeLabel, cap, milestoneProgress, milestoneDone, doneCount, taskCount, ARCHIVED, daysUntil } from './core'
+import { EPIC_STATUSES, pendCount, pctOf, statusStyle, dueTone, clickable, fmtDue, mondayISO, addDays, weekRangeLabel, cap, milestoneProgress, milestoneDone, doneCount, taskCount, ARCHIVED, daysUntil, hexA } from './core'
 import { PencilIcon, ArrowIcon } from './ui'
 import { epicLastActivity } from './planDia'
 import { type CSSProperties, Fragment, useEffect, useState, useMemo } from 'react'
-import { areaDe, agruparPorArea, ordenArea } from '@/lib/areas'
+import { AREAS, SIN_AREA, areaDe, agruparPorArea, ordenArea, rangoEstado } from '@/lib/areas'
+import { siguienteDe } from '@/lib/dia'
 import AreaIcon from '../AreaIcon'
 import { type Epica, type EpicaTask, type EpicaMilestone, type EpicaFeature } from '@/lib/supabase'
 import type { SortSpec } from './orden'
@@ -66,6 +67,10 @@ export function useListaEpicas(datos: EpicasDatos, filasTarea: ReturnType<typeof
   const [porArea, setPorArea] = useState(true)
   useEffect(() => { try { if (localStorage.getItem('epicas.porArea.v1') === '0') setPorArea(false) } catch { /* sin almacenamiento */ } }, [])
   const cambiarPorArea = (v: boolean) => { setPorArea(v); try { localStorage.setItem('epicas.porArea.v1', v ? '1' : '0') } catch { /* sin almacenamiento */ } }
+  // «Próximos vencimientos» va plegado de inicio (se recuerda si lo abres): la lista larga empujaba las épicas hacia abajo.
+  const [vencAbierto, setVencAbierto] = useState(false)
+  useEffect(() => { try { if (localStorage.getItem('epicas.venc.abierto.v1') === '1') setVencAbierto(true) } catch { /* sin almacenamiento */ } }, [])
+  const cambiarVenc = (v: boolean) => { setVencAbierto(v); try { localStorage.setItem('epicas.venc.abierto.v1', v ? '1' : '0') } catch { /* sin almacenamiento */ } }
   // Un filtro de área guardado que ya no existe (las áreas se renombraron el 2026-12-03) dejaba la lista vacía: vuelve a «Todas».
   useEffect(() => {
     if (catFilter !== 'todas' && Object.keys(categorias).length > 0 && !(catFilter in categorias)) setCatFilter('todas')
@@ -81,20 +86,6 @@ export function useListaEpicas(datos: EpicasDatos, filasTarea: ReturnType<typeof
       })
     })
     return items.sort((a, b) => a.dl - b.dl)
-  }, [activeEpics])
-  const overview = useMemo(() => {
-    const src = activeEpics
-    const total = src.length
-    const activas = src.filter(e => e.status !== 'En pausa').length
-    const tareasActivas = src.reduce((n, e) => n + pendCount(e), 0)
-    const prom = total ? Math.round(src.reduce((n, e) => n + pctOf(e), 0) / total) : 0
-    const riesgo = src.filter(e => e.status === 'En riesgo').length
-    return [
-      { label: 'Épicas activas', value: String(activas), hint: `de ${total}`, hintColor: 'rgba(20,35,61,0.45)' },
-      { label: 'Tareas activas', value: String(tareasActivas), hint: 'por hacer', hintColor: 'rgba(20,35,61,0.45)' },
-      { label: 'Progreso prom.', value: `${prom}%`, hint: 'global', hintColor: '#2E6E6E' },
-      { label: 'En riesgo', value: String(riesgo), hint: riesgo ? 'requieren foco' : 'todo bien', hintColor: riesgo ? '#B0522E' : '#2E6E6E' },
-    ]
   }, [activeEpics])
   const rest = useMemo(() => {
     // "Todas las épicas" muestra TODAS las visibles (incluida la destacada): antes se
@@ -132,7 +123,10 @@ export function useListaEpicas(datos: EpicasDatos, filasTarea: ReturnType<typeof
       else r = (a.epic_order ?? 1e9) - (b.epic_order ?? 1e9) || a.name.localeCompare(b.name, 'es')
       return manual ? r : (r * dir || a.name.localeCompare(b.name, 'es'))
     }
-    const rows = [...epicsIn].sort(cmp)
+    const ordenadas = [...epicsIn].sort(cmp)
+    const rows = manual ? agruparPorArea(ordenadas, false).flatMap(g => g.items) : ordenadas
+    const mismaArea = (a?: Epica, b?: Epica) => !!a && !!b && areaDe(a.categoria).id === areaDe(b.categoria).id
+    const vencidasDe = (e: Epica) => (e.tasks || []).filter(t => t.status !== 'Terminada' && t.status !== ARCHIVED && !!t.due && t.due < today).length
     const setSort = (key: string) => setEpicTableSort(s => s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' })
     const th = (key: string, label: string) => (
       <th onClick={() => setSort(key)} style={{ cursor: 'pointer', textAlign: 'left', padding: '8px 10px', font: '700 10px/1 var(--font-ui)', letterSpacing: '.08em', textTransform: 'uppercase', color: epicTableSort.key === key ? '#A87A2C' : 'rgba(15,35,64,0.5)', whiteSpace: 'nowrap', userSelect: 'none' }}>{label}{epicTableSort.key === key ? (epicTableSort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>
@@ -146,19 +140,36 @@ export function useListaEpicas(datos: EpicasDatos, filasTarea: ReturnType<typeof
           <thead>
             <tr style={{ borderBottom: '1px solid rgba(15,35,64,0.10)', background: 'rgba(15,35,64,0.02)' }}>
               <th style={{ width: 62, padding: '8px 6px 8px 12px', font: '700 10px/1 var(--font-ui)', letterSpacing: '.08em', textTransform: 'uppercase', color: manual ? '#A87A2C' : 'rgba(15,35,64,0.4)' }}>{manual ? 'Orden' : <button onClick={() => setSort('manual')} title="Volver al orden manual" style={{ cursor: 'pointer', border: 'none', background: 'transparent', color: 'rgba(15,35,64,0.5)', font: 'inherit', textTransform: 'uppercase' }}>Manual</button>}</th>
-              {th('t', 'Épica')}{th('status', 'Estado')}{th('cat', 'Categoría')}{th('tasks', 'Tareas')}{th('progress', 'Progreso')}
+              {th('t', 'Épica')}{th('status', 'Estado')}{th('cat', 'Área')}{th('tasks', 'Tareas')}{th('progress', 'Progreso')}
               <th style={{ width: 54 }} />
             </tr>
           </thead>
           <tbody>
             {rows.map((e, idx) => {
               const pct = pctOf(e); const pend = epicDay ? scopedPend(e) : pendCount(e); const st = statusStyle(e.status)
+              const ar = areaDe(e.categoria); const ven = vencidasDe(e)
+              // En orden manual la tabla va por área: cada épica se mueve dentro de la suya.
+              const sube = manual && mismaArea(rows[idx - 1], e); const baja = manual && mismaArea(rows[idx + 1], e)
+              const abreGrupo = manual && !mismaArea(rows[idx - 1], e)
+              const delGrupo = abreGrupo ? rows.filter(x => mismaArea(x, e)) : []
               return (
-                <tr key={e.id} className="backlog-row" style={{ borderBottom: '1px solid rgba(15,35,64,0.06)' }}>
+                <Fragment key={e.id}>
+                {abreGrupo && (
+                  <tr style={{ background: `${ar.color}0D`, borderBottom: '1px solid rgba(15,35,64,0.06)' }}>
+                    <td colSpan={7} style={{ padding: '8px 12px' }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                        <span style={{ display: 'inline-flex', color: ar.color }}><AreaIcon area={ar} size={14} /></span>
+                        <span style={{ font: '700 10.5px/1 var(--font-ui)', letterSpacing: '.16em', textTransform: 'uppercase', color: ar.color }}>{ar.id === SIN_AREA.id ? 'Bandejas (sin área)' : ar.nombre}</span>
+                        <span style={{ fontSize: 11, fontWeight: 600, color: 'rgba(20,35,61,0.45)' }}>{delGrupo.length} {delGrupo.length === 1 ? 'épica' : 'épicas'} · {delGrupo.reduce((n, x) => n + (epicDay ? scopedPend(x) : pendCount(x)), 0)} {epicDay ? 'en el rango' : 'tareas activas'}</span>
+                      </span>
+                    </td>
+                  </tr>
+                )}
+                <tr className="backlog-row" style={{ borderBottom: '1px solid rgba(15,35,64,0.06)' }}>
                   <td style={{ padding: '4px 6px 4px 12px', whiteSpace: 'nowrap' }}>
                     <div style={{ display: 'flex', gap: 3 }}>
-                      <button onClick={() => reorderEpicList(rows, idx, 'up')} disabled={!manual || idx === 0} aria-label="Subir" title={manual ? 'Subir' : 'Ordena en "Manual" para mover'} style={{ ...arrow, opacity: (!manual || idx === 0) ? 0.35 : 1 }}>↑</button>
-                      <button onClick={() => reorderEpicList(rows, idx, 'down')} disabled={!manual || idx === rows.length - 1} aria-label="Bajar" title={manual ? 'Bajar' : 'Ordena en "Manual" para mover'} style={{ ...arrow, opacity: (!manual || idx === rows.length - 1) ? 0.35 : 1 }}>↓</button>
+                      <button onClick={() => reorderEpicList(rows, idx, 'up')} disabled={!sube} aria-label="Subir" title={manual ? (sube ? 'Subir dentro de su área' : 'Ya es la primera de su área') : 'Ordena en "Manual" para mover'} style={{ ...arrow, opacity: sube ? 1 : 0.35 }}>↑</button>
+                      <button onClick={() => reorderEpicList(rows, idx, 'down')} disabled={!baja} aria-label="Bajar" title={manual ? (baja ? 'Bajar dentro de su área' : 'Ya es la última de su área') : 'Ordena en "Manual" para mover'} style={{ ...arrow, opacity: baja ? 1 : 0.35 }}>↓</button>
                     </div>
                   </td>
                   <td style={{ padding: '4px 6px', minWidth: 200 }}>
@@ -168,12 +179,22 @@ export function useListaEpicas(datos: EpicasDatos, filasTarea: ReturnType<typeof
                     </span>
                   </td>
                   <td style={{ padding: '4px 6px' }}>
-                    <select value={e.status} onChange={ev => patchEpicField(e.id, { status: ev.target.value })} style={{ ...selSt, color: st.color }}>{EPIC_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}</select>
+                    <select value={e.status} onChange={ev => patchEpicField(e.id, { status: ev.target.value })} style={{ ...selSt, color: st.color, background: st.bg, border: '1px solid transparent' }}>{EPIC_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}</select>
                   </td>
                   <td style={{ padding: '4px 6px' }}>
-                    <input defaultValue={e.categoria || ''} placeholder="—" onBlur={ev => { const v = ev.target.value.trim(); if (v !== (e.categoria || '')) patchEpicField(e.id, { categoria: v || null }) }} style={{ ...cellInp, width: 130 }} />
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <span style={{ display: 'inline-flex', color: ar.color }}><AreaIcon area={ar} size={13} /></span>
+                      <select value={e.categoria || ''} onChange={ev => patchEpicField(e.id, { categoria: ev.target.value || null })} title="Área de la épica" style={{ ...selSt, fontWeight: 600, color: e.categoria ? '#14233D' : 'rgba(20,35,61,0.45)', maxWidth: 160 }}>
+                        <option value="">Sin área</option>
+                        {AREAS.map(a => <option key={a.id} value={a.nombre}>{a.nombre}</option>)}
+                        {e.categoria && !AREAS.some(a => a.nombre === e.categoria) && <option value={e.categoria}>{e.categoria}</option>}
+                      </select>
+                    </span>
                   </td>
-                  <td style={{ padding: '4px 6px', whiteSpace: 'nowrap', fontSize: 12, color: 'rgba(20,35,61,0.6)' }}>{pend > 0 ? `${pend} activas` : 'Al corriente'}</td>
+                  <td style={{ padding: '4px 6px', whiteSpace: 'nowrap', fontSize: 12, color: 'rgba(20,35,61,0.6)' }}>
+                    {pend > 0 ? `${pend} ${pend === 1 ? 'activa' : 'activas'}` : 'Al corriente'}
+                    {ven > 0 && <span title={`${ven} con fecha de entrega vencida`} style={{ marginLeft: 7, font: '700 10px/1 var(--font-ui)', padding: '3px 7px', borderRadius: 99, background: 'rgba(176,82,46,0.10)', color: '#B0522E' }}>{ven} {ven === 1 ? 'vencida' : 'vencidas'}</span>}
+                  </td>
                   <td style={{ padding: '4px 10px', minWidth: 130 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <span style={{ flex: 1, height: 6, borderRadius: 99, background: 'rgba(15,35,64,0.08)', overflow: 'hidden' }}><span style={{ display: 'block', width: `${pct}%`, height: '100%', background: e.color }} /></span>
@@ -187,6 +208,7 @@ export function useListaEpicas(datos: EpicasDatos, filasTarea: ReturnType<typeof
                     </div>
                   </td>
                 </tr>
+                </Fragment>
               )
             })}
             {rows.length === 0 && <tr><td colSpan={7} style={{ padding: '18px', textAlign: 'center', fontSize: 12.5, color: 'rgba(20,35,61,0.55)' }}>No hay épicas.</td></tr>}
@@ -195,64 +217,96 @@ export function useListaEpicas(datos: EpicasDatos, filasTarea: ReturnType<typeof
       </div>
     )
   }
-  const renderPanorama = () => (<>
-        {/* OVERVIEW */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 12, marginBottom: 26 }}>
-          {overview.map((t, i) => (
-            <div key={i} className="glass" style={{ borderRadius: 15, padding: '15px 17px' }}>
-              <div style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.18em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.55)' }}>{t.label}</div>
-              <div style={{ display: 'flex', alignItems: 'baseline', gap: 7, marginTop: 9 }}>
-                <span className="serif" style={{ fontWeight: 600, fontSize: 34, lineHeight: .9, color: '#10233F' }}>{t.value}</span>
-                <span style={{ fontSize: 11, fontWeight: 600, color: t.hintColor }}>{t.hint}</span>
-              </div>
-            </div>
-          ))}
-        </div>
+  /* ─── «Tus frentes»: el tablero de épicas ───
+     Lo que está en curso va en tarjetas (área, siguiente paso, avance, vencidas y días que faltan);
+     lo que va al día, en pausa y las bandejas, en chips. Tocar una la abre abajo como épica destacada. */
+  const renderPanorama = () => {
+    const vencidasDe = (e: Epica) => (e.tasks || []).filter(t => t.status !== 'Terminada' && t.status !== ARCHIVED && !!t.due && t.due < today).length
+    const cuenta = (e: Epica) => (epicDay ? scopedPend(e) : pendCount(e))   // dentro del alcance cuando hay filtro de fecha
+    const plano = (xs: Epica[]) => agruparPorArea(xs).flatMap(g => g.items)
+    const conArea = visibleEpics.filter(e => areaDe(e.categoria).id !== SIN_AREA.id)
+    const bandejas = visibleEpics.filter(e => areaDe(e.categoria).id === SIN_AREA.id)
+    const enCurso = plano(conArea.filter(e => rangoEstado(e.status) === 0))
+    const alDia = plano(conArea.filter(e => rangoEstado(e.status) === 1))
+    const enPausa = plano(conArea.filter(e => rangoEstado(e.status) === 2))
+    const abiertas = visibleEpics.reduce((n, e) => n + pendCount(e), 0)
+    const vencidas = visibleEpics.reduce((n, e) => n + vencidasDe(e), 0)
+    const TOPE = 4   // decisión del 2026-12-03: máximo 4 épicas en curso
+    const pill = (bg: string, color: string): CSSProperties => ({ flexShrink: 0, font: '700 10px/1 var(--font-ui)', padding: '4px 8px', borderRadius: 99, background: bg, color, whiteSpace: 'nowrap' })
+    const rojo = pill('rgba(176,82,46,0.10)', '#B0522E')
+    const oro = pill('rgba(194,147,58,0.14)', '#8A6520')
+    const etq: CSSProperties = { font: '700 9.5px/1 var(--font-ui)', letterSpacing: '.14em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.42)', whiteSpace: 'nowrap' }
 
-        {/* PRÓXIMOS VENCIMIENTOS */}
-        {vencimientos.length > 0 && (
-          <div className="glass" style={{ borderRadius: 16, padding: '15px 17px', marginBottom: 26 }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10, flexWrap: 'wrap', gap: 10 }}>
-              <span style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.2em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.5)' }}>Próximos vencimientos</span>
-              <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-                {([['#B0522E', 'Vencida'], ['#C2410C', 'Esta semana'], ['#A87A2C', '≤3 sem'], ['#6F7F3E', 'Este mes'], ['#2E6E6E', 'Al día']] as const).map(([c, l]) => (
-                  <span key={l} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, color: 'rgba(20,35,61,0.5)' }}><span style={{ width: 8, height: 8, borderRadius: 99, background: c }} />{l}</span>
-                ))}
-              </div>
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column' }}>
-              {vencimientos.slice(0, 8).map((v, i) => {
-                const dt = dueTone(v.due, false)
-                return (
-                  <div key={i} {...clickable(() => setFeaturedId(v.id), `${v.epica}: ${v.task}`)} className="ep-venc-row" style={{ display: 'flex', alignItems: 'center', gap: 11, padding: '8px 2px', borderBottom: '1px solid rgba(15,35,64,0.06)', cursor: 'pointer', fontSize: 13 }}>
-                    <span style={{ width: 9, height: 9, borderRadius: 99, flexShrink: 0, background: dt.c }} />
-                    <span className="ep-venc-epica" style={{ width: 150, flexShrink: 0, fontWeight: 600, color: '#16365F', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{v.epica}</span>
-                    <span className="ep-venc-task" style={{ flex: 1, minWidth: 0, color: 'rgba(20,35,61,0.6)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{v.task}</span>
-                    <span className="ep-venc-date" style={{ flexShrink: 0, fontWeight: 700, color: dt.c }}>{v.dl < 0 ? `Vencida · ${fmtDue(v.due)}` : v.dl === 0 ? 'Hoy' : `En ${v.dl} d · ${fmtDue(v.due)}`}</span>
-                  </div>
-                )
-              })}
-            </div>
-            {vencimientos.length > 8 && (
-              // Antes era un texto muerto: ahora lleva al backlog ordenado por entrega.
-              <button
-                onClick={() => {
-                  setBacklogOpen(true); setBacklogSort({ key: 'due', dir: 'asc' })
-                  setBacklogFEpica('todas'); setBacklogFStatus('todas'); setBacklogFPrio('todas'); setBacklogQ('')
-                  requestAnimationFrame(() => document.getElementById('backlog')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
-                }}
-                style={{ marginTop: 9, cursor: 'pointer', border: 'none', background: 'transparent', padding: 0, fontSize: 12, fontWeight: 700, color: '#A87A2C', textDecoration: 'underline' }}>
-                Ver las {vencimientos.length - 8} restantes en el backlog →
-              </button>
-            )}
-          </div>
-        )}
+    const tarjeta = (e: Epica) => {
+      const on = !!featured && e.id === featured.id
+      const ar = areaDe(e.categoria)
+      const pend = cuenta(e); const ven = vencidasDe(e); const pct = pctOf(e)
+      const sig = siguienteDe(e, today)
+      const dl = e.roadmap_end ? daysUntil(e.roadmap_end) : null
+      return (
+        <button key={e.id} type="button" onClick={() => setFeaturedId(e.id)} aria-pressed={on} title={on ? `Viendo ${e.name}` : `Ver ${e.name}`} className="ep-frente"
+          style={{ position: 'relative', overflow: 'hidden', minWidth: 0, textAlign: 'left', cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: 9, borderRadius: 16, padding: '15px 16px 13px', background: '#fff', border: on ? `1.5px solid ${e.color}` : '1px solid rgba(15,35,64,0.10)', boxShadow: on ? `0 18px 30px -22px ${hexA(e.color, 0.95)}` : '0 1px 2px rgba(15,35,64,0.04)', opacity: epicDay && pend === 0 && !on ? 0.55 : 1 }}>
+          <span aria-hidden="true" style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 3, background: e.color, opacity: on ? 1 : 0.5 }} />
+          <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+            <span style={{ display: 'inline-flex', color: ar.color }}><AreaIcon area={ar} size={13} /></span>
+            <span style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.14em', textTransform: 'uppercase', color: ar.color, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ar.nombre}</span>
+            <span style={{ flex: 1 }} />
+            {e.status === 'En riesgo' && <span style={rojo}>En riesgo</span>}
+            {on && <span style={pill(hexA(e.color, 0.13), e.color)}>Viendo</span>}
+          </span>
+          <span className="serif" style={{ fontWeight: 600, fontSize: 21, lineHeight: 1.1, color: '#10233F' }}>{e.name}</span>
+          <span className="clamp-2" style={{ fontSize: 11.5, lineHeight: 1.4, minHeight: 32, color: 'rgba(20,35,61,0.58)' }}>
+            {sig ? <><b style={{ fontWeight: 700, color: 'rgba(20,35,61,0.78)' }}>Sigue:</b> {sig.t}</> : pendCount(e) === 0 ? 'Sin tareas abiertas: dale su siguiente paso.' : 'Todo lo abierto está esperando a alguien.'}
+          </span>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ flex: 1, height: 5, borderRadius: 99, background: 'rgba(15,35,64,0.08)', overflow: 'hidden' }}><span style={{ display: 'block', width: `${pct}%`, height: '100%', background: e.color }} /></span>
+            <span style={{ fontSize: 11, fontWeight: 800, color: '#10233F', minWidth: 28, textAlign: 'right' }}>{pct}%</span>
+          </span>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', minHeight: 20 }}>
+            <span style={{ fontSize: 11, fontWeight: 600, color: 'rgba(20,35,61,0.55)' }}>{pend} {epicDay ? 'en el rango' : pend === 1 ? 'abierta' : 'abiertas'}</span>
+            {ven > 0 && <span style={rojo}>{ven} {ven === 1 ? 'vencida' : 'vencidas'}</span>}
+            {dl != null && <span style={dl < 0 ? rojo : oro} title={`Termina el ${fmtDue(e.roadmap_end!)}`}>{dl < 0 ? 'ya pasó su fecha' : dl === 0 ? 'termina hoy' : dl === 1 ? 'falta 1 día' : `faltan ${dl} días`}</span>}
+          </span>
+        </button>
+      )
+    }
+    const mini = (e: Epica, tenue = false) => {
+      const on = !!featured && e.id === featured.id
+      const pend = cuenta(e); const ven = vencidasDe(e)
+      return (
+        <button key={e.id} type="button" onClick={() => setFeaturedId(e.id)} aria-pressed={on} title={epicDay ? `${e.name} · ${pend} en el rango` : `${e.name} · ${e.status}`} className="ep-frente-mini"
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 7, cursor: 'pointer', borderRadius: 10, padding: '7px 11px', fontSize: 12.5, fontWeight: 700, whiteSpace: 'nowrap', border: on ? `1.5px solid ${e.color}` : '1px solid rgba(15,35,64,0.11)', background: on ? '#fff' : 'rgba(255,255,255,0.6)', color: on ? '#10233F' : tenue ? 'rgba(20,35,61,0.46)' : 'rgba(20,35,61,0.68)', boxShadow: on ? '0 6px 16px -10px rgba(15,35,64,0.5)' : 'none', opacity: epicDay && pend === 0 && !on ? 0.5 : 1 }}>
+          <span style={{ width: 8, height: 8, borderRadius: 99, background: e.color, opacity: tenue && !on ? 0.5 : 1, flexShrink: 0 }} />
+          {e.name}
+          {pend > 0 && <span style={{ fontSize: 11, fontWeight: 700, color: on ? e.color : 'rgba(20,35,61,0.4)' }}>{pend}</span>}
+          {ven > 0 && <span title={`${ven} ${ven === 1 ? 'vencida' : 'vencidas'}`} style={{ width: 6, height: 6, borderRadius: 99, background: '#B0522E', flexShrink: 0 }} />}
+        </button>
+      )
+    }
+    const grupo = (titulo: string, xs: Epica[], tenue = false) => xs.length === 0 ? null : (
+      <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+        <span style={etq}>{titulo}</span>
+        {xs.map(e => mini(e, tenue))}
+      </div>
+    )
+    const nVenc = vencimientos.filter(v => v.dl < 0).length
+    const nSemana = vencimientos.filter(v => v.dl >= 0 && v.dl <= 7).length
 
-        {/* SELECTOR DE ÉPICA — elige el frente a ver (justo arriba de la destacada) */}
+    return (<>
         <div id="elige-epica" style={{ marginBottom: 22, scrollMarginTop: 12 }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 9, flexWrap: 'wrap' }}>
-            <div style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.2em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.55)' }}>Elige una épica</div>
-            <button onClick={openNew} style={{ cursor: 'pointer', border: '1px dashed rgba(15,35,64,0.22)', background: 'transparent', borderRadius: 10, padding: '6px 12px', fontSize: 11.5, fontWeight: 700, color: 'rgba(20,35,61,0.55)' }}>+ Nueva épica</button>
+          <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12, marginBottom: 12, flexWrap: 'wrap' }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.2em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.55)' }}>Tus frentes</div>
+              <div style={{ marginTop: 8, fontSize: 13, lineHeight: 1.4, color: 'rgba(20,35,61,0.62)' }}>
+                <b style={{ color: '#14233D' }}>{enCurso.length}</b> en curso
+                {enCurso.length > TOPE && <span style={{ color: '#B0522E', fontWeight: 700 }}> (tu tope es {TOPE})</span>}
+                {alDia.length > 0 && <> · {alDia.length} al día</>}
+                {enPausa.length > 0 && <> · {enPausa.length} en pausa</>}
+                {' · '}<b style={{ color: '#14233D' }}>{abiertas}</b> {abiertas === 1 ? 'tarea abierta' : 'tareas abiertas'}
+                {vencidas > 0 && <> · <span style={{ color: '#B0522E', fontWeight: 700 }}>{vencidas} {vencidas === 1 ? 'vencida' : 'vencidas'}</span></>}
+              </div>
+            </div>
+            <button onClick={openNew} style={{ cursor: 'pointer', border: '1px dashed rgba(15,35,64,0.22)', background: 'transparent', borderRadius: 10, padding: '7px 13px', fontSize: 11.5, fontWeight: 700, color: 'rgba(20,35,61,0.55)' }}>+ Nueva épica</button>
           </div>
 
           {/* FILTRO GLOBAL POR FECHA — filtra TODAS las épicas por día o semana (por fecha "Hacer") */}
@@ -290,21 +344,74 @@ export function useListaEpicas(datos: EpicasDatos, filasTarea: ReturnType<typeof
             })()}
           </div>
 
-          <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 4 }}>
-            {visibleEpics.map(e => {
-              const on = !!featured && e.id === featured.id
-              const pend = epicDay ? scopedPend(e) : pendCount(e)   // conteo dentro del alcance cuando el filtro está activo
-              return (
-                <button key={e.id} onClick={() => setFeaturedId(e.id)} title={epicDay ? `${e.name} · ${pend} en el rango` : e.name} style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer', borderRadius: 12, padding: '9px 14px', fontSize: 13, fontWeight: 700, whiteSpace: 'nowrap', border: on ? `1.5px solid ${e.color}` : '1px solid rgba(15,35,64,0.12)', background: on ? '#fff' : 'rgba(255,255,255,0.55)', color: on ? '#10233F' : 'rgba(20,35,61,0.6)', boxShadow: on ? '0 6px 16px -10px rgba(15,35,64,0.5)' : 'none', opacity: epicDay && pend === 0 && !on ? 0.45 : 1 }}>
-                  <span style={{ width: 9, height: 9, borderRadius: 99, background: e.color, flexShrink: 0 }} />
-                  {e.name}
-                  {pend > 0 && <span style={{ fontSize: 11, fontWeight: 700, color: on ? e.color : 'rgba(20,35,61,0.4)' }}>{pend}</span>}
-                </button>
-              )
-            })}
-          </div>
+          {/* EN CURSO — una tarjeta por épica */}
+          {enCurso.length > 0 && (
+            <div className="ep-frentes" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(232px, 1fr))', gap: 12, marginBottom: 14 }}>
+              {enCurso.map(tarjeta)}
+            </div>
+          )}
+
+          {/* LO DEMÁS — chips por grupo, sin scroll horizontal */}
+          {(alDia.length > 0 || enPausa.length > 0 || bandejas.length > 0) && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px 24px', alignItems: 'center' }}>
+              {grupo('Al día', alDia)}
+              {grupo('En pausa', enPausa, true)}
+              {grupo('Bandejas', bandejas, true)}
+            </div>
+          )}
+          {visibleEpics.length === 0 && <div style={{ fontSize: 12.5, color: 'rgba(20,35,61,0.55)' }}>No hay épicas con este filtro.</div>}
         </div>
-  </>)
+
+        {/* PRÓXIMOS VENCIMIENTOS — plegado: una línea con el resumen y se abre al tocarla */}
+        {vencimientos.length > 0 && (
+          <div className="glass" style={{ borderRadius: 14, marginBottom: 22, overflow: 'hidden' }}>
+            <button type="button" onClick={() => cambiarVenc(!vencAbierto)} aria-expanded={vencAbierto}
+              style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', cursor: 'pointer', border: 'none', background: 'transparent', padding: '12px 16px', textAlign: 'left' }}>
+              <span style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.2em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.5)' }}>Próximos vencimientos</span>
+              {nVenc > 0 && <span style={rojo}>{nVenc} {nVenc === 1 ? 'vencida' : 'vencidas'}</span>}
+              {nSemana > 0 && <span style={oro}>{nSemana} en 7 días</span>}
+              <span style={{ fontSize: 11.5, color: 'rgba(20,35,61,0.5)' }}>{vencimientos.length} con fecha en los próximos 45 días</span>
+              <span style={{ flex: 1 }} />
+              <span aria-hidden="true" style={{ fontSize: 12, color: 'rgba(20,35,61,0.55)', transform: vencAbierto ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }}>▾</span>
+            </button>
+            {vencAbierto && (
+              <div style={{ padding: '0 16px 14px' }}>
+                <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', margin: '0 0 6px' }}>
+                  {([['#B0522E', 'Vencida'], ['#C2410C', 'Esta semana'], ['#A87A2C', '≤3 sem'], ['#6F7F3E', 'Este mes'], ['#2E6E6E', 'Al día']] as const).map(([c, l]) => (
+                    <span key={l} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, color: 'rgba(20,35,61,0.5)' }}><span style={{ width: 8, height: 8, borderRadius: 99, background: c }} />{l}</span>
+                  ))}
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column' }}>
+                  {vencimientos.slice(0, 8).map((v, i) => {
+                    const dt = dueTone(v.due, false)
+                    return (
+                      <div key={i} {...clickable(() => setFeaturedId(v.id), `${v.epica}: ${v.task}`)} className="ep-venc-row" style={{ display: 'flex', alignItems: 'center', gap: 11, padding: '8px 2px', borderBottom: '1px solid rgba(15,35,64,0.06)', cursor: 'pointer', fontSize: 13 }}>
+                        <span style={{ width: 9, height: 9, borderRadius: 99, flexShrink: 0, background: dt.c }} />
+                        <span className="ep-venc-epica" style={{ width: 150, flexShrink: 0, fontWeight: 600, color: '#16365F', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{v.epica}</span>
+                        <span className="ep-venc-task" style={{ flex: 1, minWidth: 0, color: 'rgba(20,35,61,0.6)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{v.task}</span>
+                        <span className="ep-venc-date" style={{ flexShrink: 0, fontWeight: 700, color: dt.c }}>{v.dl < 0 ? `Vencida · ${fmtDue(v.due)}` : v.dl === 0 ? 'Hoy' : `En ${v.dl} d · ${fmtDue(v.due)}`}</span>
+                      </div>
+                    )
+                  })}
+                </div>
+                {vencimientos.length > 8 && (
+                  // Lleva al backlog ordenado por entrega.
+                  <button
+                    onClick={() => {
+                      setBacklogOpen(true); setBacklogSort({ key: 'due', dir: 'asc' })
+                      setBacklogFEpica('todas'); setBacklogFStatus('todas'); setBacklogFPrio('todas'); setBacklogQ('')
+                      requestAnimationFrame(() => document.getElementById('backlog')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+                    }}
+                    style={{ marginTop: 9, cursor: 'pointer', border: 'none', background: 'transparent', padding: 0, fontSize: 12, fontWeight: 700, color: '#A87A2C', textDecoration: 'underline' }}>
+                    Ver las {vencimientos.length - 8} restantes en el backlog →
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+    </>)
+  }
   const renderListaEpicas = () => (<>
         {/* filtros: estado (activas/archivadas) + categoría */}
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px 14px', alignItems: 'center', marginBottom: 14 }}>

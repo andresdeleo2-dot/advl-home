@@ -5,12 +5,15 @@ import SiguientePaso, { MarcaSinPaso, SiguientePasoStyles } from './SiguientePas
 import { MAX_FEATURE_LINKS } from '@/lib/features'
 import { PencilIcon, DbIcon, goldBtn, ArrowIcon, RefreshIcon } from './ui'
 import { abrirPaso, dateInp, renderPlazoChip, objEyebrow, inpNarrow, UNIT_OPTS, tipoChip, INICIATIVA_ESTADOS, inpSmall, OBJ_TASK_COLS, addBtn, renderQuickAddRow, objChip } from './estilos'
-import { type EpicDraft, clone, mondayISO, todayISO, milestoneDone, uid, duracionLabel, plazoLabel, hexA, fmtDue, milestoneProgress, ARCHIVED, iniciativaStyle, taskStyle, dueTone, PICK_STATUSES, prioStyle, PrioBars, difStyle, DifDots, WEEK_EST_MIN, GripIcon, clickable, safeUrl, linkTarget, isObsidianUrl, popoverStyle, addDays, featureStyle, primaryDash, typeColor, weekRangeLabel, getRoutineWeek, DAYNAMES, dayNum, DAYS, pendCount, statusStyle, pctOf, doneCount, taskCount, TS_ORDER } from './core'
+import { type EpicDraft, clone, mondayISO, todayISO, milestoneDone, uid, duracionLabel, plazoLabel, hexA, fmtDue, milestoneProgress, ARCHIVED, iniciativaStyle, taskStyle, dueTone, PICK_STATUSES, prioStyle, PrioBars, difStyle, DifDots, WEEK_EST_MIN, GripIcon, clickable, safeUrl, linkTarget, isObsidianUrl, popoverStyle, addDays, featureStyle, primaryDash, typeColor, weekRangeLabel, getRoutineWeek, DAYNAMES, dayNum, DAYS, pendCount, statusStyle, pctOf, doneCount, taskCount, TS_ORDER, obsidianNota, obsidianPista } from './core'
 import { createPortal } from 'react-dom'
 import { linkDomain, LinkPillRow, FeatureLinksStrip } from './FeatureLinks'
 import { reordenarSubconjunto } from '@/lib/ordenTareas'
 import { sameLink, fechaSensata } from './planDia'
 import { sanitizeHtml } from '@/lib/sanitize'
+import { areaDe } from '@/lib/areas'
+import { siguienteDe } from '@/lib/dia'
+import AreaIcon from '../AreaIcon'
 import { type CSSProperties, type MouseEvent as ReactMouseEvent, Fragment, type ReactNode, useState, useCallback, useRef } from 'react'
 import { type Epica, type EpicaMilestone, type EpicaLink, type Iniciativa, type ObjetivoUnit, type EpicaTask, type EpicaFeature } from '@/lib/supabase'
 import { type FaltaPaso, type CuandoPaso } from '@/lib/siguientePaso'
@@ -99,6 +102,8 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
   const [showArchivedEpic, setShowArchivedEpic] = useState(false)   // ver archivadas dentro de la épica
   const [routineWeek, setRoutineWeek] = useState<string>(() => mondayISO(todayISO())) // lunes de la semana de rutinas en vista
   const [tasksExpanded, setTasksExpanded] = useState(false)   // ver todas las tareas activas de la épica destacada
+  const [ligasTodas, setLigasTodas] = useState(false)   // ver todas las ligas de la épica (se muestran 7)
+  const [fechaEdit, setFechaEdit] = useState<string | null>(null)   // `${tareaId}:plan|due` con el campo de fecha abierto en la fila
   const altaLinkAbierta = useCallback(() => setLinkAltaPara(null), [])
   const [epicDrag, setEpicDrag] = useState<string | null>(null)     // tarea arrastrada en el panel de la épica
   const [epicDropTo, setEpicDropTo] = useState<number | null>(null) // índice destino durante el arrastre
@@ -809,12 +814,10 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
               )}
             </div>
           )}
-          {subs.some(s => s.done) && (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
-              {subs.filter(s => s.done).slice(0, 5).map((s, si) => (
-                <span key={si} title={s.t} style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 10, fontWeight: 600, color: '#2E6E6E', background: 'rgba(62,142,142,0.09)', border: '1px solid rgba(62,142,142,0.22)', borderRadius: 99, padding: '1px 8px', maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>✓ {s.t || 'subtarea'}</span>
-              ))}
-              {subsDone > 5 && <span style={{ fontSize: 10, fontWeight: 700, color: 'rgba(20,35,61,0.45)' }}>+{subsDone - 5}</span>}
+          {!done && subs.some(s => !s.done) && (
+            <div title="La subtarea que sigue" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4, fontSize: 11, color: 'rgba(20,35,61,0.6)', minWidth: 0 }}>
+              <span aria-hidden="true" style={{ flexShrink: 0, height: 9, width: 9, borderRadius: 3, border: '1.5px solid rgba(20,35,61,0.35)' }} />
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}><b style={{ fontWeight: 700, color: 'rgba(20,35,61,0.72)' }}>Sigue:</b> {subs.find(s => !s.done)!.t || 'subtarea'}</span>
             </div>
           )}
           {t.note && <div className="ep-note" style={{ fontSize: 11, color: 'rgba(20,35,61,0.55)', marginTop: 3, maxHeight: 32, overflow: 'hidden', WebkitMaskImage: 'linear-gradient(180deg,#000 60%,transparent)' }} dangerouslySetInnerHTML={{ __html: sanitizeHtml(t.note) }} />}
@@ -829,15 +832,31 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
         {done
           ? <span style={{ flexShrink: 0, fontSize: 11, fontWeight: 600, color: '#2E6E6E', marginTop: 2 }}>{(t.doneAt || t.due) ? '✓ ' + fmtDue(t.doneAt || t.due) : '✓'}</span>
           : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flexShrink: 0 }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 4 }} title="Cuándo lo harás (aparece en tu enfoque)">
-                <span style={dateLbl}>Hacer</span>
-                <input type="date" value={t.plan || ''} onChange={e => setTaskPlan(featured, t._i, e.target.value)} style={{ border: '1px solid rgba(46,90,158,0.35)', borderRadius: 8, padding: '4px 6px', fontSize: 11, fontWeight: 600, color: t.plan ? '#2E5A9E' : 'rgba(20,35,61,0.4)', background: t.plan ? 'rgba(46,90,158,0.06)' : '#fff', outline: 'none' }} />
-              </label>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 4 }} title={t.due ? `Vence ${fmtDue(t.due)} · ${dt.label}` : 'Fecha de entrega'}>
-                <span style={dateLbl}>Vence</span>
-                <input type="date" value={t.due} onChange={e => setTaskDue(featured, t._i, e.target.value)} style={{ border: `1px solid ${dt.border}`, borderRadius: 8, padding: '4px 6px', fontSize: 11, fontWeight: 600, color: dt.c, background: dt.bg, outline: 'none' }} />
-              </label>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4, flexShrink: 0 }}>
+              {/* Sin fecha, el campo es un botón discreto («+ Hacer»); con fecha (o al tocarlo) sale el selector. */}
+              {(['plan', 'due'] as const).map(campo => {
+                const esPlan = campo === 'plan'
+                const val = esPlan ? (t.plan || '') : (t.due || '')
+                const clave = `${t.id}:${campo}`
+                const abierto = fechaEdit === clave
+                if (!val && !abierto) return (
+                  <button key={campo} type="button" className="ep-fecha-mas" onClick={() => setFechaEdit(clave)} title={esPlan ? 'Ponerle día para hacerla (aparece en tu enfoque)' : 'Ponerle fecha de entrega'}>
+                    + {esPlan ? 'Hacer' : 'Vence'}
+                  </button>
+                )
+                return (
+                  <label key={campo} style={{ display: 'flex', alignItems: 'center', gap: 4 }} title={esPlan ? 'Cuándo lo harás (aparece en tu enfoque)' : (t.due ? `Vence ${fmtDue(t.due)} · ${dt.label}` : 'Fecha de entrega')}>
+                    <span style={dateLbl}>{esPlan ? 'Hacer' : 'Vence'}</span>
+                    <input type="date" value={val} autoFocus={abierto}
+                      onFocus={abierto ? ev => { try { ev.currentTarget.showPicker?.() } catch { /* el navegador no lo abre solo */ } } : undefined}
+                      onBlur={abierto ? () => setFechaEdit(null) : undefined}
+                      onChange={e => { if (esPlan) setTaskPlan(featured, t._i, e.target.value); else setTaskDue(featured, t._i, e.target.value) }}
+                      style={esPlan
+                        ? { border: '1px solid rgba(46,90,158,0.35)', borderRadius: 8, padding: '4px 6px', fontSize: 11, fontWeight: 600, color: t.plan ? '#2E5A9E' : 'rgba(20,35,61,0.4)', background: t.plan ? 'rgba(46,90,158,0.06)' : '#fff', outline: 'none' }
+                        : { border: `1px solid ${dt.border}`, borderRadius: 8, padding: '4px 6px', fontSize: 11, fontWeight: 600, color: dt.c, background: dt.bg, outline: 'none' }} />
+                  </label>
+                )
+              })}
             </div>
           )}
       </div>
@@ -915,6 +934,7 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
         <button data-pop type="button" onClick={abrir} onPointerDown={ev => ev.stopPropagation()} aria-haspopup="dialog" aria-expanded={open}
           aria-label={feat ? `Feature: ${feat.t}. Cambiar` : 'Asignar un feature'}
           title={feat ? `Feature: ${feat.t} · toca para cambiar o quitar` : 'Sin Feature · toca para asignar'}
+          className={feat ? undefined : 'ep-ubic-vacio'}
           style={{ ...chip, border: feat ? `1px solid ${hexA(fc, 0.6)}` : '1px dashed rgba(15,35,64,0.3)', background: open ? hexA(fc, feat ? 0.22 : 0.1) : feat ? hexA(fc, 0.14) : 'rgba(15,35,64,0.03)', color: feat ? fc : 'rgba(20,35,61,0.55)' }}>
           {feat && <span aria-hidden style={{ width: 6, height: 6, borderRadius: 99, background: fc, flexShrink: 0 }} />}
           <span style={txt}>{feat ? feat.t : '+ Feature'}</span>{caret}
@@ -923,6 +943,7 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
           <button data-pop type="button" onClick={abrir} onPointerDown={ev => ev.stopPropagation()} aria-haspopup="dialog" aria-expanded={open}
             aria-label={ini ? `Iniciativa: ${ini.nombre}. Cambiar` : 'Asignar una iniciativa'}
             title={ini ? `Iniciativa: ${ini.nombre} · toca para cambiar o quitar` : 'Sin Iniciativa · toca para asignar'}
+            className={ini ? undefined : 'ep-ubic-vacio'}
             style={{ ...chip, border: ini ? '1px solid rgba(15,35,64,0.22)' : '1px dashed rgba(194,147,58,0.55)', background: open ? 'rgba(15,35,64,0.1)' : ini ? 'rgba(15,35,64,0.05)' : 'rgba(194,147,58,0.07)', color: ini ? '#16365F' : '#A87A2C' }}>
             {ini && <span aria-hidden style={{ flexShrink: 0, opacity: 0.6 }}>↳</span>}
             <span style={txt}>{ini ? ini.nombre : '+ Iniciativa'}</span>{caret}
@@ -973,21 +994,23 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
     )
   }
   const renderDestacada = () => (<>
-        <div style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.20em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.55)', marginBottom: 10 }}>Épica destacada</div>
-        <div className="ep-pop" style={{ background: '#fff', border: '1px solid rgba(15,35,64,0.10)', borderRadius: 20, boxShadow: '0 24px 50px -34px rgba(15,35,64,0.5)', overflow: 'hidden', marginBottom: 34 }}>
+        <div id="epica-destacada" className="ep-pop" style={{ background: '#fff', border: '1px solid rgba(15,35,64,0.10)', borderRadius: 20, boxShadow: '0 24px 50px -34px rgba(15,35,64,0.5)', overflow: 'hidden', marginBottom: 34 }}>
           <div style={{ height: 4, background: featured.color }} />
           {editing && editInline && editing.id === featured.id ? renderEditor(true) : (
           <div style={{ display: 'flex', flexWrap: 'wrap' }}>
             {/* LEFT */}
             <div className="ep-featured-panel" style={{ flex: '1 1 360px', minWidth: 300, padding: '26px 28px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12, flexWrap: 'wrap' }}>
-                <span style={{ height: 11, width: 11, borderRadius: 99, background: featured.color }} />
-                <span style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.2em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.5)' }}>Épica</span>
-                <span style={{ fontSize: 10.5, fontWeight: 700, padding: '4px 10px', borderRadius: 99, background: fSt.bg, color: fSt.color }}>{featured.status}</span>
-                {featured.categoria && <span style={{ fontSize: 10.5, fontWeight: 700, padding: '4px 10px', borderRadius: 99, background: 'rgba(15,35,64,0.06)', color: 'rgba(20,35,61,0.6)' }}>{featured.categoria}</span>}
-                {featured.archived && <span style={{ fontSize: 10.5, fontWeight: 700, padding: '4px 10px', borderRadius: 99, background: 'rgba(20,35,61,0.08)', color: 'rgba(20,35,61,0.5)' }}>Archivada</span>}
-                <button onClick={() => openEdit(featured.id, true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer', border: '1px solid rgba(194,147,58,0.35)', background: 'rgba(194,147,58,0.10)', color: '#A87A2C', borderRadius: 9, padding: '5px 10px', fontSize: 11, fontWeight: 700 }}><PencilIcon /> Editar</button>
-                <button onClick={() => toggleArchive(featured)} style={{ cursor: 'pointer', border: '1px solid rgba(15,35,64,0.14)', background: '#fff', color: 'rgba(20,35,61,0.55)', borderRadius: 9, padding: '5px 10px', fontSize: 11, fontWeight: 700 }}>{featured.archived ? 'Desarchivar' : 'Archivar'}</button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
+                {(() => {
+                  const ar = areaDe(featured.categoria)
+                  return (
+                    <span title="Área de la épica" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 700, padding: '5px 11px 5px 9px', borderRadius: 99, background: `${ar.color}1A`, color: ar.color }}>
+                      <AreaIcon area={ar} size={13} />{ar.nombre}
+                    </span>
+                  )
+                })()}
+                <span style={{ fontSize: 10.5, fontWeight: 700, padding: '5px 10px', borderRadius: 99, background: fSt.bg, color: fSt.color }}>{featured.status}</span>
+                {featured.archived && <span style={{ fontSize: 10.5, fontWeight: 700, padding: '5px 10px', borderRadius: 99, background: 'rgba(20,35,61,0.08)', color: 'rgba(20,35,61,0.5)' }}>Archivada</span>}
                 {sinPasoFeatured.length > 0 && (<>
                   <SiguientePasoStyles />
                   <button type="button" className="sp-tap" onClick={() => irAPaso(sinPasoFeatured[0])}
@@ -997,21 +1020,84 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
                     {sinPasoFeatured.length} {sinPasoFeatured.length === 1 ? 'iniciativa' : 'iniciativas'} sin siguiente paso
                   </button>
                 </>)}
+                <span style={{ flex: 1 }} />
+                {(() => {
+                  const u = safeUrl(primaryDash(featured))
+                  return u === '#' ? null : (
+                    <a href={u} target={linkTarget(u)} rel="noreferrer" title="Abrir el tablero principal de la épica" style={{ ...goldBtn, display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', fontSize: 11.5, borderRadius: 9, textDecoration: 'none' }}>Abrir tablero <ArrowIcon /></a>
+                  )
+                })()}
+                <button onClick={() => openEdit(featured.id, true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer', border: '1px solid rgba(15,35,64,0.14)', background: '#fff', color: '#16365F', borderRadius: 9, padding: '6px 11px', fontSize: 11.5, fontWeight: 700 }}><PencilIcon /> Editar</button>
+                <button onClick={() => toggleArchive(featured)} title={featured.archived ? 'Regresarla a las épicas activas' : 'Sacarla de las épicas activas (no se borra)'} style={{ cursor: 'pointer', border: 'none', background: 'transparent', color: 'rgba(20,35,61,0.45)', padding: '6px 4px', fontSize: 11, fontWeight: 700 }}>{featured.archived ? 'Desarchivar' : 'Archivar'}</button>
               </div>
-              <h1 className="serif ep-featured-title" style={{ fontWeight: 600, fontSize: 46, lineHeight: 1, margin: '0 0 8px', color: '#10233F' }}>{featured.name}</h1>
-              {featured.description && <div className="ep-note" style={{ fontSize: 13.5, lineHeight: 1.5, color: 'rgba(20,35,61,0.6)', margin: '0 0 22px', maxWidth: 440 }} dangerouslySetInnerHTML={{ __html: sanitizeHtml(featured.description) }} />}
+              <h1 className="serif ep-featured-title" style={{ fontWeight: 600, fontSize: 44, lineHeight: 1.02, margin: '0 0 12px', color: '#10233F' }}>{featured.name}</h1>
 
-              {/* Presupuesto semanal de horas: invertido esta semana (bitácora) vs meta editable. */}
+              {/* La descripción: si empieza con «Terminada cuando…», esa frase es la meta y va resaltada. */}
+              {(() => {
+                const d = (featured.description || '').trim()
+                if (!d) return null
+                // Texto llano (o envuelto sólo en div/p/br): se puede partir. Con formato (negritas, listas, ligas) se deja como está.
+                const llano = d.replace(/<br\s*\/?>/gi, ' ').replace(/<\/?(div|p|span)[^>]*>/gi, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim()
+                const m = /[<>]/.test(llano) ? null : /^Terminada cuando\s+([\s\S]+?[.!?])(?=\s|$)\s*([\s\S]*)$/i.exec(llano)
+                if (!m) return <div className="ep-note" style={{ fontSize: 13.5, lineHeight: 1.5, color: 'rgba(20,35,61,0.6)', margin: '0 0 18px', maxWidth: 560 }} dangerouslySetInnerHTML={{ __html: sanitizeHtml(d) }} />
+                const dec = (t: string) => t.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+                const meta = dec(m[1]); const resto = dec(m[2] || '')
+                return (
+                  <div style={{ margin: '0 0 18px', maxWidth: 600 }}>
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 11, padding: '11px 14px', borderRadius: 13, background: 'rgba(194,147,58,0.09)', border: '1px solid rgba(194,147,58,0.3)' }}>
+                      <span aria-hidden="true" style={{ flexShrink: 0, marginTop: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', height: 24, width: 24, borderRadius: 99, background: 'linear-gradient(135deg,#E7C56B,#C2933A)', color: '#1B1305' }}>
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M5 21V4" /><path d="M5 4h12l-2.5 4L17 12H5" /></svg>
+                      </span>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ font: '700 9.5px/1 var(--font-ui)', letterSpacing: '.14em', textTransform: 'uppercase', color: '#8A6520', marginBottom: 5 }}>Terminada cuando</div>
+                        <div style={{ fontSize: 14, lineHeight: 1.45, fontWeight: 600, color: '#14233D' }}>{meta}</div>
+                      </div>
+                    </div>
+                    {resto && <p style={{ fontSize: 13, lineHeight: 1.5, color: 'rgba(20,35,61,0.6)', margin: '9px 2px 0' }}>{resto}</p>}
+                  </div>
+                )
+              })()}
+
+              {/* SIGUIENTE PASO — la tarea que toca (la misma regla que «Tus épicas» de Mi día). */}
+              {(() => {
+                const sig = siguienteDe(featured, today)
+                const fila = sig ? indexed.find(t => t.id === sig.id) : undefined
+                if (!sig || !sig.id || !fila) {
+                  if (featured.archived || featured.status === 'En pausa' || featured.status === 'Al día') return null
+                  return (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', padding: '11px 14px', borderRadius: 13, border: '1px dashed rgba(15,35,64,0.2)', margin: '0 0 18px', maxWidth: 600 }}>
+                      <span style={{ flex: 1, minWidth: 160, fontSize: 12.5, color: 'rgba(20,35,61,0.6)' }}>{pendCount(featured) === 0 ? 'Esta épica no tiene siguiente paso.' : 'Todo lo abierto está esperando a alguien.'}</span>
+                      <button onClick={() => openTaskEdit(featured.id, null, ubicacionDeFiltro(featured.id, epicFeatureFilter, epicIniciativaFilter))} style={{ cursor: 'pointer', border: '1px solid rgba(194,147,58,0.35)', background: 'rgba(194,147,58,0.10)', color: '#A87A2C', borderRadius: 9, padding: '6px 12px', fontSize: 11.5, fontWeight: 700 }}>+ Tarea</button>
+                    </div>
+                  )
+                }
+                const ts = taskStyle(sig.status)
+                const cuando = !sig.plan ? 'sin día para hacerla' : sig.plan === today ? 'agendada hoy' : sig.plan < today ? `se agendó el ${fmtDue(sig.plan)}` : `agendada el ${fmtDue(sig.plan)}`
+                const abrir = () => setTaskView({ eId: featured.id, tid: sig.id! })
+                return (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', padding: '12px 14px', borderRadius: 14, background: hexA(featured.color, 0.07), border: `1px solid ${hexA(featured.color, 0.28)}`, margin: '0 0 18px', maxWidth: 600 }}>
+                    <div style={{ minWidth: 0, flex: '1 1 220px' }}>
+                      <div style={{ font: '700 9.5px/1 var(--font-ui)', letterSpacing: '.14em', textTransform: 'uppercase', color: featured.color, marginBottom: 6 }}>Siguiente paso</div>
+                      <button type="button" onClick={abrir} title="Abrir la tarea" style={{ display: 'block', maxWidth: '100%', cursor: 'pointer', border: 'none', background: 'transparent', padding: 0, textAlign: 'left', fontSize: 15, lineHeight: 1.3, fontWeight: 700, color: '#10233F', fontFamily: 'inherit' }}>{sig.t}</button>
+                      <div style={{ marginTop: 5, fontSize: 11.5, color: 'rgba(20,35,61,0.58)' }}>
+                        <span style={{ fontWeight: 700, color: ts.c }}>{ts.label}</span> · {cuando}{sig.due ? <> · <span style={{ fontWeight: 700, color: sig.due < today ? '#B0522E' : 'inherit' }}>{sig.due < today ? 'venció' : 'vence'} el {fmtDue(sig.due)}</span></> : null}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 7, flexShrink: 0 }}>
+                      {sig.plan !== today && <button type="button" onClick={() => setTaskPlan(featured, fila._i, today)} title="Agendarla para hoy (aparece en tu enfoque)" style={{ cursor: 'pointer', border: 'none', borderRadius: 9, padding: '8px 13px', fontSize: 12, fontWeight: 800, color: '#1B1305', background: 'linear-gradient(135deg,#E7C56B,#C2933A)', fontFamily: 'inherit' }}>Hacer hoy</button>}
+                      <button type="button" onClick={abrir} style={{ cursor: 'pointer', border: '1px solid rgba(15,35,64,0.16)', background: '#fff', color: '#16365F', borderRadius: 9, padding: '8px 13px', fontSize: 12, fontWeight: 700, fontFamily: 'inherit' }}>Abrir</button>
+                    </div>
+                  </div>
+                )
+              })()}
+
+              {/* TRES CIFRAS: avance, abiertas por estado y tiempo de la semana (con su meta y las últimas 8 semanas). */}
               {(() => {
                 const goalH = budgetOf(featured)
                 const invMin = investedThisWeek(featured)
-                const invH = invMin / 60
-                const pct = goalH > 0 ? Math.min(100, (invH / goalH) * 100) : 0
-                const over = goalH > 0 && invH > goalH
+                const over = goalH > 0 && invMin / 60 > goalH
                 const hmm = (m: number) => m >= 60 ? `${Math.round(m / 60 * 10) / 10}h` : `${m}m`
-                // Tendencia: últimas 8 semanas de tiempo REAL invertido (histórico, de la bitácora).
-                // La meta sólo se conoce HOY — se dibuja como referencia constante, no "la meta de
-                // entonces" (eso no se guarda; no hay de dónde sacarlo).
+                // Últimas 8 semanas de tiempo REAL (bitácora). La meta sólo se conoce hoy.
                 const weekMons = Array.from({ length: 8 }, (_, i) => mondayISO(addDays(today, -7 * (7 - i))))
                 const trend = weekMons.map(mon => {
                   const sun = addDays(mon, 6)
@@ -1019,26 +1105,92 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
                   return { mon, h: min / 60 }
                 })
                 const maxH = Math.max(goalH, ...trend.map(w => w.h), 1)
-                const hasTrend = trend.some(w => w.h > 0)
+                const abiertasPorEstado = fStateCounts.filter(x => x.s !== 'Terminada')
+                const nAbiertas = pendCount(featured)
+                const caja: CSSProperties = { borderRadius: 13, padding: '11px 13px 12px', background: '#FBFAF6', border: '1px solid rgba(15,35,64,0.08)', minWidth: 0 }
+                const eb: CSSProperties = { font: '700 9.5px/1 var(--font-ui)', letterSpacing: '.12em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.5)' }
+                const num: CSSProperties = { fontWeight: 600, fontSize: 28, lineHeight: 1, color: '#10233F', fontFeatureSettings: '"lnum" 1' }
+                const sub: CSSProperties = { fontSize: 11, fontWeight: 600, color: 'rgba(20,35,61,0.5)' }
                 return (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10, margin: '0 0 20px', padding: '11px 14px', borderRadius: 13, background: '#FBFAF6', border: '1px solid rgba(15,35,64,0.08)', maxWidth: 440 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: 1, minWidth: 160 }}>
-                        <span style={{ font: '700 9.5px/1 var(--font-ui)', letterSpacing: '.12em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.5)' }}>Esta semana</span>
-                        <span style={{ fontSize: 13, fontWeight: 700, color: over ? '#B0522E' : '#16365F' }}>{hmm(invMin)}{goalH > 0 ? <span style={{ color: 'rgba(20,35,61,0.5)', fontWeight: 600 }}> de {goalH}h</span> : ''}</span>
-                        {goalH > 0 && <span style={{ height: 6, borderRadius: 99, background: 'rgba(15,35,64,0.1)', overflow: 'hidden' }}><span style={{ display: 'block', width: `${Math.max(3, pct)}%`, height: '100%', background: over ? '#B0522E' : featured.color }} /></span>}
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, margin: '0 0 18px', maxWidth: 600 }}>
+                    <div style={caja}>
+                      <div style={eb}>Avance</div>
+                      <div style={{ display: 'flex', alignItems: 'baseline', gap: 7, margin: '8px 0 9px' }}>
+                        <span className="serif" style={num}>{fPct}%</span>
+                        <span style={sub}>{fDone} de {fTotal}</span>
                       </div>
-                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: 'rgba(20,35,61,0.55)' }}>Meta h/sem
-                        <input type="number" min={0} max={80} value={goalH || ''} placeholder="—" onChange={ev => setEpicBudget(featured.id, Math.max(0, Number(ev.target.value) || 0))} style={{ width: 56, border: '1px solid rgba(15,35,64,0.14)', borderRadius: 8, padding: '5px 8px', fontSize: 12.5, fontWeight: 700, color: '#16365F', outline: 'none' }} />
-                      </label>
+                      <div style={{ height: 6, borderRadius: 99, background: 'rgba(15,35,64,0.09)', overflow: 'hidden' }}><div style={{ width: `${fPct}%`, height: '100%', background: featured.color, transition: 'width .4s' }} /></div>
                     </div>
-                    {hasTrend && (
-                      <div style={{ borderTop: '1px solid rgba(15,35,64,0.08)', paddingTop: 9 }}>
-                        <span style={{ font: '700 9px/1 var(--font-ui)', letterSpacing: '.1em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.42)' }}>últimas 8 semanas</span>
-                        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, marginTop: 6, height: 40, position: 'relative' }}>
-                          {goalH > 0 && <div title={`meta actual: ${goalH}h/sem`} style={{ position: 'absolute', left: 0, right: 0, bottom: `${Math.min(100, (goalH / maxH) * 100)}%`, borderTop: '1px dashed rgba(20,35,61,0.3)' }} />}
-                          {trend.map((w, i) => (
-                            <div key={w.mon} title={`semana del ${fmtDue(w.mon)} · ${hmm(Math.round(w.h * 60))}`} style={{ flex: 1, height: `${Math.max(2, (w.h / maxH) * 100)}%`, borderRadius: '3px 3px 0 0', background: i === trend.length - 1 ? featured.color : hexA(featured.color, 0.35) }} />
+                    <div style={caja}>
+                      <div style={eb}>Abiertas</div>
+                      <div style={{ display: 'flex', alignItems: 'baseline', gap: 7, margin: '8px 0 7px' }}>
+                        <span className="serif" style={num}>{nAbiertas}</span>
+                        <span style={sub}>{nAbiertas === 1 ? 'tarea' : 'tareas'}</span>
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '3px 9px' }}>
+                        {abiertasPorEstado.length === 0
+                          ? <span style={{ fontSize: 10.5, color: 'rgba(20,35,61,0.45)' }}>Nada pendiente</span>
+                          : abiertasPorEstado.map(({ s, n }) => { const ts = taskStyle(s); return <span key={s} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10.5, fontWeight: 700, color: ts.c }}><span style={{ height: 6, width: 6, borderRadius: 99, background: ts.c }} />{ts.label} {n}</span> })}
+                      </div>
+                    </div>
+                    <div style={caja}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                        <span style={eb}>Esta semana</span>
+                        <label title="Meta de horas por semana para esta épica" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10, fontWeight: 600, color: 'rgba(20,35,61,0.5)' }}>meta
+                          <input type="number" min={0} max={80} value={goalH || ''} placeholder="—" onChange={ev => setEpicBudget(featured.id, Math.max(0, Number(ev.target.value) || 0))} style={{ width: 40, border: '1px solid rgba(15,35,64,0.13)', borderRadius: 6, padding: '2px 4px', fontSize: 11, fontWeight: 700, color: '#16365F', outline: 'none', background: '#fff', textAlign: 'center' }} />h
+                        </label>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 10, marginTop: 8 }}>
+                        <span style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
+                          <span className="serif" style={{ ...num, color: over ? '#B0522E' : '#10233F' }}>{hmm(invMin)}</span>
+                          {goalH > 0 && <span style={sub}>de {goalH}h</span>}
+                        </span>
+                        <span title="Tiempo real de las últimas 8 semanas" style={{ display: 'flex', alignItems: 'flex-end', gap: 3, height: 26, flex: '0 1 84px', minWidth: 48 }}>
+                          {trend.map((w, i) => <span key={w.mon} title={`semana del ${fmtDue(w.mon)} · ${hmm(Math.round(w.h * 60))}`} style={{ flex: 1, height: `${Math.max(8, (w.h / maxH) * 100)}%`, borderRadius: '2px 2px 0 0', background: i === trend.length - 1 ? featured.color : hexA(featured.color, 0.3) }} />)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                )
+              })()}
+
+              {/* ACCESOS — ligas (la principal con ★) y, aparte, las notas de Obsidian. */}
+              {(() => {
+                const links = (featured.links || []).filter(l => safeUrl(l.url) !== '#')
+                if (!links.length) return null
+                const notas = links.filter(l => isObsidianUrl(l.url))
+                const web = links.filter(l => !isObsidianUrl(l.url)).sort((a, b) => Number(!!b.primary) - Number(!!a.primary))
+                const TOPE = 7
+                const eb: CSSProperties = { flexShrink: 0, width: 44, font: '700 9.5px/1 var(--font-ui)', letterSpacing: '.12em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.45)' }
+                const base: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, borderRadius: 99, padding: '5px 11px', fontSize: 11.5, fontWeight: 600, textDecoration: 'none', maxWidth: '100%' }
+                const corta: CSSProperties = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
+                return (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, margin: '0 0 20px', maxWidth: 600 }}>
+                    {web.length > 0 && (
+                      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                        <span style={{ ...eb, marginTop: 9 }}>Ligas</span>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7, minWidth: 0 }}>
+                          {(ligasTodas ? web : web.slice(0, TOPE)).map((ln, i) => {
+                            const c = typeColor(ln.type); const u = safeUrl(ln.url)
+                            return (
+                              <a key={i} href={u} target={linkTarget(u)} rel="noreferrer" title={ln.url} style={{ ...base, background: '#fff', border: `1px solid ${c}55`, color: '#14233D' }}>
+                                <span style={{ height: 6, width: 6, borderRadius: 99, background: c, flexShrink: 0 }} /><span style={corta}>{ln.l || ln.type}</span>
+                                {ln.primary && <span style={{ color: '#C2933A', fontSize: 11 }}>★</span>}
+                              </a>
+                            )
+                          })}
+                          {web.length > TOPE && <button type="button" onClick={() => setLigasTodas(v => !v)} style={{ ...base, cursor: 'pointer', border: '1px dashed rgba(15,35,64,0.22)', background: 'transparent', color: 'rgba(20,35,61,0.55)', fontFamily: 'inherit' }}>{ligasTodas ? 'Ver menos' : `+${web.length - TOPE} más`}</button>}
+                        </div>
+                      </div>
+                    )}
+                    {notas.length > 0 && (
+                      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                        <span style={{ ...eb, marginTop: 9 }}>Notas</span>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7, minWidth: 0 }}>
+                          {notas.map((ln, i) => (
+                            <a key={i} href={safeUrl(ln.url)} title={`Abrir en Obsidian · ${obsidianPista(ln.url)}`} style={{ ...base, background: 'rgba(124,77,219,0.06)', border: '1px solid rgba(124,77,219,0.26)', color: '#4B3A8C' }}>
+                              <span aria-hidden="true" style={{ flexShrink: 0 }}>📓</span><span style={corta}>{ln.l || obsidianNota(ln.url)}</span>
+                            </a>
                           ))}
                         </div>
                       </div>
@@ -1604,23 +1756,6 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
                 )
               })()}
 
-              {fStateCounts.length > 0 && (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7, marginBottom: 18 }}>
-                  {fStateCounts.map(({ s, n }) => {
-                    const ts = taskStyle(s)
-                    return <span key={s} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, borderRadius: 99, padding: '5px 10px', background: ts.bg, color: ts.c, fontSize: 11.5, fontWeight: 600 }}><span style={{ height: 6, width: 6, borderRadius: 99, background: ts.c }} />{ts.label} <b>{n}</b></span>
-                  })}
-                </div>
-              )}
-
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 7 }}>
-                <span style={{ fontSize: 11.5, fontWeight: 700, color: 'rgba(20,35,61,0.55)' }}>{fDone} / {fTotal} tareas terminadas</span>
-                <span style={{ fontSize: 12, fontWeight: 800, color: '#10233F' }}>{fPct}%</span>
-              </div>
-              <div style={{ height: 9, borderRadius: 99, background: 'rgba(15,35,64,0.08)', overflow: 'hidden', marginBottom: 22 }}>
-                <div style={{ width: `${fPct}%`, height: '100%', background: featured.color, transition: 'width .4s' }} />
-              </div>
-
               {featured.source_table && (
                 <div style={{ border: '1px solid rgba(62,142,142,0.28)', background: 'rgba(62,142,142,0.06)', borderRadius: 12, padding: '11px 13px', marginBottom: 14 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -1635,74 +1770,10 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
                   </div>
                 </div>
               )}
-
-              <a href={safeUrl(primaryDash(featured))} target={safeUrl(primaryDash(featured)).startsWith('http') ? '_blank' : undefined} rel="noreferrer" style={{ ...goldBtn, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: 13, fontSize: 13.5 }}>
-                Abrir dashboard <ArrowIcon />
-              </a>
-              {featured.links.length > 0 && (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7, marginTop: 11 }}>
-                  {featured.links.map((ln, i) => {
-                    const c = typeColor(ln.type); const u = safeUrl(ln.url)
-                    return (
-                      <a key={i} href={u} target={u.startsWith('http') ? '_blank' : undefined} rel="noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#fff', border: `1px solid ${c}55`, borderRadius: 99, padding: '5px 11px', fontSize: 11.5, fontWeight: 600, color: '#14233D' }}>
-                        <span style={{ height: 6, width: 6, borderRadius: 99, background: c }} />{ln.l || ln.type}
-                        {ln.primary && <span style={{ color: '#C2933A', fontSize: 11 }}>★</span>}
-                      </a>
-                    )
-                  })}
-                </div>
-              )}
             </div>
 
             {/* RIGHT */}
             <div className="ep-featured-panel ep-featured-right" style={{ flex: '1 1 360px', minWidth: 300, padding: '24px 26px', background: '#FBFAF6', borderLeft: '1px solid rgba(15,35,64,0.08)' }}>
-              {featured.routines.length > 0 && (() => {
-                const curMon = mondayISO(todayISO())
-                const isCurWeek = routineWeek === curMon
-                const todayIdx = isCurWeek ? (new Date(todayISO() + 'T00:00:00').getDay() + 6) % 7 : -1
-                const weekArrow: CSSProperties = { cursor: 'pointer', height: 32, width: 32, borderRadius: 8, border: '1px solid rgba(15,35,64,0.12)', background: '#fff', color: '#10233F', fontSize: 15, lineHeight: 1 }
-                return (
-                <div style={{ marginBottom: 20 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 11, flexWrap: 'wrap' }}>
-                    <RefreshIcon stroke="rgba(15,35,64,0.42)" />
-                    <span style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.2em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.55)' }}>Rutinas diarias</span>
-                    <span style={{ flex: 1 }} />
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
-                      <button onClick={() => setRoutineWeek(w => addDays(w, -7))} aria-label="Semana anterior" title="Semana anterior" style={weekArrow}>‹</button>
-                      <button onClick={() => setRoutineWeek(curMon)} title={isCurWeek ? 'Semana actual' : 'Volver a esta semana'} style={{ cursor: 'pointer', borderRadius: 99, padding: '5px 11px', font: '700 11px var(--font-ui)', whiteSpace: 'nowrap', border: isCurWeek ? '1px solid rgba(194,147,58,0.5)' : '1px solid rgba(15,35,64,0.12)', background: isCurWeek ? 'rgba(194,147,58,0.10)' : '#fff', color: isCurWeek ? '#A87A2C' : 'rgba(20,35,61,0.6)' }}>{isCurWeek ? 'Esta semana' : weekRangeLabel(routineWeek)}</button>
-                      <button onClick={() => setRoutineWeek(w => addDays(w, 7))} aria-label="Semana siguiente" title="Semana siguiente" style={weekArrow}>›</button>
-                    </div>
-                  </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
-                    {featured.routines.map((r, ri) => {
-                      const wk = getRoutineWeek(r, routineWeek)
-                      const n = wk.filter(Boolean).length
-                      const cc = n >= 5 ? '#2E6E6E' : n >= 3 ? '#A87A2C' : 'rgba(20,35,61,0.4)'
-                      return (
-                        <div key={ri} className="glass" style={{ borderRadius: 12, padding: '11px 12px' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                            <button onClick={() => setRoutineStat({ eId: featured.id, ri })} aria-label="Ver estadísticas de la rutina" title="Ver estadísticas de la rutina" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, minWidth: 0 }}>
-                              <span style={{ fontSize: 13, fontWeight: 600, color: '#16365F', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.t}</span>
-                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="rgba(20,35,61,0.35)" strokeWidth="2" style={{ flexShrink: 0 }}><path d="M18 20V10M12 20V4M6 20v-6" /></svg>
-                            </button>
-                            <span style={{ fontSize: 11, fontWeight: 800, color: cc, flexShrink: 0 }}>{n}/7</span>
-                          </div>
-                          <div style={{ display: 'flex', gap: 5, marginTop: 9 }}>
-                            {wk.map((on, di) => (
-                              <button key={di} onClick={() => toggleRoutineDay(featured, ri, di)} title={`${DAYNAMES[di]} ${dayNum(addDays(routineWeek, di))}`} style={{ flex: 1, height: 34, borderRadius: 7, border: di === todayIdx ? '1.5px solid rgba(194,147,58,0.7)' : '1px solid transparent', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 1, background: on ? featured.color : 'rgba(15,35,64,0.06)', color: on ? '#fff' : 'rgba(20,35,61,0.4)' }}>
-                                <span style={{ fontSize: 11, fontWeight: 700, lineHeight: 1 }}>{DAYS[di]}</span>
-                                <span style={{ fontSize: 10, fontWeight: 600, lineHeight: 1, opacity: on ? 0.85 : 0.6 }}>{dayNum(addDays(routineWeek, di))}</span>
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div>
-                </div>
-                )
-              })()}
-
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 11 }}>
                 <span style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.2em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.55)' }}>Tareas</span>
                 <span style={{ fontSize: 11, color: 'rgba(20,35,61,0.55)' }}>{pendCount(featured)} activas · {fDone} terminadas</span>
@@ -1826,6 +1897,50 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
                     </div>
                     {emptyMsg}{toggleBtn}
                   </>
+                )
+              })()}
+
+              {/* RUTINAS — compactas y debajo de las tareas: una fila por rutina con sus 7 días. */}
+              {featured.routines.length > 0 && (() => {
+                const curMon = mondayISO(todayISO())
+                const isCurWeek = routineWeek === curMon
+                const todayIdx = isCurWeek ? (new Date(todayISO() + 'T00:00:00').getDay() + 6) % 7 : -1
+                const weekArrow: CSSProperties = { cursor: 'pointer', height: 26, width: 26, borderRadius: 7, border: '1px solid rgba(15,35,64,0.12)', background: '#fff', color: '#10233F', fontSize: 14, lineHeight: 1 }
+                return (
+                <div style={{ marginTop: 14, borderRadius: 12, border: '1px solid rgba(15,35,64,0.08)', background: '#fff', padding: '11px 13px 12px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 9, flexWrap: 'wrap' }}>
+                    <RefreshIcon stroke="rgba(15,35,64,0.42)" />
+                    <span style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.2em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.55)' }}>Rutinas</span>
+                    <span style={{ flex: 1 }} />
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+                      <button onClick={() => setRoutineWeek(w => addDays(w, -7))} aria-label="Semana anterior" title="Semana anterior" style={weekArrow}>‹</button>
+                      <button onClick={() => setRoutineWeek(curMon)} title={isCurWeek ? 'Semana actual' : 'Volver a esta semana'} style={{ cursor: 'pointer', borderRadius: 99, padding: '4px 10px', font: '700 10.5px var(--font-ui)', whiteSpace: 'nowrap', border: isCurWeek ? '1px solid rgba(194,147,58,0.5)' : '1px solid rgba(15,35,64,0.12)', background: isCurWeek ? 'rgba(194,147,58,0.10)' : '#fff', color: isCurWeek ? '#A87A2C' : 'rgba(20,35,61,0.6)' }}>{isCurWeek ? 'Esta semana' : weekRangeLabel(routineWeek)}</button>
+                      <button onClick={() => setRoutineWeek(w => addDays(w, 7))} aria-label="Semana siguiente" title="Semana siguiente" style={weekArrow}>›</button>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                    {featured.routines.map((r, ri) => {
+                      const wk = getRoutineWeek(r, routineWeek)
+                      const n = wk.filter(Boolean).length
+                      const cc = n >= 5 ? '#2E6E6E' : n >= 3 ? '#A87A2C' : 'rgba(20,35,61,0.4)'
+                      return (
+                        <div key={ri} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                          <button onClick={() => setRoutineStat({ eId: featured.id, ri })} aria-label="Ver estadísticas de la rutina" title="Ver estadísticas de la rutina" style={{ flex: '1 1 110px', minWidth: 0, display: 'inline-flex', alignItems: 'center', gap: 5, border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, textAlign: 'left' }}>
+                            <span style={{ fontSize: 13, fontWeight: 600, color: '#16365F', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.t}</span>
+                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="rgba(20,35,61,0.35)" strokeWidth="2" style={{ flexShrink: 0 }}><path d="M18 20V10M12 20V4M6 20v-6" /></svg>
+                          </button>
+                          <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+                            {wk.map((on, di) => (
+                              <button key={di} onClick={() => toggleRoutineDay(featured, ri, di)} aria-pressed={on} title={`${DAYNAMES[di]} ${dayNum(addDays(routineWeek, di))}`}
+                                style={{ width: 28, height: 28, borderRadius: 8, cursor: 'pointer', padding: 0, border: di === todayIdx ? '1.5px solid rgba(194,147,58,0.8)' : '1px solid transparent', background: on ? featured.color : 'rgba(15,35,64,0.06)', color: on ? '#fff' : 'rgba(20,35,61,0.45)', font: '700 10.5px/1 var(--font-ui)' }}>{DAYS[di]}</button>
+                            ))}
+                          </div>
+                          <span style={{ width: 26, textAlign: 'right', fontSize: 11, fontWeight: 800, color: cc, flexShrink: 0 }}>{n}/7</span>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
                 )
               })()}
 
