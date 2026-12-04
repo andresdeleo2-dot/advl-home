@@ -544,3 +544,7 @@ body {
   .ep-indice-txt { max-width: 120px; }
 }
 @media print { .ep-indice { display: none !important; } }
+/* Lista de épicas en celular: «Sigue: …» ocupa su propio renglón, entre el nombre y el avance. */
+@media (max-width: 640px) {
+  .ep-row-sig { order: 2; flex: 1 1 100% !important; min-width: 0 !important; }
+}

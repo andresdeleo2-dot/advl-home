@@ -1135,7 +1135,7 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
                     </div>
                     <div style={caja}>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                        <span style={eb}>Esta semana</span>
+                        <span style={{ ...eb, whiteSpace: 'nowrap' }}>Esta semana</span>
                         <label title="Meta de horas por semana para esta épica" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10, fontWeight: 600, color: 'rgba(20,35,61,0.5)' }}>meta
                           <input type="number" min={0} max={80} value={goalH || ''} placeholder="—" onChange={ev => setEpicBudget(featured.id, Math.max(0, Number(ev.target.value) || 0))} style={{ width: 40, border: '1px solid rgba(15,35,64,0.13)', borderRadius: 6, padding: '2px 4px', fontSize: 11, fontWeight: 700, color: '#16365F', outline: 'none', background: '#fff', textAlign: 'center' }} />h
                         </label>

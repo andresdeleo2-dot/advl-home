@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 /* Índice de la página de Épicas. La página es larga (hoy, backlog, tus frentes, la épica y todas las
    épicas): este índice se queda pegado arriba para brincar de una parte a otra con un toque y marca
@@ -32,9 +32,17 @@ export default function IndiceEpicas({ epica }: { epica?: { name: string; color:
     window.addEventListener('resize', alMover)
     return () => { window.removeEventListener('scroll', alMover); window.removeEventListener('resize', alMover); if (raf) cancelAnimationFrame(raf) }
   }, [])
+  // Sólo mueve la pastilla (scrollLeft), nunca la página.
+  const caja = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const nav = caja.current
+    const btn = nav?.querySelector<HTMLElement>('button[data-on="true"]')
+    if (!nav || !btn || nav.scrollWidth <= nav.clientWidth) return
+    nav.scrollTo({ left: btn.offsetLeft - (nav.clientWidth - btn.clientWidth) / 2, behavior: 'smooth' })
+  }, [activa])
   const ir = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   return (
-    <nav aria-label="Partes de la página" className="ep-indice">
+    <nav ref={caja} aria-label="Partes de la página" className="ep-indice">
       {PARTES.map(p => {
         const on = activa === p.id
         const esEpica = p.id === 'epica-destacada'

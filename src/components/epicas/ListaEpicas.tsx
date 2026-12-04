@@ -487,6 +487,9 @@ export function useListaEpicas(datos: EpicasDatos, filasTarea: ReturnType<typeof
             const stale = pend > 0 && e.status !== 'En pausa' && (lastDays == null || lastDays >= 10)
             const weekMin = investedThisWeek(e); const budgetH = budgetOf(e)
             const wk = (m: number) => m >= 60 ? `${Math.round(m / 60 * 10) / 10}h` : `${m}m`
+            const sig = siguienteDe(e, today)
+            const ven = (e.tasks || []).filter(t => t.status !== 'Terminada' && t.status !== ARCHIVED && !!t.due && t.due < today).length
+            const dl = e.roadmap_end && e.status !== 'En pausa' ? daysUntil(e.roadmap_end) : null
             return (
               <div key={e.id} {...clickable(() => setFeaturedId(e.id), `Ver épica ${e.name}`)} className="glass glass-hover ep-row" style={{ display: 'flex', alignItems: 'center', gap: 14, borderRadius: 14, padding: compact ? '11px 16px' : '15px 18px', cursor: 'pointer' }}>
                 <span className="ep-row-bar" style={{ width: 4, alignSelf: 'stretch', borderRadius: 99, background: e.color, flexShrink: 0 }} />
@@ -524,7 +527,20 @@ export function useListaEpicas(datos: EpicasDatos, filasTarea: ReturnType<typeof
                   )
                 })()}
 
-                <div className="ep-row-progress" style={{ flex: 1, minWidth: 120 }}>
+                {/* Qué sigue en la épica (la misma regla que el tablero de arriba) y sus avisos */}
+                <div className="ep-row-sig" style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 12.5, lineHeight: 1.35, color: 'rgba(20,35,61,0.6)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {sig ? <><b style={{ fontWeight: 700, color: 'rgba(20,35,61,0.8)' }}>Sigue:</b> {sig.t}</> : pendCount(e) === 0 ? 'Sin tareas abiertas' : 'Todo lo abierto está esperando a alguien'}
+                  </div>
+                  {(ven > 0 || dl != null) && (
+                    <div style={{ display: 'flex', gap: 6, marginTop: 5, flexWrap: 'wrap' }}>
+                      {ven > 0 && <span style={{ font: '700 10px/1 var(--font-ui)', padding: '3px 8px', borderRadius: 99, background: 'rgba(176,82,46,0.10)', color: '#B0522E' }}>{ven} {ven === 1 ? 'vencida' : 'vencidas'}</span>}
+                      {dl != null && <span title={`Termina el ${fmtDue(e.roadmap_end!)}`} style={{ font: '700 10px/1 var(--font-ui)', padding: '3px 8px', borderRadius: 99, background: dl < 0 ? 'rgba(176,82,46,0.10)' : 'rgba(194,147,58,0.14)', color: dl < 0 ? '#B0522E' : '#8A6520' }}>{dl < 0 ? 'ya pasó su fecha' : dl === 0 ? 'termina hoy' : dl === 1 ? 'falta 1 día' : `faltan ${dl} días`}</span>}
+                    </div>
+                  )}
+                </div>
+
+                <div className="ep-row-progress" style={{ flex: '0 0 200px', minWidth: 120 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 5 }}>
                     <span style={{ fontSize: 11, fontWeight: 600, color: 'rgba(20,35,61,0.5)' }}>{doneCount(e)} / {taskCount(e)}</span>
                     <span style={{ fontSize: 11.5, fontWeight: 800, color: '#10233F' }}>{pct}%</span>
