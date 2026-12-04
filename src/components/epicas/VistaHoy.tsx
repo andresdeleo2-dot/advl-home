@@ -8,7 +8,7 @@ import { cmpRoadmap, cmpFeature } from '@/lib/ordenRoadmap'
 import { estMinOf, nextSort, type SortSpec } from './orden'
 import { etiquetaFecha } from '@/lib/captura'
 import { flushSync, createPortal } from 'react-dom'
-import { goldBtn } from './ui'
+import { goldBtn, FiltrosPlan } from './ui'
 import { planKey, applyPlanStatus, relocateDayPlan, isMultiDay, dayPlanFor, doneOnDay, estMinForDay, difForDay, STRIP_BACK, STRIP_LEN } from './planDia'
 import { type CSSProperties, useState, useRef, useMemo } from 'react'
 import { type EpicaTask, type Epica } from '@/lib/supabase'
@@ -733,10 +733,7 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
   }
   const renderBoardFilters = (epicsForFilter: Epica[], effEpica: string) => (
     <div style={{ display: 'flex', alignItems: 'center', gap: 6, margin: '6px 0 12px', flexWrap: 'wrap' }}>
-      {([['todas', 'Todas'], ['alta', 'Alta'], ['vencidas', 'Vencidas'], ['avance', 'Con avance'], ['estancada', '🐌 Estancadas'], ['multidia', '⧗ Varios días'], ['arrastre', '⏳ Anteriores']] as [typeof planFilter, string][]).map(([k, label]) => {
-        const on = planFilter === k
-        return <button key={k} onClick={() => setPlanFilter(k)} style={{ cursor: 'pointer', borderRadius: 99, padding: '4px 10px', fontSize: 11, fontWeight: 600, border: on ? '1px solid #10233F' : '1px solid rgba(15,35,64,0.12)', background: on ? '#10233F' : '#fff', color: on ? '#fff' : 'rgba(20,35,61,0.55)' }}>{label}</button>
-      })}
+      <FiltrosPlan value={planFilter} onChange={setPlanFilter} />
       <span style={{ width: 1, height: 18, background: 'rgba(15,35,64,0.12)' }} />
       {renderEpicaChips(epicsForFilter, effEpica)}
       <select value={weekDif} onChange={e => setWeekDif(e.target.value as typeof weekDif)} title="Filtrar por dificultad" style={{ cursor: 'pointer', border: '1px solid rgba(15,35,64,0.14)', borderRadius: 8, padding: '4px 8px', fontSize: 11, fontWeight: 600, color: weekDif !== 'todas' ? '#10233F' : 'rgba(20,35,61,0.6)', background: '#fff', outline: 'none' }}>
@@ -944,15 +941,15 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
                 && (effEnf === 'todas' || weekFeature === 'todas' || matchWeekIni(x.t)))
             const rangeChips = (
               <>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', margin: '0 0 8px' }}>
+                {/* Rango y día en un solo renglón (eran dos). */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', margin: '0 0 12px' }}>
                   <span style={{ font: '700 9.5px/1 var(--font-ui)', letterSpacing: '.1em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.42)' }}>📅 Rango</span>
                   {([['todas', 'Todas'], ['semana', 'Esta semana'], ['2sem', 'Próx. 2 sem'], ['mes', 'Este mes']] as const).map(([k, label]) => {
                     const on = mdRange === k && !mdDay
                     return <button key={k} onClick={() => { setMdRange(k); setMdDay('') }} style={{ cursor: 'pointer', borderRadius: 99, padding: '5px 12px', fontSize: 11.5, fontWeight: 700, border: on ? '1px solid #10233F' : '1px solid rgba(15,35,64,0.12)', background: on ? '#10233F' : '#fff', color: on ? '#fff' : 'rgba(20,35,61,0.6)' }}>{label}</button>
                   })}
-                </div>
-                {/* Filtro por día concreto (L-D de esta semana) */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', margin: '0 0 12px' }}>
+                  {/* Filtro por día concreto (L-D de esta semana) */}
+                  <span aria-hidden="true" style={{ width: 1, height: 18, background: 'rgba(15,35,64,0.12)', margin: '0 4px' }} />
                   <span style={{ font: '700 9.5px/1 var(--font-ui)', letterSpacing: '.1em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.42)' }}>Día</span>
                   {weekDays.map(d => {
                     const on = mdDay === d; const isTd = d === today
@@ -1231,21 +1228,7 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
                             <option value="feature">Feature › iniciativa</option>
                           </select>
                         )}
-                        {([['todas', 'Todas'], ['alta', 'Alta'], ['vencidas', 'Vencidas']] as [typeof planFilter, string][]).map(([k, label]) => {
-                          const on = planFilter === k
-                          return <button key={k} onClick={() => setPlanFilter(k)} aria-pressed={on} style={{ cursor: 'pointer', borderRadius: 99, padding: '4px 10px', fontSize: 11, fontWeight: 600, border: on ? '1px solid #10233F' : '1px solid rgba(15,35,64,0.12)', background: on ? '#10233F' : '#fff', color: on ? '#fff' : 'rgba(20,35,61,0.55)' }}>{label}</button>
-                        })}
-                        {(() => {
-                          const MAS: [typeof planFilter, string][] = [['avance', 'Con avance'], ['estancada', 'Estancadas'], ['multidia', 'De varios días'], ['arrastre', 'De días anteriores']]
-                          const on = MAS.some(([k]) => k === planFilter)
-                          return (
-                            <select value={on ? planFilter : ''} onChange={e => setPlanFilter((e.target.value || 'todas') as typeof planFilter)} title="Más filtros"
-                              style={{ cursor: 'pointer', borderRadius: 99, padding: '4px 8px', fontSize: 11, fontWeight: 600, outline: 'none', border: on ? '1px solid #10233F' : '1px solid rgba(15,35,64,0.12)', background: on ? '#10233F' : '#fff', color: on ? '#fff' : 'rgba(20,35,61,0.55)' }}>
-                              <option value="">Más filtros</option>
-                              {MAS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-                            </select>
-                          )
-                        })()}
+                        <FiltrosPlan value={planFilter} onChange={setPlanFilter} />
                         {/* Chips de épica: filtran el enfoque del día por épica (una a la vez) */}
                         {dayEpics.length > 1 && <span style={{ width: 1, height: 16, background: 'rgba(15,35,64,0.12)' }} />}
                         {dayEpics.length > 1 && dayEpics.map(ep => {

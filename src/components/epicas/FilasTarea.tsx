@@ -9,6 +9,7 @@ import { markWaitSince, readWaitSince, waitMeta, WAIT_REASONS } from '@/lib/wait
 import { relocateDayPlan, applyPlanStatus, planKey, dayPlanFor, estMinForDay } from './planDia'
 import { type CSSProperties, Fragment } from 'react'
 import { type Epica, type EpicaTask, type EpicaRoutine } from '@/lib/supabase'
+import { SIN_AREA, areaDe, rangoEstado } from '@/lib/areas'
 import type { Dispatch, RefObject, SetStateAction } from 'react'
 import type { FaltaPaso } from '@/lib/siguientePaso'
 import type { FechaClave } from '@/lib/hitos'
@@ -589,13 +590,21 @@ export function useFilasTarea(datos: EpicasDatos, acciones: AccionesTarea, ficha
    *  vista (cascada: si la épica activa no está, `eff` cae a 'todas'). */
   const renderEpicaChips = (epicsForView: Epica[], eff: string) => {
     if (epicsForView.length <= 1) return null
+    // Con más de 6 épicas la fila de chips ocupaba dos renglones: las que están en curso van como chips
+    // y las demás (al día, en pausa y bandejas) en una lista.
+    const esFrente = (ep: Epica) => rangoEstado(ep.status) === 0 && areaDe(ep.categoria).id !== SIN_AREA.id
+    const compacto = epicsForView.length > 6 && epicsForView.some(esFrente)
+    const chips = compacto ? epicsForView.filter(esFrente) : epicsForView
+    const otras = compacto ? epicsForView.filter(ep => !esFrente(ep)) : []
+    const elegida = otras.find(ep => ep.id === eff)
+    const elegir = (id: string) => { setWeekEpica(id); setWeekFeature('todas'); setWeekIniciativa('todas') }
     return (
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-        <button onClick={() => { setWeekEpica('todas'); setWeekFeature('todas'); setWeekIniciativa('todas') }} style={{ cursor: 'pointer', borderRadius: 99, padding: '4px 10px', fontSize: 11, fontWeight: 700, border: eff === 'todas' ? '1px solid #10233F' : '1px solid rgba(15,35,64,0.12)', background: eff === 'todas' ? '#10233F' : '#fff', color: eff === 'todas' ? '#fff' : 'rgba(20,35,61,0.55)' }}>Todas</button>
-        {epicsForView.map(ep => {
+        <button onClick={() => elegir('todas')} style={{ cursor: 'pointer', borderRadius: 99, padding: '4px 10px', fontSize: 11, fontWeight: 700, border: eff === 'todas' ? '1px solid #10233F' : '1px solid rgba(15,35,64,0.12)', background: eff === 'todas' ? '#10233F' : '#fff', color: eff === 'todas' ? '#fff' : 'rgba(20,35,61,0.55)' }}>Todas</button>
+        {chips.map(ep => {
           const on = eff === ep.id
           return (
-            <button key={ep.id} onClick={() => { setWeekEpica(on ? 'todas' : ep.id); setWeekFeature('todas'); setWeekIniciativa('todas') }} title={`Sólo ${ep.name}`}
+            <button key={ep.id} onClick={() => elegir(on ? 'todas' : ep.id)} title={`Sólo ${ep.name}`}
               style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer', borderRadius: 99, padding: '4px 10px', fontSize: 11, fontWeight: 700, transition: 'background .12s, border-color .12s',
                 border: on ? `1.5px solid ${ep.color}` : '1px solid rgba(15,35,64,0.12)',
                 background: on ? hexA(ep.color, 0.12) : '#fff',
@@ -604,6 +613,16 @@ export function useFilasTarea(datos: EpicasDatos, acciones: AccionesTarea, ficha
             </button>
           )
         })}
+        {otras.length > 0 && (
+          <select value={elegida ? elegida.id : ''} onChange={e => elegir(e.target.value || 'todas')} title="Épicas que van al día, en pausa y bandejas"
+            style={{ cursor: 'pointer', borderRadius: 99, padding: '4px 8px', fontSize: 11, fontWeight: 700, outline: 'none', maxWidth: 200,
+              border: elegida ? `1.5px solid ${elegida.color}` : '1px solid rgba(15,35,64,0.12)',
+              background: elegida ? hexA(elegida.color, 0.12) : '#fff',
+              color: elegida ? elegida.color : 'rgba(20,35,61,0.6)' }}>
+            <option value="">Otras épicas ({otras.length})</option>
+            {otras.map(ep => <option key={ep.id} value={ep.id}>{ep.name}</option>)}
+          </select>
+        )}
         {/* Sub-filtro por Feature, en cascada: sólo con una épica elegida arriba (los Features viven
             dentro de ella). Mismo estado (weekFeature) para todas las vistas que usan este componente. */}
         {eff !== 'todas' && renderFeatureFilterChipsInline(eff, weekFeature, v => { setWeekFeature(v); setWeekIniciativa('todas') })}

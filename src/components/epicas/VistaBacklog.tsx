@@ -8,6 +8,7 @@ import { reordenarSubconjunto } from '@/lib/ordenTareas'
 import { sortRows, nextSort, SORT_KEYS, type SortSpec } from './orden'
 import { type CSSProperties, useState, useRef } from 'react'
 import { type Epica, type EpicaTask } from '@/lib/supabase'
+import { SIN_AREA, areaDe, rangoEstado } from '@/lib/areas'
 import type { Dispatch, SetStateAction } from 'react'
 import type { EpicasDatos } from './useEpicas'
 import type { AccionesTarea } from './useAccionesTarea'
@@ -56,6 +57,7 @@ export function useVistaBacklog(datos: EpicasDatos, acciones: AccionesTarea, fil
   const [boardDropIdx, setBoardDropIdx] = useState(0)                  // cuántas tarjetas de la misma épica quedan arriba al soltar
   const boardDragRef = useRef<{ key: string; x: number; y: number; moved: boolean } | null>(null)
   const [backlogEdit, setBacklogEdit] = useState(false)        // edición inline tipo Excel en el backlog
+  const [backlogTodas, setBacklogTodas] = useState(false)      // tabla y tarjetas muestran las primeras 40; «ver las restantes» las abre todas
   const [editCell, setEditCell] = useState<{ key: string; field: 'title' | 'progress'; val: string } | null>(null) // celda en edición (input controlado)
   const elegirBoardSort = (v: 'roadmap' | 'prioridad') => { setBoardSort(v); try { localStorage.setItem('epicas.board.orden.v1', v) } catch { /* noop */ } }
   const onCardDown = (ev: React.PointerEvent, key: string) => {
@@ -299,7 +301,20 @@ export function useVistaBacklog(datos: EpicasDatos, acciones: AccionesTarea, fil
       <th onClick={() => setSort(key)} style={{ cursor: 'pointer', textAlign: 'left', padding: '8px 10px', font: '700 10px/1 var(--font-ui)', letterSpacing: '.08em', textTransform: 'uppercase', color: backlogSort.key === key ? '#A87A2C' : 'rgba(15,35,64,0.5)', whiteSpace: 'nowrap', userSelect: 'none' }}>{label}{backlogSort.key === key ? (backlogSort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>
     )
     const keyOf = (x: { e: Epica; t: EpicaTask }) => planKey(x.e.id, x.t)
-    const allKeys = sorted.map(keyOf)
+    // Tabla y Tarjetas enseñan las primeras 40 (con todo abierto el backlog medía 7,000 px y empujaba las épicas).
+    // «Seleccionar todo» y las acciones en lote sólo cuentan lo que se ve: las filas recortadas quedan fuera.
+    const TOPE = 40
+    const recorta = !backlogTodas && sorted.length > TOPE && (backlogView === 'tabla' || backlogView === 'tarjetas')
+    const visibles = recorta ? sorted.slice(0, TOPE) : sorted
+    const verMas = sorted.length > TOPE && (backlogView === 'tabla' || backlogView === 'tarjetas') ? (
+      <div style={{ padding: '10px 17px 14px', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <button onClick={() => setBacklogTodas(v => !v)} style={{ cursor: 'pointer', border: '1px solid rgba(15,35,64,0.14)', background: '#fff', borderRadius: 10, padding: '8px 14px', font: '700 12px var(--font-ui)', color: '#16365F' }}>
+          {recorta ? `Ver las ${sorted.length - TOPE} restantes` : `Ver solo las primeras ${TOPE}`}
+        </button>
+        {recorta && <span style={{ fontSize: 11.5, color: 'rgba(20,35,61,0.5)' }}>Viendo {TOPE} de {sorted.length} · busca o filtra para llegar más rápido</span>}
+      </div>
+    ) : null
+    const allKeys = visibles.map(keyOf)
     const allSel = allKeys.length > 0 && allKeys.every(k => backlogSel.has(k))
     // SÓLO las seleccionadas que están VISIBLES (dentro del filtro actual): las acciones en lote nunca
     // tocan algo fuera de lo que ves. Evita borrar/mover tareas ocultas por un filtro.
@@ -407,6 +422,36 @@ export function useVistaBacklog(datos: EpicasDatos, acciones: AccionesTarea, fil
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'rgba(20,35,61,0.6)', cursor: 'pointer' }}>
                 <input type="checkbox" checked={backlogDone} onChange={e => setBacklogDone(e.target.checked)} /> Terminadas
               </label>
+              {/* Atajo a un feature de cualquier épica (con «Todas» a la vista): te mete a esa épica + feature de una vez. */}
+              {backlogFEpica === 'todas' && (() => {
+                const withFeats = activeEpics.filter(e => (e.features || []).length > 0)
+                if (!withFeats.length) return null
+                return (
+                  <select value="" onChange={ev => {
+                    const id = ev.target.value; if (!id) return
+                    const ep = withFeats.find(e => (e.features || []).some(f => f.id === id))
+                    if (ep) { setBacklogFEpica(ep.id); setBacklogFFeature(id); setBacklogFIniciativa('todas') }
+                  }} style={{ ...filterSel, maxWidth: 170 }} title="Ir directo a un feature (de cualquier épica)">
+                    <option value="">Ver por feature…</option>
+                    {withFeats.map(ep => (
+                      <optgroup key={ep.id} label={ep.name}>
+                        {(ep.features || []).map(f => <option key={f.id} value={f.id}>{f.t}</option>)}
+                      </optgroup>
+                    ))}
+                  </select>
+                )
+              })()}
+              {/* Orden de Tabla y Tarjetas (antes era otro renglón de chips). En la tabla también se ordena con el encabezado. */}
+              {(backlogView === 'tarjetas' || backlogView === 'tabla') && (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <select value={backlogSort.key} onChange={e => setBacklogSort({ key: e.target.value, dir: 'asc' })} title="Ordenar por" style={filterSel}>
+                    {!SORT_KEYS.some(([k]) => k === backlogSort.key) && <option value={backlogSort.key}>Orden: por columna</option>}
+                    {SORT_KEYS.map(([key, label]) => <option key={key} value={key}>Orden: {label}</option>)}
+                  </select>
+                  <button onClick={() => setSort(backlogSort.key)} aria-label={backlogSort.dir === 'asc' ? 'Orden ascendente: invertir' : 'Orden descendente: invertir'} title="Invertir el orden"
+                    style={{ ...filterSel, padding: '5px 9px', color: '#A87A2C' }}>{backlogSort.dir === 'asc' ? '▲' : '▼'}</button>
+                </span>
+              )}
               {(backlogFEpica !== 'todas' || backlogFStatus !== 'todas' || backlogFPrio !== 'todas') && (
                 <button onClick={() => { setBacklogFEpica('todas'); setBacklogFFeature('todas'); setBacklogFIniciativa('todas'); setBacklogFStatus('todas'); setBacklogFPrio('todas') }} style={{ cursor: 'pointer', border: 'none', background: 'transparent', color: '#A87A2C', fontSize: 11.5, fontWeight: 700 }}>Limpiar filtros</button>
               )}
@@ -415,7 +460,7 @@ export function useVistaBacklog(datos: EpicasDatos, acciones: AccionesTarea, fil
                 <button onClick={() => setBacklogEdit(v => !v)} aria-label="Editar la tabla como hoja de cálculo" title="Editar la tabla como hoja de cálculo" style={{ cursor: 'pointer', borderRadius: 9, padding: '6px 12px', fontSize: 11.5, fontWeight: 700, border: backlogEdit ? 'none' : '1px solid rgba(15,35,64,0.14)', ...(backlogEdit ? { background: '#10233F', color: '#fff' } : { background: '#fff', color: 'rgba(20,35,61,0.65)' }) }}>{backlogEdit ? '✓ Listo' : '✎ Editar tabla'}</button>
               )}
               <span style={{ flex: 1 }} />
-              <span className="ep-hide-sm" style={{ fontSize: 11, color: 'rgba(20,35,61,0.55)' }}>{isBoard ? 'Arrastra una tarjeta a otra columna para cambiar su estado · clic para abrirla' : backlogEdit ? 'Edita cualquier celda · las fechas abren calendario' : 'Clic en encabezado = ordenar · en fila = ver/editar · casilla = seleccionar'}</span>
+              {(isBoard || backlogEdit) && <span className="ep-hide-sm" style={{ fontSize: 11, color: 'rgba(20,35,61,0.55)' }}>{isBoard ? 'Arrastra una tarjeta a otra columna para cambiar su estado · clic para abrirla' : 'Edita cualquier celda · las fechas abren calendario'}</span>}
               {/* Crear tarea desde el backlog: usa la épica del filtro si hay una */}
               <button onClick={() => newTaskFromBacklog()}
                 title={backlogFEpica !== 'todas' ? `Nueva tarea en ${activeEpics.find(e => e.id === backlogFEpica)?.name || 'esta épica'}` : 'Nueva tarea'}
@@ -426,49 +471,42 @@ export function useVistaBacklog(datos: EpicasDatos, acciones: AccionesTarea, fil
             {activeEpics.length > 1 && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '0 17px 10px', flexWrap: 'wrap' }}>
                 <button onClick={() => { setBacklogFEpica('todas'); setBacklogFFeature('todas'); setBacklogFIniciativa('todas') }} style={{ cursor: 'pointer', borderRadius: 99, padding: '4px 11px', fontSize: 11, fontWeight: 700, border: backlogFEpica === 'todas' ? '1px solid #10233F' : '1px solid rgba(15,35,64,0.12)', background: backlogFEpica === 'todas' ? '#10233F' : '#fff', color: backlogFEpica === 'todas' ? '#fff' : 'rgba(20,35,61,0.55)' }}>Todas</button>
-                {activeEpics.map(ep => {
-                  const on = backlogFEpica === ep.id
-                  return (
-                    <button key={ep.id} onClick={() => { setBacklogFEpica(on ? 'todas' : ep.id); setBacklogFFeature('todas'); setBacklogFIniciativa('todas') }} title={`Sólo ${ep.name}`}
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer', borderRadius: 99, padding: '4px 10px', fontSize: 11, fontWeight: 700, transition: 'background .12s, border-color .12s',
-                        border: on ? `1.5px solid ${ep.color}` : '1px solid rgba(15,35,64,0.12)',
-                        background: on ? hexA(ep.color, 0.12) : '#fff',
-                        color: on ? ep.color : 'rgba(20,35,61,0.6)' }}>
-                      <span style={{ width: 8, height: 8, borderRadius: 99, background: ep.color, flexShrink: 0 }} />{ep.name}
-                    </button>
-                  )
-                })}
+                {(() => {
+                  const esFrente = (ep: Epica) => rangoEstado(ep.status) === 0 && areaDe(ep.categoria).id !== SIN_AREA.id
+                  const compacto = activeEpics.length > 6 && activeEpics.some(esFrente)
+                  const chips = compacto ? activeEpics.filter(esFrente) : activeEpics
+                  const otras = compacto ? activeEpics.filter(ep => !esFrente(ep)) : []
+                  const elegida = otras.find(ep => ep.id === backlogFEpica)
+                  const elegir = (id: string) => { setBacklogFEpica(id); setBacklogFFeature('todas'); setBacklogFIniciativa('todas') }
+                  return (<>
+                    {chips.map(ep => {
+                      const on = backlogFEpica === ep.id
+                      return (
+                        <button key={ep.id} onClick={() => elegir(on ? 'todas' : ep.id)} title={`Sólo ${ep.name}`}
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer', borderRadius: 99, padding: '4px 10px', fontSize: 11, fontWeight: 700, transition: 'background .12s, border-color .12s',
+                            border: on ? `1.5px solid ${ep.color}` : '1px solid rgba(15,35,64,0.12)',
+                            background: on ? hexA(ep.color, 0.12) : '#fff',
+                            color: on ? ep.color : 'rgba(20,35,61,0.6)' }}>
+                          <span style={{ width: 8, height: 8, borderRadius: 99, background: ep.color, flexShrink: 0 }} />{ep.name}
+                        </button>
+                      )
+                    })}
+                    {otras.length > 0 && (
+                      <select value={elegida ? elegida.id : ''} onChange={e => elegir(e.target.value || 'todas')} title="Épicas que van al día, en pausa y bandejas"
+                        style={{ cursor: 'pointer', borderRadius: 99, padding: '4px 8px', fontSize: 11, fontWeight: 700, outline: 'none', maxWidth: 200,
+                          border: elegida ? `1.5px solid ${elegida.color}` : '1px solid rgba(15,35,64,0.12)',
+                          background: elegida ? hexA(elegida.color, 0.12) : '#fff',
+                          color: elegida ? elegida.color : 'rgba(20,35,61,0.6)' }}>
+                        <option value="">Otras épicas ({otras.length})</option>
+                        {otras.map(ep => <option key={ep.id} value={ep.id}>{ep.name}</option>)}
+                      </select>
+                    )}
+                  </>)
+                })()}
               </div>
             )}
             {backlogFEpica !== 'todas' && renderFeatureFilterChips(backlogFEpica, backlogFFeature, v => { setBacklogFFeature(v); setBacklogFIniciativa('todas') })}
             {backlogFEpica !== 'todas' && renderIniciativaFilterChips(backlogFEpica, backlogFFeature, backlogFIniciativa, setBacklogFIniciativa)}
-            {/* Con "Todas" las épicas a la vista, un feature es de UNA épica — no tiene sentido una
-                fila de chips (colisionarían nombres/colores de épicas distintas). En vez de eso, un
-                selector agrupado por épica: elegirlo aquí es un atajo que te mete a esa épica +
-                feature de una vez (mismo resultado que picar el chip de la épica y luego el del
-                feature, sin tener que adivinar en cuál épica vive). */}
-            {backlogFEpica === 'todas' && (() => {
-              const withFeats = activeEpics.filter(e => (e.features || []).length > 0)
-              if (!withFeats.length) return null
-              return (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '0 17px 10px', flexWrap: 'wrap' }}>
-                  <span style={{ font: '700 9.5px/1 var(--font-ui)', letterSpacing: '.1em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.42)' }}>Feature</span>
-                  <select value="" onChange={ev => {
-                    const id = ev.target.value; if (!id) return
-                    const ep = withFeats.find(e => (e.features || []).some(f => f.id === id))
-                    if (ep) { setBacklogFEpica(ep.id); setBacklogFFeature(id); setBacklogFIniciativa('todas') }
-                  }} style={filterSel} title="Ir directo a un feature (de cualquier épica)">
-                    <option value="">Ver por feature…</option>
-                    {withFeats.map(ep => (
-                      <optgroup key={ep.id} label={ep.name}>
-                        {(ep.features || []).map(f => <option key={f.id} value={f.id}>{f.t}</option>)}
-                      </optgroup>
-                    ))}
-                  </select>
-                </div>
-              )
-            })()}
-
             {/* Filtros por estado de trabajo de hoy — también en el backlog */}
             <div style={{ padding: '0 17px 6px' }}>{renderWorkFilters(today)}</div>
 
@@ -493,28 +531,13 @@ export function useVistaBacklog(datos: EpicasDatos, acciones: AccionesTarea, fil
               </div>
             )}
 
-            {/* Ordenar (no filtrar) lo que ya estás viendo — Tabla lo hace con clic en el encabezado;
-                Tarjetas no tiene columnas, así que aquí van los mismos criterios como chips.
-                (Detalle trae su propia fila de chips, compartida con la del Enfoque — renderMasterDetail). */}
-            {(backlogView === 'tarjetas' || backlogView === 'tabla') && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '0 17px 10px', flexWrap: 'wrap' }}>
-                <span style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.08em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.45)' }}>Ordenar por</span>
-                {SORT_KEYS.map(([key, label]) => {
-                  const on = backlogSort.key === key
-                  return (
-                    <button key={key} onClick={() => setSort(key)} aria-pressed={on} style={{ cursor: 'pointer', borderRadius: 99, padding: '4px 11px', font: '700 11px var(--font-ui)', border: on ? '1px solid #10233F' : '1px solid rgba(15,35,64,0.14)', background: on ? '#10233F' : '#fff', color: on ? '#fff' : 'rgba(20,35,61,0.6)' }}>{label}{on ? (backlogSort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</button>
-                  )
-                })}
-              </div>
-            )}
-
             {isBoard ? renderBoard(rows) : backlogView === 'detalle' ? renderMasterDetail(rows, { sort: backlogSort, onSortKey: setSort }) : backlogView === 'tarjetas' ? (
             <div style={{ padding: '4px 12px 12px' }}>
               {sorted.length === 0
                 ? <div style={{ padding: '26px 10px', textAlign: 'center', fontSize: 13, color: 'rgba(20,35,61,0.5)' }}>Nada coincide con los filtros.</div>
                 : (
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(238px,1fr))', gap: 12 }}>
-                    {sorted.map(({ e, t }) => {
+                    {visibles.map(({ e, t }) => {
                       const ts = taskStyle(t.status); const dt = dueTone(t.due, t.status === 'Terminada'); const ps = prioStyle(t.priority)
                       const k = keyOf({ e, t }); const sel = backlogSel.has(k); const done = t.status === 'Terminada'
                       return (
@@ -546,6 +569,7 @@ export function useVistaBacklog(datos: EpicasDatos, acciones: AccionesTarea, fil
                   </div>
                 )}
               <div style={{ fontSize: 11, color: 'rgba(20,35,61,0.42)', marginTop: 11 }}>Clic en una tarjeta para abrir y editar todos sus campos.</div>
+              {verMas}
             </div>
             ) : (
             <div style={{ overflowX: 'auto' }}>
@@ -557,7 +581,7 @@ export function useVistaBacklog(datos: EpicasDatos, acciones: AccionesTarea, fil
                   </tr>
                 </thead>
                 <tbody>
-                  {sorted.map(({ e, t, i }) => {
+                  {visibles.map(({ e, t, i }) => {
                     const ts = taskStyle(t.status); const dt = dueTone(t.due, t.status === 'Terminada'); const ps = prioStyle(t.priority)
                     const k = keyOf({ e, t }); const sel = backlogSel.has(k)
                     return (
@@ -608,6 +632,7 @@ export function useVistaBacklog(datos: EpicasDatos, acciones: AccionesTarea, fil
                   {sorted.length === 0 && <tr><td colSpan={8} style={{ padding: '20px', textAlign: 'center', fontSize: 12.5, color: 'rgba(20,35,61,0.55)' }}>No hay tareas que coincidan.</td></tr>}
                 </tbody>
               </table>
+              {verMas}
             </div>
             )}
           </div>

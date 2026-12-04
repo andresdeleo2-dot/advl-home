@@ -103,3 +103,23 @@ export function AvisoFlotante({ toast, setToast }: {
     </div>
   )
 }
+
+/* ─── Filtros del plan (Día, Detalle, Semana, 3 sem) ─────────────────────────
+   Los tres de diario van como chips; los otros cuatro, en «Más filtros». Antes eran siete chips
+   repetidos en cada vista y ocupaban un renglón entero. */
+export type FiltroPlan = 'todas' | 'alta' | 'vencidas' | 'avance' | 'estancada' | 'multidia' | 'arrastre'
+const FILTROS_A_LA_VISTA: [FiltroPlan, string][] = [['todas', 'Todas'], ['alta', 'Alta'], ['vencidas', 'Vencidas']]
+const FILTROS_MAS: [FiltroPlan, string][] = [['avance', 'Con avance'], ['estancada', 'Estancadas'], ['multidia', 'De varios días'], ['arrastre', 'De días anteriores']]
+export function FiltrosPlan({ value, onChange }: { value: FiltroPlan; onChange: (v: FiltroPlan) => void }) {
+  const chip = (on: boolean): CSSProperties => ({ cursor: 'pointer', borderRadius: 99, padding: '4px 10px', fontSize: 11, fontWeight: 600, border: on ? '1px solid #10233F' : '1px solid rgba(15,35,64,0.12)', background: on ? '#10233F' : '#fff', color: on ? '#fff' : 'rgba(20,35,61,0.55)' })
+  const enMas = FILTROS_MAS.some(([k]) => k === value)
+  return (
+    <>
+      {FILTROS_A_LA_VISTA.map(([k, label]) => <button key={k} onClick={() => onChange(k)} aria-pressed={value === k} style={chip(value === k)}>{label}</button>)}
+      <select value={enMas ? value : ''} onChange={e => onChange((e.target.value || 'todas') as FiltroPlan)} title="Más filtros" style={{ ...chip(enMas), padding: '4px 8px', outline: 'none' }}>
+        <option value="">Más filtros</option>
+        {FILTROS_MAS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+      </select>
+    </>
+  )
+}

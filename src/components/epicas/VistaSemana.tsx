@@ -2,6 +2,7 @@
 
 import { type Dif, addDays, ARCHIVED, clone, prioFromDue, mondayISO, daysUntil, PRIO_RANK, prioStyle, dueTone, fmtDue, DifDots, getRoutineWeek, DAYNAMES, dayNum, dateLabel, repeatLabel, REPEAT_TONE, difStyle, weekRangeLabel } from './core'
 import { cmpRoadmap, cmpFeature } from '@/lib/ordenRoadmap'
+import { FiltrosPlan } from './ui'
 import { dayPlanFor, dayPlansOf, estMinForDay, relocateDayPlan, applyPlanStatus, isMultiDay, planKey, doneOnDay, difForDay } from './planDia'
 import { type Epica, type EpicaTask } from '@/lib/supabase'
 import { useState, useRef } from 'react'
@@ -235,10 +236,7 @@ export function useVistaSemana(datos: EpicasDatos, acciones: AccionesTarea, fila
             <option value="feature">Feature › iniciativa</option>
           </select>
         )}
-        {([['todas', 'Todas'], ['alta', 'Alta'], ['vencidas', 'Vencidas'], ['avance', 'Con avance'], ['estancada', '🐌 Estancadas'], ['multidia', '⧗ Varios días'], ['arrastre', '⏳ Anteriores']] as [typeof planFilter, string][]).map(([k, label]) => {
-          const on = planFilter === k
-          return <button key={k} onClick={() => setPlanFilter(k)} style={{ cursor: 'pointer', borderRadius: 99, padding: '4px 10px', fontSize: 11, fontWeight: 600, border: on ? '1px solid #10233F' : '1px solid rgba(15,35,64,0.12)', background: on ? '#10233F' : '#fff', color: on ? '#fff' : 'rgba(20,35,61,0.55)' }}>{label}</button>
-        })}
+        <FiltrosPlan value={planFilter} onChange={setPlanFilter} />
         <span style={{ width: 1, height: 18, background: 'rgba(15,35,64,0.12)' }} />
         {/* Filtro por épica */}
         {/* Sólo lista las épicas con tareas ESTA semana (o "sin épicas" si no hay ninguna) */}
@@ -855,10 +853,7 @@ export function useVistaSemana(datos: EpicasDatos, acciones: AccionesTarea, fila
             <option value="feature">Feature › iniciativa</option>
           </select>
         )}
-        {([['todas', 'Todas'], ['alta', 'Alta'], ['vencidas', 'Vencidas'], ['avance', 'Con avance'], ['estancada', '🐌 Estancadas'], ['multidia', '⧗ Varios días'], ['arrastre', '⏳ Anteriores']] as [typeof planFilter, string][]).map(([k, label]) => {
-          const on = planFilter === k
-          return <button key={k} onClick={() => setPlanFilter(k)} style={{ cursor: 'pointer', borderRadius: 99, padding: '4px 10px', fontSize: 11, fontWeight: 600, border: on ? '1px solid #10233F' : '1px solid rgba(15,35,64,0.12)', background: on ? '#10233F' : '#fff', color: on ? '#fff' : 'rgba(20,35,61,0.55)' }}>{label}</button>
-        })}
+        <FiltrosPlan value={planFilter} onChange={setPlanFilter} />
         <span style={{ width: 1, height: 18, background: 'rgba(15,35,64,0.12)' }} />
         {renderEpicaChips(horizonEpics, effEpica)}
         <select value={weekDif} onChange={e => setWeekDif(e.target.value as typeof weekDif)} title="Filtrar por dificultad" style={{ cursor: 'pointer', border: '1px solid rgba(15,35,64,0.14)', borderRadius: 8, padding: '4px 8px', fontSize: 11, fontWeight: 600, color: weekDif !== 'todas' ? '#10233F' : 'rgba(20,35,61,0.6)', background: '#fff', outline: 'none' }}>
