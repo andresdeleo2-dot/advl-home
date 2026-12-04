@@ -23,7 +23,15 @@ export type HistoryRow = { date: string; name: string; area: Area; start: number
 
 /** Tarea de Épicas (o actividad libre) agendada para HOY a una hora concreta. Al llegar
  *  la hora, la app pregunta si la quieres iniciar. Vive sólo en el estado de Tiempo. */
-export type ScheduledBlock = { id: string; name: string; area: Area; start: number; dur: number; date?: string; epicaId?: string; taskId?: string; started?: boolean }
+export type ScheduledBlock = { id: string; name: string; area: Area; start: number; dur: number; date?: string; epicaId?: string; taskId?: string; started?: boolean
+  /** Lo acomodó «Armar mi día» (se puede volver a acomodar). Si lo mueves o estiras tú, deja de serlo. */
+  auto?: boolean
+  /** Línea del presupuesto a la que pertenece ('tarea:<id>' | 'rutina:<epicaId>:<idx>' | 'espera'). */
+  key?: string
+  /** Por qué quedó a esa hora («en tu mejor hora»…). */
+  why?: string
+  /** Si es una rutina de Épicas: al terminarla marca su día. */
+  routineRef?: { epicaId: string; rIdx: number } }
 
 /** Chips de día en el orden L M X J V S D con su índice getDay(). */
 export const DOW_CHIPS: { lbl: string; i: number }[] = [
@@ -50,6 +58,10 @@ export type AppData = {
   mit?: { date: string; ids: string[] }   // "lo más importante hoy": hasta 3 tareas foco del día
   backToTasks?: string[]   // claves `${fecha}·${taskId}` que el usuario devolvió a la lista pese a tener tiempo
   focusGoal?: number       // meta diaria de trabajo profundo en minutos (área Trabajo); 0/ausente = sin meta
+  autoPlan?: boolean       // «Armar mi día» solo: hoy al abrir y mañana desde la tarde (ausente = sí)
+  armed?: string[]         // días que ya se armaron (solos o con el botón): no se vuelven a armar solos
+  capacity?: number        // tu ritmo de trabajo al día en minutos (ausente/0 = lo aprende de tu historial)
+  workStart?: number       // a qué hora empiezas a trabajar (ausente = lo aprende de tu historial)
   sessionEnd?: number      // ms de la ÚLTIMA vez que se cerró una sesión (tombstone): si es más nuevo que
                            // el startedAt de una sesión local, esa sesión ya terminó en otra pestaña/dispositivo
                            // → no la conserves (evita doble registro y "resurrección" del cronómetro)

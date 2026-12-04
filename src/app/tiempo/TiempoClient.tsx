@@ -14,6 +14,8 @@ import HoraInicioInput from '@/components/HoraInicioInput'
 import type { Epica, EpicaTask, EpicaSubtask, EpicaTaskLink, EpicaTaskComment, EpicaProgressEntry, EpicaMilestone, EpicaRoutine, EpicaLink, EpicaFeature } from '@/lib/supabase'
 import { taskStyle, fmtDue, safeUrl, uid, isoToLocalInput, cap, typeColor, completeRecurring, hexA, calcCalibration, effCalFactor, PersonaPicker, obsidianHeredadas, linkTarget, isObsidianUrl, type PersonaOpt } from '@/components/epicas/core'
 import PersonaExpediente from '@/components/PersonaExpediente'
+import { armarDia, capacidadAprendida, curvaEnergia, inicioAprendido, minutosTarea, puntajeTarea, cabezaTarea, minutosRutina, rutinaCubierta, registrosSospechosos, huecosLibres, normal, type PresItem } from '@/lib/presupuesto'
+import { PresupuestoDia, HoyAhora, GuardiaSesion, RegistrosSospechosos, PRES_CSS, pendienteLinea, type PresLinea, type PresSug, type PresResumen, type PresFijo, type AhoraBloque } from './Presupuesto'
 import type { Persona, Vida } from '@/lib/persona-card'
 
 // Paleta para el color auto-asignado de un Feature nuevo (misma paleta que EpicasDashboard).
@@ -114,7 +116,7 @@ const dayIdxMon = (s: string) => { const [y, m, d] = s.split('-').map(Number); r
 export default function TiempoClient() {
   const [now, setNow] = useState(0)
   const [view, setView] = useState<'plan' | 'hoy' | 'semana' | 'rutina' | 'historial'>('plan')   // abre en Planificador por defecto
-  const [hoyPanel, setHoyPanel] = useState<'both' | 'resumen' | 'tareas'>('both')   // vista Hoy: ambos paneles, o uno maximizado
+  const [hoyPanel, setHoyPanel] = useState<'both' | 'resumen' | 'tareas'>('tareas')   // vista Hoy: ambos paneles, o uno maximizado
   const [dayCloseT, setDayCloseT] = useState(false)                    // modal "Cerrar el día" (retro del día, igual que en Épicas)
   const [dcShowAllT, setDcShowAllT] = useState(false)                  // "ver todas" las tareas sin tocar en el cierre
   const [dcCloseT, setDcCloseT] = useState(false)                      // en el cierre: mostrando el selector "mover pendientes a…"
@@ -135,11 +137,13 @@ export default function TiempoClient() {
   const [loaded, setLoaded] = useState(false)
   const [allTasks, setAllTasks] = useState<TodayTask[] | null>(null)   // null = cargando; TODAS las tareas abiertas
   const [taskDay, setTaskDay] = useState(iso(new Date()))              // día que se está viendo/planeando
-  const [planDay, setPlanDay] = useState(iso(new Date()))              // día que se planifica en el Planificador
+  // Día que se planifica. Desde las 6 pm abre en MAÑANA: el día se arma desde la víspera.
+  const [planDay, setPlanDay] = useState(() => { const d = new Date(); return d.getHours() >= 18 ? iso(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) : iso(d) })
   const [chainDrag, setChainDrag] = useState(true)                     // al mover un bloque, recorrer los siguientes (arrastre en cadena)
   const [planSel, setPlanSel] = useState<Set<string>>(new Set())       // bloques elegidos: al mover en cadena SOLO estos se recorren (vacío = todos los siguientes)
-  const [epicasList, setEpicasList] = useState<{ id: string; name: string; color: string; kpis: EpicaMilestone[]; routines: EpicaRoutine[]; links: EpicaLink[]; features: EpicaFeature[] }[]>([])
+  const [epicasList, setEpicasList] = useState<{ id: string; name: string; color: string; status?: string; kpis: EpicaMilestone[]; routines: EpicaRoutine[]; links: EpicaLink[]; features: EpicaFeature[] }[]>([])
   const [meetings, setMeetings] = useState<Meeting[]>([])
+  const [meetingsOk, setMeetingsOk] = useState(false)   // ya respondió el calendario (bien o mal): «Armar solo» espera a saber tus juntas
   const [selTaskId, setSelTaskId] = useState<string | null>(null)
   const [waitPickId, setWaitPickId] = useState<string | null>(null)   // fila "en espera" con el selector de "qué esperas" abierto
   const [waitSince, setWaitSince] = useState<Record<string, string>>({}) // taskId → fecha en que se marcó "en espera" (para "llevas N días esperando")
@@ -312,7 +316,16 @@ export default function TiempoClient() {
   useEffect(() => {
     try {
       const v = localStorage.getItem('tiempo.vista.v1')
-      if (v && ['plan', 'hoy', 'semana', 'rutina', 'historial'].includes(v) && !new URLSearchParams(window.location.search).get('start')) setView(v as typeof view)
+      const qs = new URLSearchParams(window.location.search)
+      if (v && ['plan', 'hoy', 'semana', 'rutina', 'historial'].includes(v) && !qs.get('start')) setView(v as typeof view)
+      // ?plan=manana|hoy (aviso de la noche, «Armar mañana»): abre el Plan en ese día.
+      const pq = qs.get('plan')
+      if (pq === 'manana' || pq === 'hoy') {
+        const d = new Date()
+        setPlanDay(pq === 'manana' ? iso(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) : iso(d))
+        setView('plan')
+        window.history.replaceState({}, '', '/tiempo')
+      }
     } catch {}
   }, [])   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { try { localStorage.setItem('tiempo.vista.v1', view) } catch {} }, [view])
@@ -397,9 +410,9 @@ export default function TiempoClient() {
       if (!j.ok) { setTasksError(true); setAllTasks(a => a || []); return }
       setResumenReady(!!j.resumenReady); setRemindReady(!!j.remindReady); setComentariosReady(!!j.comentariosReady); estMinReadyRef.current = !!j.estMinReady; waitingReadyRef.current = !!j.waitingReady; featuresReadyRef.current = !!j.featuresReady; personaReadyRef.current = !!j.personaReady; blockedByReadyRef.current = !!j.blockedByReady; iniciativaIdReadyRef.current = !!j.iniciativaIdReady
       const out: TodayTask[] = []
-      const epList: { id: string; name: string; color: string; kpis: EpicaMilestone[]; routines: EpicaRoutine[]; links: EpicaLink[]; features: EpicaFeature[] }[] = []
+      const epList: { id: string; name: string; color: string; status?: string; kpis: EpicaMilestone[]; routines: EpicaRoutine[]; links: EpicaLink[]; features: EpicaFeature[] }[] = []
       for (const e of j.data as Epica[]) {
-        if (!e.archived) epList.push({ id: e.id, name: e.name, color: e.color || '#b4653a', kpis: e.kpis || [], routines: e.routines || [], links: e.links || [], features: e.features || [] })
+        if (!e.archived) epList.push({ id: e.id, name: e.name, color: e.color || '#b4653a', status: e.status, kpis: e.kpis || [], routines: e.routines || [], links: e.links || [], features: e.features || [] })
         // Guardamos TODAS (incl. Terminadas) para poder reabrir sin perder datos; la lista
         // del día ya las oculta por estado (useMemo `tasks`).
         for (const t of e.tasks || []) {
@@ -425,7 +438,7 @@ export default function TiempoClient() {
         out.push({ id: e.id, name: e.title || 'Reunión', start, dur, date: iso(new Date(e.start)), location: e.location, description: e.description, htmlLink: e.htmlLink, hangoutLink: e.hangoutLink })
       }
       setMeetings(out)
-    }).catch(() => {})
+    }).catch(() => {}).finally(() => setMeetingsOk(true))
   }, [])
   useEffect(() => { loadMeetings() }, [loadMeetings])
   // Mientras un editor (tarea/registro/agendar) o el MODO FOCO está abierto NO refrescamos: si no,
@@ -1625,13 +1638,15 @@ export default function TiempoClient() {
   }
   // Cierra el bloque en curso: lo registra en el día y, si es una tarea de Épicas,
   // le SUMA el tiempo invertido (entra a la bitácora de avances). markDone la cierra.
-  const finish = (markDone = false) => {
+  // `hastaMin` = minutos que de verdad trabajaste (cronómetro olvidado: «Registrar hasta ahí»).
+  const finish = (markDone = false, hastaMin?: number) => {
     const s = data.session; if (!s || notSynced()) return
-    const elapsed = Math.max(1, Math.round(sessionElapsed(s, now)))
+    const corregido = hastaMin != null && hastaMin > 0
+    const elapsed = corregido ? Math.max(1, Math.min(Math.round(sessionElapsed(s, now)), Math.round(hastaMin!))) : Math.max(1, Math.round(sessionElapsed(s, now)))
     const today = iso(new Date())
     // Cronómetro olvidado: una sola sesión de >8h casi siempre quedó corriendo (p. ej. toda la
     // noche). Avisa antes de registrar semejante bloque; si cancelas, se descarta (no se registra).
-    if (elapsed > 480 && !window.confirm(`Llevas ${hm(elapsed)} en «${s.name}». Parece que el cronómetro se quedó corriendo (¿toda la noche?). ¿Registrar TODO ese tiempo como trabajado?\n\nAceptar = registrarlo · Cancelar = descartarlo sin registrar.`)) {
+    if (!corregido && elapsed > 480 && !window.confirm(`Llevas ${hm(elapsed)} en «${s.name}». Parece que el cronómetro se quedó corriendo (¿toda la noche?). ¿Registrar TODO ese tiempo como trabajado?\n\nAceptar = registrarlo · Cancelar = descartarlo sin registrar.`)) {
       save({ session: null, sessionEnd: Date.now() }); showUndo(`Descarté «${s.name}» sin registrar`, () => save({ session: s }))
       return
     }
@@ -1646,7 +1661,7 @@ export default function TiempoClient() {
     const openStart = s.segAt ?? s.startedAt
     const allSegs: [number, number][] = [...(s.segs || []), ...(s.pausedAt == null && openStart != null ? [[openStart, Date.now()] as [number, number]] : [])]
     const rawSegs = (s.segs && s.segs.length) ? allSegs.map(([a, b]) => [toMin(a), toMin(b)] as [number, number]) : []
-    const segments = rawSegs.length && rawSegs.every(([a, b]) => b > a) ? rawSegs : undefined   // omite si alguno cruza medianoche
+    const segments = !corregido && rawSegs.length && rawSegs.every(([a, b]) => b > a) ? rawSegs : undefined   // omite si alguno cruza medianoche (o si corregiste la hora de fin)
     const entry: HistoryRow = { date: entryDay, name: s.name, area: s.area, start: startMin, dur: elapsed, done: s.taskId ? markDone : true, ...(segments ? { segments } : {}), ...(s.taskId ? { epicaId: s.epicaId, taskId: s.taskId, logId } : {}), ...(s.routineRef ? { routineRef: s.routineRef } : {}) }
     // Cruzó la medianoche: lo de antes de las 12 queda en el día en que empezó y el resto en hoy (antes todo
     // caía en ayer: la meta y el «trabajado» de hoy no lo veían y la línea de ayer se dibujaba pasadas las 24:00).
@@ -2057,7 +2072,7 @@ export default function TiempoClient() {
   const startScheduled = (s: ScheduledBlock) => {
     // NO cambia de vista y NO borra el agendado: lo marca `started` para conservarlo como el PLAN
     // (carril derecho del Planificador) y poder comparar plan vs real. La sesión sale como popup/banda.
-    if (beginSession({ name: s.name, area: s.area, start: Math.round(now), dur: s.dur, ...(s.taskId ? { epicaId: s.epicaId, taskId: s.taskId } : {}) }, { scheduled: (data.scheduled || []).map(x => x.id === s.id ? { ...x, started: true } : x) })) {
+    if (beginSession({ name: s.name, area: s.area, start: Math.round(now), dur: s.dur, ...(s.taskId ? { epicaId: s.epicaId, taskId: s.taskId } : {}), ...(s.routineRef ? { routineRef: s.routineRef } : {}) }, { scheduled: (data.scheduled || []).map(x => x.id === s.id ? { ...x, started: true } : x) })) {
       setPromptedSched(p => { const n = new Set(p); n.add(s.id); return n })
     }
   }
@@ -2071,7 +2086,7 @@ export default function TiempoClient() {
   const areaOptions = (Object.keys(AREAS) as Area[]).filter(k => k !== 'sueno').map(k => ({ id: k, label: AREAS[k].label }))
   const bed = data.bed, sleepGoal = data.sleep
 
-  const tabs: [typeof view, string][] = [['plan', 'Planificador'], ['hoy', 'Hoy'], ['semana', 'Semana'], ['rutina', 'Mi rutina'], ['historial', 'Historial']]
+  const tabs: [typeof view, string, string][] = [['plan', 'Plan', '✦'], ['hoy', 'Hoy', '◉'], ['semana', 'Semana', '▦'], ['historial', 'Historial', '◔'], ['rutina', 'Mi rutina', '⚙']]
 
   // ── Planificador: helpers de agendado (fecha = día que se planifica) ───
   // save() poda los agendados de días pasados, así que agendar en el pasado se descartaría solo:
@@ -2104,8 +2119,9 @@ export default function TiempoClient() {
   }
   // Rutinas diarias de Épicas (hábitos) para planificar en el Planificador.
   const planRoutines = epicasList.flatMap(e => (e.routines || []).map((r, i) => ({ name: r.t, epicaName: e.name, color: e.color, epicaId: e.id, rIdx: i, estMin: r.estMin })))
+  // Si lo mueves o lo estiras tú, el bloque deja de ser «acomodado» (Armar mi día ya no lo mueve).
   const planPatch = (id: string, patch: Partial<ScheduledBlock>) =>
-    save({ scheduled: (data.scheduled || []).map(s => s.id === id ? { ...s, ...patch } : s) })
+    save({ scheduled: (data.scheduled || []).map(s => s.id === id ? { ...s, ...patch, ...((patch.start != null || patch.dur != null) ? { auto: false } : {}) } : s) })
   // Duplica un bloque agendado (misma tarea/actividad, otra hora el mismo día) para trabajarla 2+ veces.
   // Lo coloca justo después del original; luego lo puedes arrastrar a la hora que quieras.
   const planClone = (id: string) => {
@@ -2124,11 +2140,11 @@ export default function TiempoClient() {
     const oldStart = moved.start
     const useSel = planSel.size > 0   // si hay bloques elegidos, SOLO esos se recorren; si no, todos los siguientes
     save({ scheduled: list.map(s => {
-      if (s.id === id) return { ...s, start: newStart }
+      if (s.id === id) return { ...s, start: newStart, auto: false }
       if (!chain) return s
       const sameDay = (s.date || planDay) === (moved.date || planDay)
       const follows = useSel ? planSel.has(s.id) : s.start >= oldStart
-      if (follows && sameDay) return { ...s, start: Math.max(0, s.start + delta) }
+      if (follows && sameDay) return { ...s, start: Math.max(0, s.start + delta), auto: false }
       return s
     }) })
   }
@@ -2150,6 +2166,340 @@ export default function TiempoClient() {
       if (toStart <= 1 && toStart > -3 && !meetNotified.current.has(k0)) { meetNotified.current.add(k0); beep(); notify('Empieza tu junta', `${m.name} · ${clock(m.start)}–${clock(m.start + m.dur)}`) }
     }
   }, [now, meetings])
+
+  // ── Presupuesto del día («Armar mi día») ──────────────────────────────────────────
+  // Horas libres (de que sueles empezar a que duermes, sin juntas ni rutina protegida) repartidas
+  // entre lo del día según prioridad y estimado; la lógica pura está en src/lib/presupuesto.ts.
+  const wakeMin = (data.bed + data.sleep) % 1440
+  const presInicioInfo = useMemo(() => (data.workStart && data.workStart > 0) ? { min: data.workStart, dias: 99 } : inicioAprendido(data.history, iso(new Date()), wakeMin), [data.history, data.workStart, wakeMin])
+  const presInicio = presInicioInfo.min
+  const presCap = useMemo(() => (data.capacity && data.capacity > 0) ? { min: data.capacity, dias: 99 } : capacidadAprendida(data.history, iso(new Date())), [data.history, data.capacity])
+  const presEnergia = useMemo(() => curvaEnergia(data.history, energyLearned), [data.history, energyLearned])
+  const [armando, setArmando] = useState(false)
+  const capT = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+  const etiquetaDia = (day: string) => { const t0 = iso(new Date()); return day === t0 ? 'hoy' : day === addDaysISO(t0, 1) ? 'mañana' : day === addDaysISO(t0, -1) ? 'ayer' : 'el ' + longDayOf(day) }
+
+  const calcPres = (day: string) => {
+    const t0 = iso(new Date())
+    const isToday = day === t0, isPast = day < t0
+    const nowM = Math.round(now)
+    const dow = new Date(day + 'T12:00:00').getDay()
+    const blocksDay = data.blocks.filter(b => blockActiveOn(b, dow))
+    const meetDay = meetings.filter(m => m.date === day)
+    const fijos: PresFijo[] = [
+      ...meetDay.map(m => ({ name: m.name, start: m.start, dur: m.dur, kind: 'junta' as const })),
+      ...blocksDay.map(b => ({ name: b.name, start: b.start, dur: b.dur, kind: 'rutina' as const })),
+    ]
+    const fixedAll = fijos.map(f => ({ start: f.start, end: f.start + f.dur }))
+    const schedDay = (data.scheduled || []).filter(s => (s.date || t0) === day)
+    const histDay = data.history.filter(h => h.date === day && h.area !== 'sueno')
+    const sess = isToday ? data.session : null
+    const epById = new Map(epicasList.map(e => [e.id, e]))
+    const mitIds = new Set(data.mit && data.mit.date === day ? data.mit.ids : [])
+    const cal = (dif?: string) => effCalFactor(calibration, dif)
+    const lineas: PresLinea[] = []
+    const items: PresItem[] = []
+    const usados = new Set<string>()
+    const slotsOf = (pred: (s: ScheduledBlock) => boolean) => schedDay.filter(pred).map(s => { usados.add(s.id); return { id: s.id, start: s.start, dur: s.dur, auto: !!s.auto, started: !!s.started, why: s.why } })
+    const fijoMin = (slots: PresLinea['slots']) => slots.filter(x => !x.auto || x.started).reduce((a, x) => a + x.dur, 0)
+    const realTask = (tid: string) => histDay.filter(h => h.taskId === tid).reduce((a, h) => a + h.dur, 0) + (sess && sess.taskId === tid ? sessElapsed : 0)
+    // 1) Tareas del día (las en espera van juntas en «Revisar lo que esperas»).
+    for (const tt of allTasks || []) {
+      const t = tt.task
+      if (!t.id || t.status === 'Archivada') continue
+      const enDia = taskOnDay(t, day) || recurringDueToday(t, day)
+      const conBloque = schedDay.some(s => s.taskId === t.id)
+      const real = realTask(t.id)
+      if (!enDia && !conBloque && real <= 0) continue
+      if (t.status === 'Esperando' && !conBloque && real <= 0) continue
+      const done = t.status === 'Terminada' || dayPlanDoneT(t, day) || (!!t.repeat && (t.repeatDone || []).includes(day))
+      const ep = epById.get(tt.epicaId)
+      const est = minutosTarea(t, day, cal)
+      const sc = puntajeTarea(t, { day, today: t0, epicStatus: ep?.status, mit: mitIds.has(t.id) })
+      const key = 'tarea:' + t.id
+      const slots = slotsOf(s => s.taskId === t.id)
+      lineas.push({ key, kind: 'tarea', name: t.t || 'Tarea', sub: tt.epicaName, color: tt.color, min: est.min, fuente: est.fuente, why: sc.why, slots, real, running: !!sess && sess.taskId === t.id, done, editable: estMinReadyRef.current, movable: !t.repeat && (t.dayPlans || []).length <= 1, taskId: t.id, epicaId: tt.epicaId })
+      if (!done && t.status !== 'Esperando') {
+        const need = est.min - (isToday ? real : 0) - fijoMin(slots)
+        if (need >= 5) items.push({ key, kind: 'tarea', name: t.t || 'Tarea', min: Math.max(15, Math.ceil(need / 5) * 5), score: sc.score, deep: cabezaTarea(t, day, est.min) })
+      }
+    }
+    // 2) Rutinas de Épicas (hábitos). Las de épicas en pausa no entran; las que ya cubre tu rutina
+    //    protegida (p. ej. Ejercicio) tampoco; las que marcaste «sin tiempo» quedan abajo para dárselo.
+    const fijosNombres = blocksDay.map(b => b.name)
+    const monday = mondayOfISO(day), di = dayIdxMon(day)
+    const sinTiempo: { name: string; key: string }[] = []
+    for (const e of epicasList) {
+      if (e.status === 'En pausa') continue
+      ;(e.routines || []).forEach((r, rIdx) => {
+        if (!r.t || rutinaCubierta(r.t, fijosNombres)) return
+        const key = `rutina:${e.id}:${rIdx}`
+        const slots = slotsOf(s => s.key === key || (!!s.routineRef && s.routineRef.epicaId === e.id && s.routineRef.rIdx === rIdx))
+        const esEsta = (h: { routineRef?: { epicaId: string; rIdx: number }; taskId?: string; name: string }) => h.routineRef ? (h.routineRef.epicaId === e.id && h.routineRef.rIdx === rIdx) : (!h.taskId && normal(h.name) === normal(r.t))
+        const corriendo = !!sess && esEsta(sess)
+        const real = histDay.filter(esEsta).reduce((a, h) => a + h.dur, 0) + (corriendo ? sessElapsed : 0)
+        const m = minutosRutina(r)
+        if (m <= 0 && !slots.length && real <= 0) { sinTiempo.push({ name: r.t, key }); return }
+        const hecho = !!(r.weeks && r.weeks[monday] && r.weeks[monday][di])
+        lineas.push({ key, kind: 'rutina', name: r.t, sub: `rutina · ${e.name}`, color: e.color, min: m, fuente: typeof r.estMin === 'number' ? 'tu tiempo para esta rutina' : 'sin tiempo definido: 20 min', why: [], slots, real, running: corriendo, done: hecho, editable: true, movable: false, rutina: { epicaId: e.id, rIdx } })
+        if (!hecho && m > 0) { const need = m - (isToday ? real : 0) - fijoMin(slots); if (need >= 5) items.push({ key, kind: 'rutina', name: r.t, min: Math.ceil(need / 5) * 5, score: 16, deep: 0.35 }) }
+      })
+    }
+    // 3) Revisar lo que esperas (correos, respuestas, llamadas): un bloque corto temprano.
+    const enEspera = (allTasks || []).filter(tt => tt.task.status === 'Esperando')
+    if (enEspera.length && !isPast) {
+      const key = 'espera'
+      const slots = slotsOf(s => s.key === key)
+      const m = enEspera.length >= 6 ? 30 : 15
+      const esEsta = (n: string) => n.startsWith('Revisar lo que esperas')
+      const corriendo = !!sess && esEsta(sess.name)
+      const real = histDay.filter(h => esEsta(h.name)).reduce((a, h) => a + h.dur, 0) + (corriendo ? sessElapsed : 0)
+      lineas.push({ key, kind: 'espera', name: `Revisar lo que esperas (${enEspera.length})`, sub: enEspera.slice(0, 3).map(x => x.task.t).join(' · '), color: '#8b8379', min: m, why: [], slots, real, running: corriendo, done: real >= m && !corriendo, editable: false, movable: false })
+      if (real < m && !slots.some(x => !x.auto || x.started)) items.push({ key, kind: 'espera', name: 'Revisar lo que esperas', min: m, score: 15, deep: 0.2, early: true })
+    }
+    // 4) Lo demás que ya tiene hora en el plan (actividades libres o tareas de otro día).
+    for (const s of schedDay) {
+      if (usados.has(s.id)) continue
+      const tt = s.taskId ? (allTasks || []).find(x => x.task.id === s.taskId) : undefined
+      const key = s.key || (s.taskId ? 'tarea:' + s.taskId : 'libre:' + s.name)
+      const slot = { id: s.id, start: s.start, dur: s.dur, auto: !!s.auto, started: !!s.started, why: s.why }
+      const ex = lineas.find(l => l.key === key)
+      if (ex) { ex.slots.push(slot); if (ex.kind === 'libre') ex.min += s.dur; continue }
+      const real = s.taskId ? realTask(s.taskId) : histDay.filter(h => !h.taskId && h.name === s.name).reduce((a, h) => a + h.dur, 0)
+      lineas.push({ key, kind: 'libre', name: s.name, sub: tt ? tt.epicaName : (AREAS[s.area]?.label || 'actividad'), color: tt?.color || AREAS[s.area]?.color || '#8b8379', min: s.dur, why: [], slots: [slot], real, running: !!sess && (s.taskId ? sess.taskId === s.taskId : sess.name === s.name), done: tt ? tt.task.status === 'Terminada' : false, editable: false, movable: false, taskId: s.taskId, epicaId: s.epicaId })
+    }
+    // Libre del día y de aquí a dormir.
+    const to = data.bed > presInicio ? data.bed : 1440
+    const libreDe = (from: number) => huecosLibres(from, to, fixedAll).reduce((a, [s, e]) => a + e - s, 0)
+    const libre = libreDe(presInicio)
+    const libreAhora = isToday ? libreDe(Math.max(presInicio, Math.ceil(nowM / 5) * 5)) : undefined
+    // Puedes adelantar: atrasadas primero y luego lo que sigue de tus épicas en curso.
+    const sug: PresSug[] = []
+    if (!isPast) {
+      const enLinea = new Set(lineas.map(l => l.taskId).filter(Boolean) as string[])
+      const cands = (allTasks || []).filter(tt => {
+        const t = tt.task
+        if (!t.id || enLinea.has(t.id) || t.repeat) return false
+        if (t.status === 'Terminada' || t.status === 'Archivada' || t.status === 'Esperando') return false
+        const ep = epById.get(tt.epicaId)
+        if (!ep) return false
+        if (isDateStr(t.plan) && t.plan! < day) return true   // atrasada
+        if (ep.name === 'General' || ep.name === 'Del diario') return false
+        if (!(ep.status === 'En curso' || ep.status === 'En riesgo')) return false
+        return !t.plan || t.plan > day
+      }).map(tt => {
+        const sc = puntajeTarea(tt.task, { day, today: t0, epicStatus: epById.get(tt.epicaId)?.status })
+        const lejos = isDateStr(tt.task.plan) && tt.task.plan! > day ? Math.min(12, Math.round((new Date(tt.task.plan! + 'T12:00:00').getTime() - new Date(day + 'T12:00:00').getTime()) / 86400000)) : 0
+        return { tt, sc, v: sc.score - lejos }
+      })
+      cands.sort((a, b) => (b.v - a.v) || ((a.tt.task.planOrder ?? 1e9) - (b.tt.task.planOrder ?? 1e9)))
+      for (const { tt, sc } of cands.slice(0, 6)) sug.push({ key: 'sug:' + tt.task.id, name: tt.task.t || 'Tarea', sub: tt.epicaName, color: tt.color, min: minutosTarea(tt.task, day, cal).min, why: sc.why, taskId: tt.task.id!, epicaId: tt.epicaId })
+    }
+    const resumen: PresResumen = {
+      day, titulo: isToday ? 'Hoy' : day === addDaysISO(t0, 1) ? 'Mañana' : capT(longDayOf(day)), label: etiquetaDia(day),
+      isToday, isPast, inicio: presInicio, bed: data.bed, libre, libreAhora, capacidad: presCap.min, capDias: presCap.dias,
+      fijos, nAuto: schedDay.filter(s => s.auto && !s.started).length, sinTiempo,
+    }
+    return { resumen, lineas, items, sug, fixedAll, to, schedDay }
+  }
+  const nowMinute = Math.floor(now)
+  const presPlan = useMemo(() => calcPres(planDay), [planDay, allTasks, data.scheduled, data.history, data.session, data.blocks, data.mit, data.bed, meetings, epicasList, presInicio, presCap, nowMinute, sessElapsed, calibration])   // eslint-disable-line react-hooks/exhaustive-deps
+  const presHoy = useMemo(() => calcPres(today), [today, allTasks, data.scheduled, data.history, data.session, data.blocks, data.mit, data.bed, meetings, epicasList, presInicio, presCap, nowMinute, sessElapsed, calibration])   // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Arma (o vuelve a acomodar) un día. Lo que acomodaste tú no se mueve; lo que acomodé yo se rehace.
+   *  `over` cambia lo que le toca a una línea; `extra` agrega algo que aún no llega al estado. */
+  const armarT = (day: string, opts: { over?: Record<string, number>; extra?: { item: PresItem; name: string; taskId?: string; epicaId?: string }[]; solo?: boolean; motivo?: string } = {}) => {
+    const P = calcPres(day)
+    if (P.resumen.isPast) return
+    const t0 = iso(new Date()), isToday = day === t0, nowM = Math.round(now)
+    const items = [...P.items, ...(opts.extra || []).map(x => x.item)]
+      .map(it => (opts.over && opts.over[it.key] != null) ? { ...it, min: opts.over[it.key] } : it)
+      .filter(it => it.min > 0)
+    const cur = dataRef.current.scheduled || []
+    const delDia = cur.filter(s => (s.date || t0) === day)
+    const quedan = delDia.filter(s => !s.auto || s.started)
+    const viejos = delDia.filter(s => s.auto && !s.started)
+    const fixed = [...P.fixedAll, ...quedan.map(s => ({ start: s.start, end: s.start + s.dur }))]
+    let from = P.resumen.inicio
+    if (isToday) {
+      from = Math.max(from, Math.ceil((nowM + 5) / 5) * 5)
+      const s = dataRef.current.session
+      if (s && s.pausedAt == null && s.dur > 0) from = Math.max(from, Math.ceil((sessStartMin + s.dur) / 5) * 5)
+    }
+    setArmando(true)
+    const out = armarDia({ from, to: P.to, fixed, items, energy: presEnergia, capacity: presCap.min })
+    const lineBy = new Map(P.lineas.map(l => [l.key, l]))
+    const extraBy = new Map((opts.extra || []).map(x => [x.item.key, x]))
+    const nuevos: ScheduledBlock[] = out.blocks.map(b => {
+      const l = lineBy.get(b.key), x = extraBy.get(b.key)
+      const taskId = l?.taskId || x?.taskId, epicaId = l?.epicaId || x?.epicaId
+      return { id: `auto-${day}-${b.key}-${b.start}`, name: l?.kind === 'espera' ? 'Revisar lo que esperas' : (l?.name || x?.name || 'Bloque'), area: 'trabajo' as Area, start: b.start, dur: b.dur, date: day, auto: true, key: b.key, why: b.why, ...(taskId ? { taskId, epicaId } : {}), ...(l?.rutina ? { routineRef: l.rutina } : {}) }
+    })
+    const armed = Array.from(new Set([...(dataRef.current.armed || []).filter(d => d >= addDaysISO(t0, -7)), day]))
+    save({ scheduled: [...cur.filter(s => (s.date || t0) !== day), ...quedan, ...nuevos], armed })
+    setTimeout(() => setArmando(false), 350)
+    const total = nuevos.reduce((a, s) => a + s.dur, 0)
+    const noCupo = out.left.reduce((a, l) => a + l.min, 0)
+    const quien = isToday ? 'tu día' : etiquetaDia(day)
+    if (!nuevos.length) { if (!opts.solo) showUndo(items.length ? `No encontré espacio libre ${isToday ? 'en lo que queda de hoy' : 'ese día'}` : 'No hay nada que acomodar', () => {}); return }
+    const ids = new Set(nuevos.map(n => n.id))
+    showUndo(`✨ ${opts.motivo || (opts.solo ? 'Armé solo' : 'Armé')} ${quien}: ${nuevos.length} bloque${nuevos.length === 1 ? '' : 's'} · ${hm(total)}${noCupo ? ` · ${hm(noCupo)} no cupieron` : ''}`, () => {
+      const ahora = (dataRef.current.scheduled || []).filter(s => !ids.has(s.id))
+      save({ scheduled: [...ahora, ...viejos.filter(v => !ahora.some(a => a.id === v.id))] })
+    })
+  }
+  const limpiarAutoT = (day: string) => {
+    const t0 = iso(new Date())
+    const cur = dataRef.current.scheduled || []
+    const quitar = cur.filter(s => (s.date || t0) === day && s.auto && !s.started)
+    if (!quitar.length) return
+    save({ scheduled: cur.filter(s => !quitar.includes(s)) })
+    showUndo(`Quité ${quitar.length} bloque${quitar.length === 1 ? '' : 's'} que había acomodado`, () => save({ scheduled: [...(dataRef.current.scheduled || []), ...quitar.filter(q => !(dataRef.current.scheduled || []).some(x => x.id === q.id))] }))
+  }
+  // Tiempo de una rutina (se guarda en la épica: «sin tiempo» = 0).
+  const setRoutineEstMin = (epicaId: string, rIdx: number, min: number) => {
+    const ep = epicasList.find(e => e.id === epicaId); if (!ep) return
+    const routines = ep.routines.map((r, i) => i === rIdx ? { ...r, estMin: Math.max(0, Math.round(min)) } : r)
+    setEpicasList(prev => prev.map(e => e.id === epicaId ? { ...e, routines } : e))
+    fetch(`/api/epicas/${epicaId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ routines }) })
+      .then(async r => { if (!r.ok) { const t = await r.text().catch(() => ''); throw new Error('rutina ' + r.status + ' ' + t.slice(0, 140)) } })
+      .catch(e => { setSaveErr(true); setSaveErrMsg(String(e?.message || e).slice(0, 180)); console.error('[tiempo] tiempo de rutina falló:', e) })
+  }
+  const presMin = (day: string, l: PresLinea, m: number) => {
+    if (l.kind === 'tarea' && l.taskId && l.epicaId) setTaskEstMinFromPlan(l.epicaId, l.taskId, m, day)
+    else if (l.kind === 'rutina' && l.rutina) setRoutineEstMin(l.rutina.epicaId, l.rutina.rIdx, m)
+    else return
+    const t0 = iso(new Date())
+    const armado = (dataRef.current.scheduled || []).some(s => (s.date || t0) === day && s.auto && !s.started)
+    if (armado) {
+      const need = Math.max(0, m - (day === t0 ? l.real : 0) - l.slots.filter(x => !x.auto || x.started).reduce((a, x) => a + x.dur, 0))
+      armarT(day, { over: { [l.key]: need >= 5 ? Math.max(15, Math.ceil(need / 5) * 5) : 0 }, motivo: 'Reacomodé' })
+    }
+  }
+  const presStart = (l: PresLinea) => {
+    const t0 = iso(new Date()), nowM = Math.round(now)
+    const blk = (data.scheduled || []).filter(s => (s.date || t0) === t0 && l.slots.some(x => x.id === s.id) && !s.started).sort((a, b) => Math.abs(a.start - nowM) - Math.abs(b.start - nowM))[0]
+    if (blk) { startScheduled(blk); return }
+    const falta = Math.max(15, l.min - l.real)
+    if (l.kind === 'tarea' && l.taskId) { const tt = (allTasks || []).find(x => x.task.id === l.taskId); if (tt) startTask({ epicaId: tt.epicaId, task: tt.task }, falta); return }
+    if (l.kind === 'rutina' && l.rutina) { startRoutine(l.name, l.rutina.epicaId, l.rutina.rIdx); return }
+    beginSession({ name: l.kind === 'espera' ? 'Revisar lo que esperas' : l.name, area: 'trabajo', start: Math.round(now), dur: falta })
+  }
+  const presOpen = (l: PresLinea) => {
+    if (l.taskId) { const tt = (allTasks || []).find(x => x.task.id === l.taskId); if (tt) setEditTask({ epicaId: tt.epicaId, epicaName: tt.epicaName, color: tt.color, task: { ...tt.task } }); return }
+    if (l.rutina) { setRoutinePopT(l.rutina); return }
+    if (l.kind === 'espera') setView('hoy')
+  }
+  const presPasar = (day: string, l: PresLinea) => {
+    if (!l.taskId) return
+    const tt = tasksRef.current.find(x => x.task.id === l.taskId); if (!tt) return
+    const dest = addDaysISO(day, 1)
+    const prev = tt.task
+    const t = prev
+    const hasDP = Array.isArray(t.dayPlans) && t.dayPlans.some(dp => dp.day === day)
+    const upd: EpicaTask = hasDP
+      ? { ...t, dayPlans: (t.dayPlans || []).map(dp => dp.day === day ? { ...dp, day: dest } : dp), plan: (t.plan === day || !t.plan) ? dest : t.plan, planOrder: nextPlanOrderFor(dest) }
+      : { ...t, plan: dest, planOrder: nextPlanOrderFor(dest) }
+    autoSaveTask(tt.epicaId, upd)
+    const t0 = iso(new Date())
+    const cur = dataRef.current.scheduled || []
+    const quitar = cur.filter(s => (s.date || t0) === day && s.taskId === l.taskId && !s.started)
+    if (quitar.length) save({ scheduled: cur.filter(s => !quitar.includes(s)) })
+    showUndo(`«${l.name}» pasó a ${etiquetaDia(dest)}`, () => { autoSaveTask(tt.epicaId, prev); if (quitar.length) save({ scheduled: [...(dataRef.current.scheduled || []), ...quitar] }) })
+  }
+  const presQuitar = (day: string, l: PresLinea) => {
+    const t0 = iso(new Date())
+    const ids = new Set(l.slots.filter(x => !x.started).map(x => x.id))
+    const cur = dataRef.current.scheduled || []
+    const quitar = cur.filter(s => (s.date || t0) === day && ids.has(s.id))
+    if (!quitar.length) return
+    save({ scheduled: cur.filter(s => !ids.has(s.id)) })
+    showUndo(`Le quité la hora a «${l.name}»`, () => save({ scheduled: [...(dataRef.current.scheduled || []), ...quitar] }))
+  }
+  const presAgregar = (day: string, s: PresSug) => {
+    const tt = tasksRef.current.find(x => x.task.id === s.taskId); if (!tt) return
+    const prev = tt.task
+    const upd: EpicaTask = { ...prev, plan: day, planOrder: nextPlanOrderFor(day) }
+    autoSaveTask(tt.epicaId, upd)
+    const t0 = iso(new Date())
+    const armado = (dataRef.current.scheduled || []).some(x => (x.date || t0) === day && x.auto && !x.started)
+    const sc = puntajeTarea(upd, { day, today: t0, epicStatus: epicasList.find(e => e.id === tt.epicaId)?.status })
+    if (armado) armarT(day, { motivo: 'Agregué y reacomodé', extra: [{ item: { key: 'tarea:' + s.taskId, kind: 'tarea', name: s.name, min: s.min, score: sc.score, deep: cabezaTarea(upd, day, s.min) }, name: s.name, taskId: s.taskId, epicaId: tt.epicaId }] })
+    else showUndo(`«${s.name}» quedó para ${etiquetaDia(day)}`, () => autoSaveTask(tt.epicaId, prev))
+  }
+  const presDarTiempo = (key: string) => {
+    const m = /^rutina:(.+):(\d+)$/.exec(key); if (!m) return
+    setRoutineEstMin(m[1], Number(m[2]), 15)
+  }
+
+  // «Armar solo»: hoy (si al abrir aún no tiene plan) y mañana desde la tarde. Una vez por día: si
+  // quitas lo acomodado, no se vuelve a armar solo. Espera a tener tus tareas, tus juntas y el servidor.
+  const autoArmRef = useRef(false)
+  useEffect(() => {
+    if (!loaded || !syncedRef.current || allTasks === null || !meetingsOk || data.autoPlan === false || autoArmRef.current) return
+    const t0 = iso(new Date()), hr = new Date().getHours()
+    const cands: string[] = []
+    if (hr >= 5 && hr < 15) cands.push(t0)
+    if (hr >= 17) cands.push(addDaysISO(t0, 1))
+    for (const d of cands) {
+      if ((data.armed || []).includes(d)) continue
+      if ((data.scheduled || []).some(s => (s.date || t0) === d)) { save({ armed: Array.from(new Set([...(data.armed || []), d])) }); return }   // ya lo planeaste tú
+      if (!calcPres(d).items.length) continue
+      autoArmRef.current = true
+      armarT(d, { solo: true })
+      setTimeout(() => { autoArmRef.current = false }, 4000)
+      return
+    }
+  }, [loaded, allTasks, meetingsOk, data.armed, data.scheduled, data.autoPlan, nowMinute])   // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Cronómetro olvidado: si la sesión pasa de lo razonable (2.5h libre, o 1h más de lo planeado, o ya es
+  // hora de dormir), pregunta si sigues. «Sigo aquí» lo calla una hora y media.
+  const [guardSnooze, setGuardSnooze] = useState<{ id: number; until: number } | null>(null)
+  const guardia = (() => {
+    const s = data.session
+    if (!s || s.pausedAt != null) return null
+    const el = sessElapsed
+    const lim = s.dur > 0 ? Math.max(s.dur + 60, 120) : 150
+    const tarde = el >= 30 && (data.bed >= 720 ? now >= data.bed : (now >= data.bed && now < 720))
+    if (el < lim && !tarde) return null
+    const id = s.startedAt || 0
+    if (guardSnooze && guardSnooze.id === id && el < guardSnooze.until) return null
+    return { s, el, id }
+  })()
+  const sospechosos = useMemo(() => registrosSospechosos(data.history), [data.history])
+
+  // ── Vista Hoy: lo que toca ahora, lo siguiente y lo que hiciste fuera del plan ──────────────
+  const ahoraHoy = (() => {
+    const t0 = today, nowM = now
+    const colorDe = (s: ScheduledBlock) => presHoy.lineas.find(l => l.slots.some(x => x.id === s.id))?.color || AREAS[s.area]?.color || '#b4653a'
+    const toB = (s: ScheduledBlock): AhoraBloque => ({ id: s.id, name: s.name, start: s.start, dur: s.dur, color: colorDe(s), key: s.key })
+    const hoyS = (data.scheduled || []).filter(s => (s.date || t0) === t0 && !s.started && !promptedSched.has(s.id)).sort((a, b) => a.start - b.start)
+    const cur = hoyS.find(s => s.start <= nowM && nowM < s.start + s.dur)
+    const sig = hoyS.find(s => s.start > nowM)
+    // Lo registrado hoy que no está en ninguna línea del plan.
+    const lineTask = new Set(presHoy.lineas.map(l => l.taskId).filter(Boolean) as string[])
+    const lineName = new Set(presHoy.lineas.map(l => normal(l.kind === 'espera' ? 'Revisar lo que esperas' : l.name)))
+    const fuera = new Map<string, number>()
+    for (const h of data.history) {
+      if (h.date !== t0 || h.area === 'sueno') continue
+      if (h.taskId && lineTask.has(h.taskId)) continue
+      if (h.routineRef && presHoy.lineas.some(l => l.rutina && l.rutina.epicaId === h.routineRef!.epicaId && l.rutina.rIdx === h.routineRef!.rIdx)) continue
+      if (lineName.has(normal(h.name))) continue
+      fuera.set(h.name, (fuera.get(h.name) || 0) + h.dur)
+    }
+    const s = data.session
+    if (s && !(s.taskId && lineTask.has(s.taskId)) && !lineName.has(normal(s.name)) && !presHoy.lineas.some(l => l.running)) fuera.set(s.name, (fuera.get(s.name) || 0) + sessElapsed)
+    const manD = addDaysISO(t0, 1)
+    const manS = (data.scheduled || []).filter(x => x.date === manD)
+    const manT = (allTasks || []).filter(x => x.task.status !== 'Terminada' && x.task.status !== 'Archivada' && x.task.status !== 'Esperando' && (taskOnDay(x.task, manD) || recurringDueToday(x.task, manD))).length
+    return {
+      ahora: cur ? toB(cur) : null,
+      siguiente: sig ? toB(sig) : null,
+      proximos: hoyS.filter(x => x.start > nowM).slice(0, 5).map(toB),
+      fuera: [...fuera.entries()].map(([name, min]) => ({ name, min })).sort((a, b) => b.min - a.min),
+      manana: new Date().getHours() >= 17 ? { armado: manS.length > 0, n: manS.length, min: manS.reduce((a, x) => a + x.dur, 0), tareas: manT } : null,
+    }
+  })()
 
   // Si la sesión termina, sal del modo foco (el overlay no tiene sentido sin sesión).
   useEffect(() => { if (!V.hasSession) setFocusOpen(false) }, [V.hasSession])
@@ -2188,30 +2538,49 @@ export default function TiempoClient() {
   return (
     <div className="margen-root" style={{ minHeight: '100vh', background: '#f2ece2', fontFamily: 'var(--tiempo-ui), system-ui, sans-serif', color: '#1c1a17', WebkitFontSmoothing: 'antialiased' }}>
       <style>{MARGEN_CSS}</style>
+      <style>{PRES_CSS}</style>
 
       {/* Header de marca compartido (banda ADVL) */}
       <SiteHeader title="Tiempo" subtitle="Tu día · ADVL" seccion="tiempo" />
 
       <div className="tiempo-body" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '18px 20px 64px' }}>
-        {/* Sub-encabezado propio de la sección: fecha + reloj + pestañas */}
-        <div className="tiempo-sub" style={{ width: '100%', maxWidth: 1180, display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'center', justifyContent: 'space-between', padding: '4px 0 26px' }}>
-          <span style={{ fontSize: 14, color: '#a49b90', textTransform: 'capitalize' }}>{loaded ? V.dateLabel : ''}</span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
-            <button onClick={refreshTasks} title="Actualizar tareas de Épicas (mantiene día y filtros)" style={{ border: '1px solid #e2d9cb', background: '#faf7f1', borderRadius: 999, padding: '7px 13px', fontSize: 13, color: '#6b645b', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}><span style={{ display: 'inline-block', transition: 'transform .6s', transform: refreshing ? 'rotate(360deg)' : 'none' }}>↻</span>{refreshing ? 'Actualizando…' : 'Actualizar'}</button>
-            <button onClick={requestNotif} title={notifOn ? 'Avisos del navegador activados' : 'Activar avisos del navegador (agendados, recordatorios y fin de bloque)'} style={{ border: '1px solid ' + (notifOn ? '#cfe0c4' : '#e2d9cb'), background: notifOn ? '#eef1e7' : '#faf7f1', borderRadius: 999, padding: '7px 13px', fontSize: 13, color: notifOn ? '#4f6238' : '#6b645b', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>{notifOn ? '🔔 Avisos on' : '🔔 Activar avisos'}</button>
-            <button onClick={() => { if (view === 'plan') setTaskDay(planDay); setDayCloseT(true) }} title="Cerrar el día: retro, general/rutinas, % por actividad y comentario" style={{ border: '1px solid #e6cfa4', background: '#f7ece2', borderRadius: 999, padding: '7px 13px', fontSize: 13, fontWeight: 600, color: '#8a4b28', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>✓ Cerrar el día</button>
-            <span className="t-clock" style={{ fontFamily: SERIF, fontSize: 30, lineHeight: 1, fontVariantNumeric: 'tabular-nums' }}>{loaded ? V.nowLabel : '—'}</span>
-            <div className="t-tabs" style={{ display: 'flex', gap: 4, background: '#e7dfd2', padding: 4, borderRadius: 999 }}>
-              {tabs.map(([id, label]) => (
-                <button type="button" key={id} onClick={() => setView(id)} aria-pressed={view === id} style={{ border: 'none', fontFamily: 'inherit', padding: '9px 20px', borderRadius: 999, fontSize: 14, fontWeight: 500, cursor: 'pointer', whiteSpace: 'nowrap', background: view === id ? '#faf7f1' : 'transparent', color: view === id ? '#1c1a17' : '#6b645b' }}>{label}</button>
-              ))}
-            </div>
+        {/* Sub-encabezado de la sección: pestañas a la izquierda; fecha, reloj y acciones a la derecha. */}
+        <div className="tiempo-sub" style={{ width: '100%', maxWidth: 1180, display: 'flex', flexWrap: 'wrap', gap: 14, alignItems: 'center', justifyContent: 'space-between', padding: '2px 0 20px' }}>
+          <div className="t-tabs" role="tablist" aria-label="Vistas de Tiempo" style={{ display: 'flex', gap: 3, background: '#e7dfd2', padding: 4, borderRadius: 999 }}>
+            {tabs.map(([id, label, ico]) => (
+              <button type="button" role="tab" key={id} onClick={() => setView(id)} aria-selected={view === id} style={{ border: 'none', fontFamily: 'inherit', padding: '8px 16px', borderRadius: 999, fontSize: 14, fontWeight: view === id ? 600 : 500, cursor: 'pointer', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: 7, background: view === id ? '#faf7f1' : 'transparent', color: view === id ? '#1c1a17' : '#6b645b', boxShadow: view === id ? '0 1px 3px rgba(28,26,23,.12)' : 'none' }}><span aria-hidden style={{ fontSize: 13, opacity: view === id ? 1 : .7 }}>{ico}</span>{label}</button>
+            ))}
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <span className="t-date" style={{ fontSize: 13.5, color: '#8b8379', textTransform: 'capitalize' }}>{loaded ? V.dateLabel : ''}</span>
+            <span className="t-clock" style={{ fontFamily: SERIF, fontSize: 28, lineHeight: 1, fontVariantNumeric: 'tabular-nums', marginRight: 4 }}>{loaded ? V.nowLabel : '—'}</span>
+            <button onClick={refreshTasks} title="Actualizar tareas de Épicas (mantiene día y filtros)" aria-label="Actualizar tareas" style={{ border: '1px solid #e2d9cb', background: '#faf7f1', borderRadius: 999, width: 36, height: 36, fontSize: 15, color: '#6b645b', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><span style={{ display: 'inline-block', transition: 'transform .6s', transform: refreshing ? 'rotate(360deg)' : 'none' }}>↻</span></button>
+            <button onClick={requestNotif} title={notifOn ? 'Avisos del navegador activados' : 'Activar avisos del navegador (agendados, recordatorios y fin de bloque)'} aria-label={notifOn ? 'Avisos activados' : 'Activar avisos'} style={{ border: '1px solid ' + (notifOn ? '#cfe0c4' : '#e2d9cb'), background: notifOn ? '#eef1e7' : '#faf7f1', borderRadius: 999, height: 36, padding: notifOn ? '0 11px' : '0 13px', fontSize: 13, color: notifOn ? '#4f6238' : '#6b645b', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>🔔{notifOn ? '' : ' Avisos'}</button>
+            <button onClick={() => { if (view === 'plan') setTaskDay(planDay); setDayCloseT(true) }} title="Cerrar el día: cómo te fue, lo que quedó pendiente y armar mañana" style={{ border: '1px solid #e6cfa4', background: '#f7ece2', borderRadius: 999, height: 36, padding: '0 14px', fontSize: 13, fontWeight: 600, color: '#8a4b28', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>✓ Cerrar el día</button>
           </div>
         </div>
+
+        {/* Cronómetro olvidado: pregunta si sigues antes de que se registre un bloque irreal. */}
+        {loaded && guardia && (
+          <GuardiaSesion name={guardia.s.name} elapsed={guardia.el} startedAt={guardia.s.startedAt || (Date.now() - guardia.el * 60000)} planned={guardia.s.dur || 0}
+            onSigo={() => setGuardSnooze({ id: guardia.id, until: guardia.el + 90 })}
+            onTermineA={endMs => finish(false, (endMs - (guardia.s.startedAt || (Date.now() - guardia.el * 60000))) / 60000)}
+            onDescartar={() => { if (!window.confirm(`¿Descartar «${guardia.s.name}» sin registrar nada?`)) return; const prevS = guardia.s; cancel(); showUndo(`Descarté «${prevS.name}» sin registrar`, () => save({ session: prevS })) }} />
+        )}
+        {loaded && (view === 'semana' || view === 'historial') && sospechosos.length > 0 && (
+          <RegistrosSospechosos rows={sospechosos.map(x => ({ idx: x.idx, date: x.row.date, name: x.row.name, dur: x.row.dur }))} onFix={setHistIdx} />
+        )}
 
         {!loaded ? <div style={{ height: 320 }} /> : view === 'plan' ? (
           /* ── PLANIFICADOR (calendario de arrastre por día) ─────────── */
           <PlanDia
+            budget={
+              <PresupuestoDia r={presPlan.resumen} lineas={presPlan.lineas} sugerencias={presPlan.sug} nextDayLabel={etiquetaDia(addDaysISO(planDay, 1))} armando={armando}
+                onArmar={() => armarT(planDay)} onLimpiar={() => limpiarAutoT(planDay)}
+                onMin={(l, m) => presMin(planDay, l, m)} onStart={presStart} onOpen={presOpen}
+                onPasar={l => presPasar(planDay, l)} onQuitar={l => presQuitar(planDay, l)}
+                onAgregar={sg => presAgregar(planDay, sg)} onDarTiempo={presDarTiempo} />
+            }
             day={planDay}
             today={today}
             epicas={epicasList}
@@ -2278,6 +2647,20 @@ export default function TiempoClient() {
                <span style={{ color: '#a49b90' }}>↗</span>
              </a>
            )}
+           <HoyAhora now={now}
+             sesion={data.session ? { name: data.session.name, elapsed: sessElapsed, planned: data.session.dur || 0, paused: data.session.pausedAt != null, taskId: data.session.taskId, prior: data.session.taskId ? (priorByTask[data.session.taskId] || 0) : 0 } : null}
+             ahora={ahoraHoy.ahora} siguiente={ahoraHoy.siguiente} proximos={ahoraHoy.proximos} lineas={presHoy.lineas} fueraPlan={ahoraHoy.fuera} manana={ahoraHoy.manana}
+             onArmar={() => armarT(today)}
+             onStartBloque={b => { const blk = (data.scheduled || []).find(x => x.id === b.id); if (blk) startScheduled(blk) }}
+             onSaltar={b => dismissSched(b.id)}
+             onPause={() => { if (data.session?.pausedAt != null) resumeSession(); else pauseSession() }}
+             onFinish={done => finish(done)}
+             onFoco={() => setFocusOpen(true)}
+             onQuick={name => startGeneral(name)}
+             onRegistrar={addWorkedActivity}
+             onVerPlan={() => { setPlanDay(today); setView('plan') }}
+             onPlanManana={() => { const d = addDaysISO(today, 1); setPlanDay(d); setView('plan'); if (!(data.scheduled || []).some(x => x.date === d)) armarT(d) }}
+             onStartLinea={presStart} onOpenLinea={presOpen} />
            <div className="hoy-panels">
            {hoyPanel === 'tareas' ? (
              <div className="hoy-rail">
@@ -2528,7 +2911,6 @@ export default function TiempoClient() {
 
                   {act === 'Trabajo profundo' && <>
                     <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-                      <div style={{ flex: 1, minWidth: 260 }}><QuickStart onStart={startGeneral} /></div>
                       <BreakButton onStart={startBreak} />
                     </div>
                     {!data.session && (workTasks || []).some(x => x.task.status !== 'Terminada') && (
@@ -2736,7 +3118,7 @@ export default function TiempoClient() {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <span style={{ fontFamily: SERIF, fontSize: 30, lineHeight: 1.1 }}>Tu semana</span>
-                  <span style={{ fontSize: 14, color: '#6b645b', lineHeight: 1.55, maxWidth: 580 }}>Cada línea es un día de {WEEK.winStartLabel} a {WEEK.winEndLabel}: en color lo que proteges, en claro lo que te queda libre. Toca un día para planearlo en Hoy.</span>
+                  <span style={{ fontSize: 14, color: '#6b645b', lineHeight: 1.55, maxWidth: 580 }}>Cada línea es un día de {WEEK.winStartLabel} a {WEEK.winEndLabel}: en color lo que proteges, en claro lo que te queda libre. Toca un día que viene para abrir su plan (o uno pasado para ver lo que hiciste).</span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <button onClick={() => setTaskDay(addDaysISO(taskDay, -7))} title="Semana anterior" style={{ width: 36, height: 36, border: '1px solid #e2d9cb', background: 'transparent', borderRadius: 10, color: '#a49b90', cursor: 'pointer', fontSize: 16 }}>‹</button>
@@ -2746,7 +3128,7 @@ export default function TiempoClient() {
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {WEEK.days.map(d => (
-                  <div key={d.date} onClick={() => { setTaskDay(d.date); setView('hoy') }} title="Planear este día" style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 14px', borderRadius: 16, cursor: 'pointer', background: d.isToday ? '#f5ece2' : '#f5efe4', border: `1px solid ${d.isToday ? '#e6cfa4' : '#ebe3d6'}` }}>
+                  <div key={d.date} onClick={() => { if (d.date >= today) { setPlanDay(d.date); setView('plan') } else { setTaskDay(d.date); setView('hoy') } }} title={d.date >= today ? 'Abrir el plan de este día' : 'Ver lo que hiciste ese día'} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 14px', borderRadius: 16, cursor: 'pointer', background: d.isToday ? '#f5ece2' : '#f5efe4', border: `1px solid ${d.isToday ? '#e6cfa4' : '#ebe3d6'}` }}>
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: 40, flexShrink: 0 }}>
                       <span style={{ fontSize: 11, color: '#a49b90', textTransform: 'uppercase' }}>{d.letter}</span>
                       <span style={{ fontFamily: SERIF, fontSize: 24, lineHeight: 1, color: d.isToday ? '#8a4b28' : '#1c1a17' }}>{d.num}</span>
@@ -2757,6 +3139,7 @@ export default function TiempoClient() {
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 1, width: 118, flexShrink: 0 }}>
                       {d.doneMin > 0 && <span style={{ fontSize: 12.5, fontWeight: 600, color: '#8a4b28' }}>{d.doneLabel} hecho</span>}
                       <span style={{ fontSize: 13, fontWeight: 600, color: '#4f6238' }}>{d.freeLabel} libre</span>
+                      {(() => { const pm = (data.scheduled || []).filter(s => (s.date || today) === d.date).reduce((a, s) => a + s.dur, 0); return pm > 0 ? <span style={{ fontSize: 12, fontWeight: 600, color: '#8a5a1c' }}>plan {hm(pm)}</span> : null })()}
                       <span style={{ fontSize: 12, color: '#a49b90' }}>{d.nTasks} {d.nTasks === 1 ? 'tarea' : 'tareas'}</span>
                     </div>
                   </div>
@@ -2923,6 +3306,34 @@ export default function TiempoClient() {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                   <span style={{ ...LBL, letterSpacing: '.1em' }}>te despertarías</span>
                   <span style={{ fontFamily: SERIF, fontSize: 30, lineHeight: 1, fontVariantNumeric: 'tabular-nums' }}>{clock(bed + sleepGoal)}</span>
+                </div>
+              </div>
+              {/* Cómo se arma tu día (presupuesto): solo o con el botón, a qué hora empiezas y tu ritmo. */}
+              <div style={{ borderTop: '1px solid #eee6da', paddingTop: 24, display: 'flex', flexDirection: 'column', gap: 16 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <span style={{ fontFamily: SERIF, fontSize: 24, lineHeight: 1.15 }}>Cómo se arma tu día</span>
+                  <span style={{ fontSize: 13.5, color: '#6b645b', lineHeight: 1.5, maxWidth: 620 }}>«Armar mi día» reparte tus horas libres entre lo que tienes ese día y lo acomoda: lo que pide más cabeza en tus mejores horas, lo rápido cuando baja tu energía, con respiros entre bloques. Lo que mueves tú ya no lo toca.</span>
+                </div>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer', maxWidth: 620 }}>
+                  <input type="checkbox" checked={data.autoPlan !== false} onChange={e => save({ autoPlan: e.target.checked })} style={{ width: 20, height: 20, accentColor: '#1c1a17' }} />
+                  <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <span style={{ fontSize: 14.5, fontWeight: 600, color: '#1c1a17' }}>Armarlo solo</span>
+                    <span style={{ fontSize: 12.5, color: '#8b8379', lineHeight: 1.45 }}>Mañana se arma desde las 5 pm (para que lo revises la noche anterior) y hoy al abrir Tiempo si aún no tiene plan. Una vez por día: si quitas lo acomodado, no se vuelve a armar.</span>
+                  </span>
+                </label>
+                <div style={{ display: 'flex', gap: 28, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 220 }}>
+                    <span style={{ ...LBL, letterSpacing: '.1em' }}>empiezo a trabajar a las</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <input type="time" value={clock(presInicio)} onChange={e => { const v = parse(e.target.value); if (v > 0) save({ workStart: v }) }} style={{ border: '1px solid #e2d9cb', borderRadius: 10, padding: '7px 10px', background: '#fff', fontSize: 15 }} />
+                      {data.workStart ? <button onClick={() => save({ workStart: 0 })} style={{ border: 'none', background: 'transparent', color: '#8a4b28', fontSize: 12.5, cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: 3 }}>que lo aprenda</button> : <span style={{ fontSize: 12, color: '#a49b90' }}>{presInicioInfo.dias >= 5 ? `aprendido de tus ${presInicioInfo.dias} días` : 'una hora después de despertar (aún pocos registros)'}</span>}
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 260, flex: 1, maxWidth: 420 }}>
+                    <span style={{ ...LBL, letterSpacing: '.1em' }}>tu ritmo de trabajo al día · ~{hm(presCap.min)}</span>
+                    <input type="range" min={120} max={600} step={15} value={presCap.min} onChange={e => save({ capacity: Number(e.target.value) })} style={{ width: '100%', height: 26, accentColor: '#1c1a17' }} />
+                    <span style={{ fontSize: 12, color: '#a49b90', lineHeight: 1.45 }}>{data.capacity ? <>Lo fijaste tú. <button onClick={() => save({ capacity: 0 })} style={{ border: 'none', background: 'transparent', padding: 0, color: '#8a4b28', fontSize: 12, cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: 3 }}>Que lo aprenda</button></> : presCap.dias >= 5 ? `Lo normal en tus ${presCap.dias} días trabajados recientes (sin cronómetros olvidados).` : 'Aún pocos días registrados: uso 6h.'} Es el tope de trabajo que te propongo al armar un día; el resto queda libre.</span>
+                  </div>
                 </div>
               </div>
               <div style={{ borderTop: '1px solid #eee6da', paddingTop: 24, display: 'flex', flexDirection: 'column', gap: 8, maxWidth: 460 }}>
@@ -3257,6 +3668,9 @@ export default function TiempoClient() {
                   {!dcCloseT ? (
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
                       <span style={{ fontSize: 12.5, color: '#8b8379', fontWeight: 600 }}>{pendingAll.length > 0 ? `${pendingAll.length} ${pendingAll.length === 1 ? 'pendiente' : 'pendientes'} sin cerrar` : 'Cerraste todo ✦'}</span>
+                      {dcDay === iso(new Date()) && (
+                        <button onClick={() => { const d = addDaysISO(dcDay, 1); setDayCloseT(false); setPlanDay(d); setView('plan'); if (!(data.scheduled || []).some(x => x.date === d)) armarT(d) }} title="Ver (y si aún no está, armar) el presupuesto de mañana" style={{ cursor: 'pointer', marginLeft: 'auto', border: '1px solid #e2d9cb', borderRadius: 11, padding: '10px 16px', font: '700 13px var(--tiempo-ui, system-ui, sans-serif)', background: '#faf7f1', color: '#1c1a17' }}>✨ Armar mañana →</button>
+                      )}
                       <button onClick={() => { if (pendingAll.length > 0) setDcCloseT(true); else { markDayClosedT(dcDay, schedNW); celebrateCloseT(); setDayCloseT(false) } }} style={{ cursor: 'pointer', border: 'none', borderRadius: 11, padding: '11px 20px', font: '800 13.5px var(--tiempo-ui, system-ui, sans-serif)', background: 'linear-gradient(135deg,#8a4b28,#6f3c20)', color: '#faf7f1', boxShadow: '0 8px 20px -8px rgba(138,75,40,.6)' }}>{dayClosedT[dcDay] ? '✓ Cerrar de nuevo' : '✓ Cerrar el día'}</button>
                     </div>
                   ) : (
@@ -4500,7 +4914,8 @@ type PlanDrag =
   | { kind: 'resize'; id: string; start: number; curDur: number; x: number; y: number }
   | { kind: 'wresize'; idx: number; start: number; curDur: number; x: number; y: number }
   | { kind: 'session'; grab: number; start0: number; curMin: number; moved: boolean; x: number; y: number }
-function PlanDia({ day, today, onPickDay, tasks, routines, scheduled, worked, onEditWorked, blocks, meetings, now, session, onSessionStart, allOpenTasks, onGeneral, onBreak, onStartRoutine, onAddDone, onOpenMeeting, onAdd, onSetEstMin, onRippleMove, onClone, chainDrag, onToggleChain, selBlocks, onToggleSel, onClearSel, onAddFree, onPatch, onRemove, onStart, onResume, onEdit, onStartTask, onOpenTask, onOpenRoutine, onNewTask, onWaiting, onFollowUp, waitingReady, waitSince, epicas }: {
+function PlanDia({ budget, day, today, onPickDay, tasks, routines, scheduled, worked, onEditWorked, blocks, meetings, now, session, onSessionStart, allOpenTasks, onGeneral, onBreak, onStartRoutine, onAddDone, onOpenMeeting, onAdd, onSetEstMin, onRippleMove, onClone, chainDrag, onToggleChain, selBlocks, onToggleSel, onClearSel, onAddFree, onPatch, onRemove, onStart, onResume, onEdit, onStartTask, onOpenTask, onOpenRoutine, onNewTask, onWaiting, onFollowUp, waitingReady, waitSince, epicas }: {
+  budget?: ReactNode   // presupuesto del día (va arriba del calendario)
   day: string; today: string; onPickDay: (d: string) => void
   epicas: { id: string; features?: EpicaFeature[] }[]
   tasks: TodayTask[] | null; routines: PlanRoutine[]; scheduled: ScheduledBlock[]; worked: (HistoryRow & { _idx: number })[]; blocks: Block[]; meetings: Meeting[]; now: number
@@ -4681,7 +5096,7 @@ function PlanDia({ day, today, onPickDay, tasks, routines, scheduled, worked, on
     <div style={{ width: '100%', maxWidth: 1180, display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
-          <span style={{ fontFamily: SERIF, fontSize: 30, lineHeight: 1.1 }}>Planificador</span>
+          <span style={{ fontFamily: SERIF, fontSize: 30, lineHeight: 1.1 }}>Tu plan</span>
           <button type="button" onClick={() => cambiarAyudaPlan(!ayudaPlan)} aria-expanded={ayudaPlan} style={{ border: 'none', background: 'transparent', padding: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, color: '#8a4b28', textDecoration: 'underline', textUnderlineOffset: 3 }}>{ayudaPlan ? 'Ocultar la ayuda' : '¿Cómo se usa?'}</button>
         </div>
         {ayudaPlan && <span style={{ fontSize: 14, color: '#6b645b', lineHeight: 1.5, maxWidth: 640 }}>Arrastra una tarea o rutina a la hora en que la vas a hacer. Estira su borde inferior para fijar cuánto durará (por defecto 15 min). <b>Doble clic</b> a la <b>izquierda</b> registra algo que <b>ya hiciste</b>; doble clic a la <b>derecha</b> <b>planea un evento</b> (junta, cita, personal…) a esa hora.</span>}
@@ -4703,7 +5118,9 @@ function PlanDia({ day, today, onPickDay, tasks, routines, scheduled, worked, on
             })}
           </div>
           <button onClick={() => onPickDay(addDaysISO(week[0], 7))} title="Semana siguiente" style={weekNav}>›</button>
-          {!isToday && <button onClick={() => onPickDay(today)} style={{ border: '1px solid #ddd4c6', background: 'transparent', borderRadius: 999, padding: '7px 13px', fontSize: 13, color: '#6b645b', cursor: 'pointer' }}>Hoy</button>}
+          {([[today, 'Hoy'], [addDaysISO(today, 1), 'Mañana']] as const).map(([d, l]) => (
+            <button key={l} onClick={() => onPickDay(d)} aria-pressed={day === d} style={{ border: `1px solid ${day === d ? '#1c1a17' : '#ddd4c6'}`, background: day === d ? '#1c1a17' : 'transparent', borderRadius: 999, padding: '7px 14px', fontSize: 13, fontWeight: 600, color: day === d ? '#faf7f1' : '#6b645b', cursor: 'pointer' }}>{l}</button>
+          ))}
           <span style={{ fontSize: 13.5, color: '#a49b90', marginLeft: 4, textTransform: 'capitalize' }}>{longDayOf(day)}</span>
         </div>
         {/* Leyenda de carriles + zoom vertical del calendario */}
@@ -4722,41 +5139,8 @@ function PlanDia({ day, today, onPickDay, tasks, routines, scheduled, worked, on
         </div>
       </div>
 
-      {/* Resumen arriba: trabajadas (real) · planeadas total · planeadas hasta ahora */}
-      {(() => {
-        // Sesión EN CURSO (si corre hoy y es trabajo): su transcurrido cuenta en "trabajadas hoy".
-        const runningMin = (isToday && session && session.area === 'trabajo' && session.startedToday !== false) ? Math.max(0, Math.round(session.dur || 0)) : 0
-        // OJO: `worked` trae TODO lo del día salvo 'sueno' (incl. 'ocio'/break) — "trabajadas" debe
-        // sumar SÓLO área trabajo, si no un break inflaba este total como si fuera trabajo real.
-        const realMin = worked.filter(w => w.area === 'trabajo').reduce((a, w) => a + w.dur, 0) + runningMin
-        const runningBreakMin = (isToday && session && session.area === 'ocio' && session.startedToday !== false) ? Math.max(0, Math.round(session.dur || 0)) : 0
-        const breakMin = worked.filter(w => w.area === 'ocio').reduce((a, w) => a + w.dur, 0) + runningBreakMin
-        const planTotalMin = scheduled.reduce((a, s) => a + s.dur, 0)
-        const nowM = Math.round(now)
-        // "a esta hora" = lo agendado cuyo horario ya llegó (start ≤ ahora), a duración completa.
-        const planByNow = scheduled.filter(s => s.start <= nowM).reduce((a, s) => a + s.dur, 0)
-        const behind = planByNow - realMin
-        const stat = (v: string, l: string, c: string, sub?: string) => (
-          <div style={{ background: '#faf7f1', border: '1px solid #e7dfd2', borderRadius: 14, padding: '10px 16px', display: 'flex', flexDirection: 'column', gap: 2, minWidth: 118 }}>
-            <span style={{ fontFamily: SERIF, fontSize: 26, lineHeight: 1, color: c }}>{v}</span>
-            <span style={{ fontSize: 11.5, color: '#a49b90' }}>{l}</span>
-            {sub && <span style={{ fontSize: 10.5, fontWeight: 700, color: '#6f8256', marginTop: 1 }}>{sub}</span>}
-          </div>
-        )
-        return (
-          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
-            {stat(hm(realMin), `trabajadas${isToday ? ' hoy' : ''}`, '#6f8256', runningMin > 0 ? `▶ +${hm(runningMin)} en curso` : undefined)}
-            {breakMin > 0 && stat(hm(breakMin), `☕ break${isToday ? ' hoy' : ''}`, '#2E6E5A', runningBreakMin > 0 ? `▶ +${hm(runningBreakMin)} en curso` : undefined)}
-            {stat(hm(planTotalMin), 'planeadas · total', '#c2933a')}
-            {isToday && stat(hm(planByNow), 'planeadas a esta hora', '#8a4b28')}
-            {isToday && planByNow > 0 && (
-              <span style={{ fontSize: 13, fontWeight: 500, color: behind <= 0 ? '#4f6238' : '#8a3c2a', background: behind <= 0 ? '#eef1e7' : '#f6e3dd', border: `1px solid ${behind <= 0 ? '#cfe0c4' : '#e8cabf'}`, borderRadius: 999, padding: '7px 13px' }}>
-                {behind <= 0 ? `✓ vas al día (${hm(-behind)} de margen)` : `vas ${hm(behind)} por debajo de lo planeado`}
-              </span>
-            )}
-          </div>
-        )
-      })()}
+      {/* Presupuesto del día (horas libres → cuánto a cada cosa → a qué hora). Sustituye las tres cifras de antes. */}
+      {budget}
 
       <div className="plan-wrap">
         {/* Rejilla de horas */}
