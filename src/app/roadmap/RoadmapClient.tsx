@@ -16,6 +16,7 @@ import { enOrden, ordenAlFinal, reordenarSubconjunto } from '@/lib/ordenTareas'
 import { parcheAgendar, parcheInverso, type ParcheTarea } from '@/lib/planTarea'
 import { iniEsDelFeature } from '@/lib/ordenRoadmap'
 import TareasRoadmap from './TareasRoadmap'
+import { compararEpicas, esFrente } from '@/lib/areas'
 import CalendarioRoadmap, { type ZoomCal } from './CalendarioRoadmap'
 
 /* El popup de una tarea es EL MISMO que el de Épicas (la ficha completa: resumen, feature, iniciativa, fechas, subtareas,
@@ -181,7 +182,7 @@ function placeObjects(epicas: Epica[], o: PlaceOpts): Tablero {
   const visibles = activas
     .filter(e => o.epicaFilter === 'todas' || e.id === o.epicaFilter)
     .slice()
-    .sort((a, b) => (a.epic_order ?? 0) - (b.epic_order ?? 0))
+    .sort(compararEpicas)   // lo que está en curso arriba; las bandejas (sin área), al final
 
   // Índice global de iniciativas: `bloqueadaPor` puede apuntar a una borrada (deleteIniciativa no
   // limpia las referencias), y eso se resuelve como aviso, no como render roto.
@@ -505,6 +506,7 @@ export default function RoadmapClient() {
   const [verHitos, setVerHitos] = useState(true)
   const [verCerradas, setVerCerradas] = useState(false)
   const [incluirArchivadas, setIncluirArchivadas] = useState(false)
+  const [verVacias, setVerVacias] = useState(false)   // carriles de épicas sin nada en la ventana (eran la mayoría del tablero)
 
   const [colapsadas, setColapsadas] = useState<Set<string>>(new Set())
   const [sel, setSel] = useState<Sel | null>(null)
@@ -659,12 +661,13 @@ export default function RoadmapClient() {
     try {
       const raw = localStorage.getItem('roadmap.v1')
       if (raw) {
-        const s = JSON.parse(raw) as Partial<{ zoom: Zoom; verHitos: boolean; verIniciativas: boolean; verCerradas: boolean; incluirArchivadas: boolean }>
+        const s = JSON.parse(raw) as Partial<{ zoom: Zoom; verHitos: boolean; verIniciativas: boolean; verCerradas: boolean; incluirArchivadas: boolean; verVacias: boolean }>
         if (s.zoom === 'mes' || s.zoom === 'trimestre') z0 = s.zoom
         if (typeof s.verHitos === 'boolean') setVerHitos(s.verHitos)
         if (typeof s.verIniciativas === 'boolean') setVerIniciativas(s.verIniciativas)
         if (typeof s.verCerradas === 'boolean') setVerCerradas(s.verCerradas)
         if (typeof s.incluirArchivadas === 'boolean') setIncluirArchivadas(s.incluirArchivadas)
+        if (typeof s.verVacias === 'boolean') setVerVacias(s.verVacias)
       }
     } catch { /* localStorage bloqueado: se sigue con los valores por defecto */ }
     if (z === 'mes' || z === 'trimestre') z0 = z
@@ -684,7 +687,7 @@ export default function RoadmapClient() {
 
   useEffect(() => {
     if (!mounted) return
-    try { localStorage.setItem('roadmap.v1', JSON.stringify({ zoom, verHitos, verIniciativas, verCerradas, incluirArchivadas })) } catch { /* sin persistencia */ }
+    try { localStorage.setItem('roadmap.v1', JSON.stringify({ zoom, verHitos, verIniciativas, verCerradas, incluirArchivadas, verVacias })) } catch { /* sin persistencia */ }
     const p = new URLSearchParams(window.location.search)
     p.set('z', zoom); p.set('w', String(winStart))
     if (epicaFilter === 'todas') p.delete('ep'); else p.set('ep', epicaFilter)
@@ -1157,7 +1160,7 @@ export default function RoadmapClient() {
 
   const listaEpicas = useMemo(() => (epicas || [])
     .filter(e => incluirArchivadas || !e.archived)
-    .slice().sort((a, b) => (a.epic_order ?? 0) - (b.epic_order ?? 0)), [epicas, incluirArchivadas])
+    .slice().sort(compararEpicas), [epicas, incluirArchivadas])
   const featuresDeFiltro = useMemo(() => {
     if (epicaFilter === 'todas') return []
     const e = (epicas || []).find(x => x.id === epicaFilter)
@@ -1888,12 +1891,28 @@ export default function RoadmapClient() {
 
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                 <button onClick={() => { setEpicaFilter('todas'); setFeatureFilter('todas'); setIniFilter('todas') }} style={chipBtn(epicaFilter === 'todas')}>Todas las épicas</button>
-                {listaEpicas.map(e => (
-                  <button key={e.id} onClick={() => { setEpicaFilter(e.id); setFeatureFilter('todas'); setIniFilter('todas') }}
-                    style={{ ...chipBtn(epicaFilter === e.id), display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                    <span aria-hidden style={{ width: 8, height: 8, borderRadius: 99, background: e.color }} />{e.name}
-                  </button>
-                ))}
+                {(() => {
+                  const compacto = listaEpicas.length > 6 && listaEpicas.some(esFrente)
+                  const chips = compacto ? listaEpicas.filter(esFrente) : listaEpicas
+                  const otras = compacto ? listaEpicas.filter(e => !esFrente(e)) : []
+                  const elegida = otras.find(e => e.id === epicaFilter)
+                  const elegir = (id: string) => { setEpicaFilter(id); setFeatureFilter('todas'); setIniFilter('todas') }
+                  return (<>
+                    {chips.map(e => (
+                      <button key={e.id} onClick={() => elegir(e.id)}
+                        style={{ ...chipBtn(epicaFilter === e.id), display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <span aria-hidden style={{ width: 8, height: 8, borderRadius: 99, background: e.color }} />{e.name}
+                      </button>
+                    ))}
+                    {otras.length > 0 && (
+                      <select value={elegida ? elegida.id : ''} onChange={ev => elegir(ev.target.value || 'todas')} title="Épicas que van al día, en pausa y bandejas"
+                        style={{ ...chipBtn(!!elegida), maxWidth: 210, outline: 'none' }}>
+                        <option value="">Otras épicas ({otras.length})</option>
+                        {otras.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
+                      </select>
+                    )}
+                  </>)
+                })()}
               </div>
 
               {epicaFilter !== 'todas' && featuresDeFiltro.length > 0 && (
@@ -1925,6 +1944,7 @@ export default function RoadmapClient() {
                   ['Hitos', verHitos, setVerHitos],
                   ['Cerradas', verCerradas, setVerCerradas],
                   ['Archivadas', incluirArchivadas, setIncluirArchivadas],
+                  ['Vacías', verVacias, setVerVacias],
                 ] as [string, boolean, (v: boolean) => void][]).filter(([lbl]) => vista === 'tablero' || lbl === 'Archivadas').map(([lbl, val, set]) => (
                   <label key={lbl} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
                     <input type="checkbox" checked={val} onChange={ev => set(ev.target.checked)} />{lbl}
@@ -2017,7 +2037,29 @@ export default function RoadmapClient() {
                   <div style={{ fontSize: 13, color: GRIS, padding: '24px 4px' }}>
                     {(epicas || []).length === 0 ? 'Todavía no hay épicas. Créalas en Épicas y vuelve aquí a ponerles fecha.' : 'Ninguna épica pasa el filtro actual.'}
                   </div>
-                ) : carriles.map(renderCarril)}
+                ) : (() => {
+                  // Una épica sin nada en la ventana ocupaba un carril entero: se listan abajo, en una línea.
+                  const vacio = (c: Carril) => c.cards.length === 0 && !c.cinta && !(verHitos && c.hitos.length > 0)
+                  const todos = verVacias || epicaFilter !== 'todas'
+                  const vista_ = todos ? carriles : carriles.filter(c => !vacio(c))
+                  const ocultos = todos ? [] : carriles.filter(vacio)
+                  return (<>
+                    {vista_.map(renderCarril)}
+                    {vista_.length === 0 && <div style={{ fontSize: 13, color: GRIS, padding: '20px 4px 6px' }}>Ninguna épica tiene algo con fecha en esta ventana.</div>}
+                    {ocultos.length > 0 && (
+                      <div className="rm-noprint" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', padding: '12px 4px 4px', fontSize: 12, color: GRIS }}>
+                        <span>{ocultos.length} {ocultos.length === 1 ? 'épica sin nada' : 'épicas sin nada'} en esta ventana:</span>
+                        {ocultos.map(c => (
+                          <button key={c.epica.id} onClick={() => { setEpicaFilter(c.epica.id); setFeatureFilter('todas'); setIniFilter('todas') }} title={`Ver solo ${c.epica.name}: ahí le creas features e hitos`}
+                            style={{ ...ghostBtn, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                            <span aria-hidden style={{ width: 7, height: 7, borderRadius: 99, background: c.epica.color }} />{c.epica.name}
+                          </button>
+                        ))}
+                        <button onClick={() => setVerVacias(true)} style={{ ...ghostBtn, fontWeight: 700 }}>Mostrar sus carriles</button>
+                      </div>
+                    )}
+                  </>)
+                })()}
               </div>
             </div>
 

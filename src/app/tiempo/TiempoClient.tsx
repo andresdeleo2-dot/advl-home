@@ -2203,7 +2203,7 @@ export default function TiempoClient() {
             <span className="t-clock" style={{ fontFamily: SERIF, fontSize: 30, lineHeight: 1, fontVariantNumeric: 'tabular-nums' }}>{loaded ? V.nowLabel : '—'}</span>
             <div className="t-tabs" style={{ display: 'flex', gap: 4, background: '#e7dfd2', padding: 4, borderRadius: 999 }}>
               {tabs.map(([id, label]) => (
-                <div key={id} onClick={() => setView(id)} style={{ padding: '9px 20px', borderRadius: 999, fontSize: 14, fontWeight: 500, cursor: 'pointer', whiteSpace: 'nowrap', background: view === id ? '#faf7f1' : 'transparent', color: view === id ? '#1c1a17' : '#6b645b' }}>{label}</div>
+                <button type="button" key={id} onClick={() => setView(id)} aria-pressed={view === id} style={{ border: 'none', fontFamily: 'inherit', padding: '9px 20px', borderRadius: 999, fontSize: 14, fontWeight: 500, cursor: 'pointer', whiteSpace: 'nowrap', background: view === id ? '#faf7f1' : 'transparent', color: view === id ? '#1c1a17' : '#6b645b' }}>{label}</button>
               ))}
             </div>
           </div>
@@ -4537,6 +4537,10 @@ function PlanDia({ day, today, onPickDay, tasks, routines, scheduled, worked, on
   waitingReady: boolean
   waitSince: Record<string, string>
 }) {
+  // Las instrucciones del Planificador van plegadas (ocupaban cuatro renglones arriba del calendario); se recuerda si las dejas abiertas.
+  const [ayudaPlan, setAyudaPlan] = useState(false)
+  useEffect(() => { try { if (localStorage.getItem('tiempo.plan.ayuda.v1') === '1') setAyudaPlan(true) } catch { /* sin almacenamiento */ } }, [])
+  const cambiarAyudaPlan = (v: boolean) => { setAyudaPlan(v); try { localStorage.setItem('tiempo.plan.ayuda.v1', v ? '1' : '0') } catch { /* sin almacenamiento */ } }
   const [epFilter, setEpFilter] = useState<string | null>(null)
   const [featFilter, setFeatFilter] = useState<string | null>(null)   // featureId | '__none__' | null(=todos); sólo aplica con epFilter puesto (un feature es de UNA épica)
   const [iniciativaFilter, setIniciativaFilter] = useState<string | null>(null)   // iniciativaId | '__none__' | null(=todas); sólo aplica con un featFilter concreto puesto
@@ -4676,8 +4680,12 @@ function PlanDia({ day, today, onPickDay, tasks, routines, scheduled, worked, on
   return (
     <div style={{ width: '100%', maxWidth: 1180, display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <span style={{ fontFamily: SERIF, fontSize: 30, lineHeight: 1.1 }}>Planificador</span>
-        <span style={{ fontSize: 14, color: '#6b645b', lineHeight: 1.5, maxWidth: 640 }}>Arrastra una tarea o rutina a la hora en que la vas a hacer. Estira su borde inferior para fijar cuánto durará (por defecto 15 min). <b>Doble clic</b> a la <b>izquierda</b> registra algo que <b>ya hiciste</b>; doble clic a la <b>derecha</b> <b>planea un evento</b> (junta, cita, personal…) a esa hora.{(selTask || selFree) ? ' — Toca una hora en el calendario para colocarla.' : ''}</span>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
+          <span style={{ fontFamily: SERIF, fontSize: 30, lineHeight: 1.1 }}>Planificador</span>
+          <button type="button" onClick={() => cambiarAyudaPlan(!ayudaPlan)} aria-expanded={ayudaPlan} style={{ border: 'none', background: 'transparent', padding: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, color: '#8a4b28', textDecoration: 'underline', textUnderlineOffset: 3 }}>{ayudaPlan ? 'Ocultar la ayuda' : '¿Cómo se usa?'}</button>
+        </div>
+        {ayudaPlan && <span style={{ fontSize: 14, color: '#6b645b', lineHeight: 1.5, maxWidth: 640 }}>Arrastra una tarea o rutina a la hora en que la vas a hacer. Estira su borde inferior para fijar cuánto durará (por defecto 15 min). <b>Doble clic</b> a la <b>izquierda</b> registra algo que <b>ya hiciste</b>; doble clic a la <b>derecha</b> <b>planea un evento</b> (junta, cita, personal…) a esa hora.</span>}
+        {(selTask || selFree) && <span style={{ fontSize: 14, fontWeight: 600, color: '#8a4b28', lineHeight: 1.5 }}>Toca una hora en el calendario para colocarla.</span>}
         {/* Selector de día de la semana */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <button onClick={() => onPickDay(addDaysISO(week[0], -7))} title="Semana anterior" style={weekNav}>‹</button>
@@ -6247,7 +6255,7 @@ const MARGEN_CSS = `
   .t-abovenav { bottom: calc(92px + env(safe-area-inset-bottom)) !important; }
   .t-tabs { overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; max-width: 100%; }
   .t-tabs::-webkit-scrollbar { display: none; }
-  .t-tabs > div { padding: 8px 14px !important; font-size: 13px !important; }
+  .t-tabs > div, .t-tabs > button { padding: 8px 14px !important; font-size: 13px !important; }
 }
 @media (max-width: 640px) {
   .tiempo-body { padding: 14px 12px 24px !important; }

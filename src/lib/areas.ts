@@ -84,3 +84,15 @@ export function agruparPorArea<T extends { categoria?: string | null; status?: s
   }
   return out
 }
+
+/** Orden de las épicas según la organización: primero lo que está en curso, luego lo que va al día, lo que está
+ *  en pausa y al final las bandejas (sin área). Dentro de cada grupo, por área y por su orden manual. */
+export function compararEpicas<T extends { categoria?: string | null; status?: string | null; epic_order?: number | null }>(a: T, b: T): number {
+  const grupo = (x: T) => (areaDe(x.categoria).id === SIN_AREA.id ? 3 : rangoEstado(x.status))
+  return grupo(a) - grupo(b) || ordenArea(areaDe(a.categoria)) - ordenArea(areaDe(b.categoria)) || (a.epic_order ?? 0) - (b.epic_order ?? 0)
+}
+
+/** ¿Es uno de tus frentes? (en curso y con área). */
+export function esFrente(e: { categoria?: string | null; status?: string | null }): boolean {
+  return rangoEstado(e.status) === 0 && areaDe(e.categoria).id !== SIN_AREA.id
+}

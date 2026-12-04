@@ -11,6 +11,7 @@ import { Preguntale, SaludDia, TuSemana, type PanelExtra } from '@/app/panel/Pan
 import { Bandeja, itemsDe, type CamposTarea, type AccionesBandeja } from './Bandeja'
 import { TuGente } from './TuGente'
 import Agenda, { type Evento } from './Agenda'
+import { SIN_AREA, areaDe, rangoEstado } from '@/lib/areas'
 import {
   obsidianUrl, saludEpicas, esperandoAOtros, racha, sumarDias, resolverPlan, diasHasta, textoRecordatorio,
   type DiaGet, type DiaData, type DiaTarjeta, type DiaDecision, type DiaPrioridad, type DiaRespuesta, type EstadoRespuesta, type SaludEpica, type DiaAprendido, type CerebroDatos, type CerebroTarea, type DiaSalud,
@@ -1203,6 +1204,12 @@ function EpicasAtencion({ salud, hoy, todas, setTodas, reprogramar, abrir, abrir
   const atencion = salud.filter(s => s.estado !== 'al_dia' && s.estado !== 'pausa')
   const resto = salud.length - atencion.length
   const lista = todas ? salud : atencion
+  // Lo que está en curso va primero (son tus frentes); después lo que va al día y las bandejas.
+  const esFrente = (s: SaludEpica) => rangoEstado(s.e.status) === 0 && areaDe(s.e.categoria).id !== SIN_AREA.id
+  const frentes = lista.filter(esFrente)
+  const demas = lista.filter(s => !esFrente(s))
+  const dosGrupos = frentes.length > 0 && demas.length > 0
+  const fila = (s: SaludEpica) => <FilaEpica key={s.e.id} s={s} hoy={hoy} reprogramar={reprogramar} abrir={abrir} abrirEpica={abrirEpica} />
   // La semana en una línea: cuánto cerraste y dónde. Da contexto sin otra tarjeta.
   const semana = salud.map(s => ({ s, n: avanceEpica(s.e, hoy).semana })).filter(x => x.n > 0).sort((a, b) => b.n - a.n)
   const totalSemana = semana.reduce((n, x) => n + x.n, 0)
@@ -1213,7 +1220,14 @@ function EpicasAtencion({ salud, hoy, todas, setTodas, reprogramar, abrir, abrir
         ? <>Esta semana cerraste <b>{totalSemana}</b> {totalSemana === 1 ? 'tarea' : 'tareas'} en {semana.length} {semana.length === 1 ? 'épica' : 'épicas'} · más en <b>{semana[0].s.e.name}</b> ({semana[0].n})</>
         : <>Esta semana todavía no cierras tareas en tus épicas.</>}</p>
       {lista.length > 0
-        ? <div className="md-card md-lista">{lista.map(s => <FilaEpica key={s.e.id} s={s} hoy={hoy} reprogramar={reprogramar} abrir={abrir} abrirEpica={abrirEpica} />)}</div>
+        ? (
+          <div className="md-card md-lista">
+            {dosGrupos && <div className="md-ep-grupo">En curso</div>}
+            {frentes.map(fila)}
+            {dosGrupos && <div className="md-ep-grupo md-ep-grupo2">Al día y bandejas</div>}
+            {demas.map(fila)}
+          </div>
+        )
         : <div className="md-card"><p className="md-sub">Todas tus épicas van al día.</p></div>}
       {resto > 0 && <p className="md-meta md-mt8">{todas ? 'Viendo todas' : `${resto} van al día o en pausa`} · <button type="button" className="md-link" onClick={() => setTodas(v => !v)}>{todas ? 'Solo las que piden atención' : 'Ver todas'}</button></p>}
     </section>
@@ -2305,6 +2319,9 @@ const CSS = `
 .md-badge{background:var(--md-acento);color:#fff;border-radius:999px;font-size:11px;padding:1px 7px;font-weight:600}
 .md-card{background:#fff;border:1px solid var(--md-linea);border-radius:16px;padding:14px 16px}
 .md-lista{padding:2px 16px}
+.md-ep-grupo{font-size:9.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--md-tenue);padding:12px 0 0}
+.md-ep-grupo2{border-top:1px solid var(--md-linea2);margin-top:2px}
+.md-ep-grupo+.md-row{border-top:0}
 .md-bloque{display:block;margin-top:2px}
 .md-row{display:flex;gap:12px;align-items:flex-start;padding:11px 0;border-top:1px solid var(--md-linea2);text-align:left;width:100%;background:none;color:inherit;font:inherit}
 .md-lista>.md-row:first-child,.md-lista>*:first-child .md-row{border-top:0}
