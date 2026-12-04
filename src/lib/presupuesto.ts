@@ -73,95 +73,77 @@ function partes(min: number): number[] {
   return out
 }
 
-/** Arma el día: decide cuánto le toca a cada cosa (por prioridad, sin pasar de la capacidad) y a
- *  qué hora (lo que pide más cabeza escoge primero y se lleva tus mejores horas; lo rápido va a
- *  los huecos de menor energía; lo que esperas, temprano). Deja un respiro entre bloques. */
+/** Arma el día EN TU ORDEN: `items` llega ya ordenado (lo que esperas, tus tareas en el orden del
+ *  Enfoque de hoy de Épicas y al final tus rutinas). Primero decide cuánto le toca a cada cosa (en
+ *  ese orden, sin pasar de tu ritmo ni del 85% de lo libre: lo último de tu lista es lo que no cabe);
+ *  luego las acomoda una tras otra en los huecos libres, con respiro entre bloques, pausa tras ~2.5h
+ *  y bloques de máx. 2h. Una tarea larga que no cabe antes de una junta se parte y sigue después.
+ *  La energía no cambia el orden: sólo avisa si algo que pide cabeza cae en una hora baja. */
 export function armarDia(inp: PresInput): PresOut {
   const gap = inp.gap ?? 10
   const free = huecosLibres(inp.from, inp.to, inp.fixed)
   const freeMin = free.reduce((a, [s, e]) => a + e - s, 0)
   const budget = Math.max(0, Math.min(inp.capacity, Math.floor(freeMin * 0.85 / STEP) * STEP))
 
-  // 1) Cuánto: por prioridad hasta agotar el presupuesto. Si una tarea grande no cabe completa,
+  // 1) Cuánto: en tu orden hasta agotar el presupuesto. Si una tarea grande no cabe completa,
   //    avanza una parte (mínimo media hora) y el resto queda como «no cupo».
-  const ranked = inp.items.filter(i => i.min > 0).slice().sort((a, b) => b.score - a.score)
+  const seq = inp.items.filter(i => i.min > 0)
   const want: Record<string, number> = {}
   const left: { key: string; min: number }[] = []
+  const sumarLeft = (key: string, min: number) => { const p = left.find(l => l.key === key); if (p) p.min += min; else left.push({ key, min }) }
   let rest = budget
-  for (const it of ranked) {
+  for (const it of seq) {
     if (it.min <= rest) { want[it.key] = it.min; rest -= it.min; continue }
     if (it.kind === 'tarea' && rest >= MIN_CHUNK && it.min >= 2 * MIN_CHUNK) {
       const g = Math.floor(rest / 15) * 15
-      if (g >= MIN_CHUNK) { want[it.key] = g; rest -= g; left.push({ key: it.key, min: it.min - g }); continue }
+      if (g >= MIN_CHUNK) { want[it.key] = g; rest -= g; sumarLeft(it.key, it.min - g); continue }
     }
-    left.push({ key: it.key, min: it.min })
+    sumarLeft(it.key, it.min)
   }
 
-  // 2) Cuándo. Agenda COMPACTA: se recorre el día desde el arranque y en cada hueco entra lo que
-  //    mejor le queda a esa hora (lo que pide más cabeza cuando tu energía está alta; lo rápido
-  //    cuando baja), con lo más importante antes. Respiro entre bloques y pausa tras ~2.5h seguidas.
-  type Pieza = { it: PresItem; dur: number }
-  const piezas: Pieza[] = []
-  for (const it of ranked) if (want[it.key] > 0) for (const dur of partes(want[it.key])) piezas.push({ it, dur })
-  const maxScore = Math.max(1, ...piezas.map(p => p.it.score)), minScore = Math.min(0, ...piezas.map(p => p.it.score))
-  const prio = (it: PresItem) => (it.score - minScore) / Math.max(1, maxScore - minScore)
+  // 2) Cuándo: una tras otra, en el mismo orden.
   const blocks: PresBlock[] = []
   const given: Record<string, number> = {}
   const porque = (it: PresItem, s: number, dur: number) => {
-    if (it.early) return 'temprano: las respuestas tardan'
+    if (it.early) return s < 12 * 60 ? 'temprano: las respuestas tardan' : 'primero: revisa lo que esperas'
     const en = energiaTramo(inp.energy, s, s + dur)
     if (it.deep >= 0.6 && en >= 0.72) return 'en tu mejor hora'
-    if (it.deep >= 0.6) return 'bloque de foco'
-    if (it.deep < 0.45 && en < 0.6) return 'rápida, cuando baja tu energía'
-    if (it.deep < 0.45) return 'rápida'
+    if (it.deep >= 0.6 && en < 0.5) return 'ojo: a esa hora tu energía suele bajar'
     return ''
   }
-  const poner = (p: Pieza, s: number, d: number) => {
-    blocks.push({ key: p.it.key, start: s, dur: d, why: porque(p.it, s, d) })
-    given[p.it.key] = (given[p.it.key] || 0) + d
+  const poner = (it: PresItem, s: number, d: number) => {
+    blocks.push({ key: it.key, start: s, dur: d, why: porque(it, s, d) })
+    given[it.key] = (given[it.key] || 0) + d
   }
-  let primero = true
-  for (const [fs, fe] of free) {
-    let t = up5(fs), seguido = 0, previo = ''
-    while (piezas.length) {
-      const room = fe - t
-      if (room < 15) break
-      let bi = -1, bv = -Infinity
-      piezas.forEach((p, i) => {
-        if (p.dur > room) return
-        if (p.it.early) { const v = primero ? 10 : 2 - (t - inp.from) / 120; if (v > bv) { bv = v; bi = i } return }
-        const en = energiaTramo(inp.energy, t, t + p.dur)
-        const encaja = 1 - Math.abs(p.it.deep - en)              // cabeza ↔ energía de esa hora
-        let v = 0.55 * encaja + 0.45 * prio(p.it)
-        if (p.it.key === previo) v -= 0.5                          // no dos partes de lo mismo seguidas
-        if (v > bv + 1e-9) { bv = v; bi = i }
-      })
-      if (bi < 0) {
-        // Nada cabe completo: si hay una tarea grande, avanza el pedazo que quepa (≥ 30 min).
-        const big = piezas.findIndex(p => p.it.kind === 'tarea' && p.dur >= MIN_CHUNK + 15)
-        if (big >= 0 && room >= MIN_CHUNK) {
-          const d = Math.floor(room / STEP) * STEP
-          const p = piezas[big]
-          poner(p, t, d); p.dur -= d
-          t += d + gap; seguido += d; previo = p.it.key; primero = false
-          continue
+  let fi = 0
+  let t = free.length ? up5(free[0][0]) : 0
+  let seguido = 0
+  for (const it of seq) {
+    if (!(want[it.key] > 0)) continue
+    for (const dur of partes(want[it.key])) {
+      let pend = dur
+      while (pend > 0 && fi < free.length) {
+        const [fs, fe] = free[fi]
+        if (t < fs) t = up5(fs)
+        if (seguido > 0 && seguido + Math.min(pend, fe - t) > 150) { t = up5(t + 15); seguido = 0 }   // pausa de 15 tras ~2.5h
+        const room = fe - t
+        if (room >= pend) {
+          poner(it, t, pend)
+          t = up5(t + pend + gap); seguido += pend + gap; pend = 0
+          break
         }
-        break
+        // No cabe completa en este hueco: una tarea de 1h o más avanza lo que quepa y sigue después;
+        // lo demás (rutinas, lo rápido) pasa entero al siguiente hueco.
+        if (it.kind === 'tarea' && pend >= 60 && room >= MIN_CHUNK) {
+          let d = Math.floor(room / STEP) * STEP
+          if (pend - d < MIN_CHUNK) d = pend - MIN_CHUNK   // lo que queda para después, tampoco menos de media hora
+          if (d >= MIN_CHUNK) { poner(it, t, d); pend -= d }
+        }
+        fi++
+        if (fi < free.length) { t = up5(free[fi][0]); seguido = 0 }
       }
-      const p = piezas[bi]
-      if (seguido > 0 && seguido + p.dur > 150) {                  // pausa de 15 min tras ~2.5h
-        t = up5(t + 15); seguido = 0
-        if (fe - t < p.dur) continue
-      }
-      poner(p, t, p.dur)
-      piezas.splice(bi, 1)
-      t = up5(t + p.dur + gap); seguido += p.dur + gap; previo = p.it.key; primero = false
+      if (pend > 0) sumarLeft(it.key, pend)
     }
-  }
-  // Lo que no encontró lugar pasa a «no cupo».
-  for (const p of piezas) {
-    const prev = left.find(l => l.key === p.it.key)
-    if (prev) prev.min += p.dur; else left.push({ key: p.it.key, min: p.dur })
   }
   blocks.sort((a, b) => a.start - b.start)
   return { blocks, given, left, free: freeMin, budget }

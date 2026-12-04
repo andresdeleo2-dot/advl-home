@@ -60,6 +60,7 @@ export type AppData = {
   focusGoal?: number       // meta diaria de trabajo profundo en minutos (área Trabajo); 0/ausente = sin meta
   autoPlan?: boolean       // «Armar mi día» solo: hoy al abrir y mañana desde la tarde (ausente = sí)
   armed?: string[]         // días que ya se armaron (solos o con el botón): no se vuelven a armar solos
+  armedSig?: Record<string, string>   // día → firma de lo que se acomodó (orden, tiempos, lo fijo): si cambia, se reacomoda solo
   capacity?: number        // tu ritmo de trabajo al día en minutos (ausente/0 = lo aprende de tu historial)
   workStart?: number       // a qué hora empiezas a trabajar (ausente = lo aprende de tu historial)
   sessionEnd?: number      // ms de la ÚLTIMA vez que se cerró una sesión (tombstone): si es más nuevo que

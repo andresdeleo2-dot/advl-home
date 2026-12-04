@@ -17,6 +17,7 @@ export type PresSlot = { id: string; start: number; dur: number; auto: boolean; 
 export type PresLinea = {
   key: string
   kind: 'tarea' | 'rutina' | 'espera' | 'libre'
+  orden?: number          // lugar de la tarea en tu Enfoque de hoy (Épicas), 1 = la primera
   name: string
   sub: string
   color: string
@@ -106,7 +107,8 @@ function Linea({ l, isToday, isPast, nextDayLabel, onMin, onStart, onOpen, onPas
   const tono = (w: string) => /vencid|vence hoy|vence ese|atrasad|riesgo/.test(w) ? 'rojo' : /alta|★|mañana|siguiente/.test(w) ? 'oro' : 'gris'
   return (
     <li className={`pres-line${l.done ? ' is-done' : ''}${l.running ? ' is-run' : ''}`}>
-      <span className="pres-dot" style={{ background: l.color }} aria-hidden />
+      {l.orden ? <span className="pres-orden" style={{ borderColor: l.color, color: l.done ? '#a49b90' : '#1c1a17' }} title={`La ${l.orden}ª de tu Enfoque de hoy en Épicas`}>{l.orden}</span>
+        : <span className="pres-dot" style={{ background: l.color }} aria-hidden />}
       <div className="pres-main">
         <div className="pres-r1">
           <button type="button" className="pres-name" onClick={() => onOpen(l)} title={l.kind === 'tarea' ? 'Abrir la tarea' : l.name}>{l.done ? '✓ ' : ''}{l.name}</button>
@@ -114,7 +116,7 @@ function Linea({ l, isToday, isPast, nextDayLabel, onMin, onStart, onOpen, onPas
         </div>
         <div className="pres-r2">
           <span className="pres-sub">{l.sub}</span>
-          {cuando ? <span className="pres-when">{cuando}{porque ? <em> · {porque}</em> : null}</span>
+          {cuando ? <span className="pres-when">{cuando}{porque ? <em data-ojo={porque.startsWith('ojo') ? '1' : undefined}> · {porque}</em> : null}</span>
             : (!l.done && l.kind !== 'libre' && !isPast) ? <span className="pres-sinhora">sin hora</span> : null}
           {cuando && pend >= 10 && <span className="pres-sinhora">faltan {hm(pend)} por acomodar</span>}
         </div>
@@ -165,7 +167,7 @@ export function PresupuestoDia({ r, lineas, sugerencias, nextDayLabel, armando, 
     return (Number(a.done) - Number(b.done)) || (sa - sb)
   })
   const puedeArmar = !r.isPast && (lineas.some(l => !l.done && l.kind !== 'libre') )
-  const btn = !armado ? (r.isToday ? '✨ Armar mi día' : `✨ Armar ${r.label}`) : pendientes.length ? `✨ Acomodar lo que falta (${pendientes.length})` : '↻ Volver a acomodar'
+  const btn = !armado ? (r.isToday ? '✨ Armar mi día' : `✨ Armar ${r.label}`) : '↻ Rehacer en tu orden'
   return (
     <section className="pres t-card" aria-label={`Presupuesto de ${r.label}`}>
       <div className="pres-head">
@@ -179,14 +181,15 @@ export function PresupuestoDia({ r, lineas, sugerencias, nextDayLabel, armando, 
               : <span className="pres-pill" data-tono="rojo">te pasas {hm(-sinAsignar)}</span>}
           </div>
           <span className="pres-nota">
-            De {clock(r.inicio)} (cuando sueles empezar) a {clock(r.bed)}, sin contar lo que ya tiene hora.
+            Va en el orden de tu <a href={`/epicas?v=dia&d=${r.day}`} className="pres-liga" title="Ordénalo en Épicas (Ordenar tocando o arrastrando) y aquí se reacomoda solo">Enfoque de {r.isToday ? 'hoy' : 'ese día'} en Épicas ↗</a>: primero lo que esperas, luego tus tareas y al final tus rutinas.
+            {' '}De {clock(r.inicio)} (cuando sueles empezar) a {clock(r.bed)} (media hora antes de dormir), sin contar lo que ya tiene hora.
             {r.isToday && r.libreAhora != null && <> Desde ahora te quedan <b>{hm(r.libreAhora)}</b> libres.</>}
             {' '}Tu ritmo normal: ~{hm(r.capacidad)} de trabajo{r.capDias >= 5 ? '' : ' (aún aprendiendo)'}.
           </span>
         </div>
         {!r.isPast && (
           <div className="pres-head-acts">
-            <button type="button" className="pres-btn-main" onClick={onArmar} disabled={!puedeArmar || armando} title="Te propongo cuánto darle a cada cosa y lo acomodo en tu día: lo que pide más cabeza en tus mejores horas, lo rápido cuando baja tu energía, con respiros entre bloques. Lo que acomodaste tú no se mueve.">
+            <button type="button" className="pres-btn-main" onClick={onArmar} disabled={!puedeArmar || armando} title="Le doy a cada cosa su tiempo y la acomodo en tu día en el orden de tu Enfoque de hoy (Épicas), una tras otra alrededor de tus juntas y tu rutina, con respiros y pausas. Si cambias el orden en Épicas, se reacomoda solo. Rehacer vuelve a acomodar también lo que moviste; lo que agendaste a mano y lo ya empezado se queda.">
               {armando ? 'Acomodando…' : btn}
             </button>
             {r.nAuto > 0 && <button type="button" className="pres-btn-txt" onClick={onLimpiar} title="Quita sólo los bloques que acomodé yo; los tuyos se quedan">Quitar lo que acomodé ({r.nAuto})</button>}
@@ -217,10 +220,10 @@ export function PresupuestoDia({ r, lineas, sugerencias, nextDayLabel, armando, 
       )}
 
       {!armado && lineas.length > 0 && !r.isPast && (
-        <p className="pres-hint">Aún sin horas: ajusta los tiempos si quieres y toca <b>{btn}</b>. Lo difícil va a tus mejores horas y lo rápido cuando baja tu energía; tú lo mueves después en el calendario.</p>
+        <p className="pres-hint">Aún sin horas: ajusta los tiempos si quieres y toca <b>{btn}</b>. Las acomodo en este orden; para cambiarlo, ordénalas en tu Enfoque de {r.isToday ? 'hoy' : 'ese día'} en Épicas y aquí se reacomoda solo.</p>
       )}
       {armado && conHora > 0 && pendientes.length > 0 && !r.isPast && (
-        <p className="pres-warn">No cupo todo: {pendientes.map(l => `${l.name} (${hm(pendienteLinea(l, r.isToday))})`).join(' · ')}. Dale menos tiempo a otra cosa, pásala a {nextDayLabel} con ↷ o arrástrala al calendario.</p>
+        <p className="pres-warn">No cupo lo último de tu orden: {pendientes.map(l => `${l.name} (${hm(pendienteLinea(l, r.isToday))})`).join(' · ')}. Dale menos tiempo a otra cosa, súbela en tu orden de Épicas o pásala a {nextDayLabel} con ↷.</p>
       )}
 
       {r.sinTiempo.length > 0 && !r.isPast && (
@@ -261,8 +264,10 @@ export function PresupuestoDia({ r, lineas, sugerencias, nextDayLabel, armando, 
 export type AhoraSesion = { name: string; elapsed: number; planned: number; paused: boolean; taskId?: string; prior: number }
 export type AhoraBloque = { name: string; start: number; dur: number; color: string; key?: string; id: string }
 
-export function HoyAhora({ now, sesion, ahora, siguiente, proximos, lineas, fueraPlan, manana, onArmar, onStartBloque, onSaltar, onPause, onFinish, onFoco, onQuick, onRegistrar, onVerPlan, onPlanManana, onStartLinea, onOpenLinea }: {
+export function HoyAhora({ now, perdidos, onReacomodar, sesion, ahora, siguiente, proximos, lineas, fueraPlan, manana, onArmar, onStartBloque, onSaltar, onPause, onFinish, onFoco, onQuick, onRegistrar, onVerPlan, onPlanManana, onStartLinea, onOpenLinea }: {
   now: number
+  perdidos: number                 // bloques de hoy que ya pasaron sin empezarse
+  onReacomodar: () => void
   sesion: AhoraSesion | null
   ahora: AhoraBloque | null
   siguiente: AhoraBloque | null
@@ -363,6 +368,12 @@ export function HoyAhora({ now, sesion, ahora, siguiente, proximos, lineas, fuer
     <div className="ah-grid">
       <section className="ah-card t-card" aria-label="Ahora">
         {hero}
+        {perdidos > 0 && !sesion && (
+          <div className="ah-perdidos">
+            <span>Se {perdidos === 1 ? 'te pasó 1 bloque' : `te pasaron ${perdidos} bloques`} sin empezar.</span>
+            <button type="button" onClick={onReacomodar}>↻ Reacomodar el resto del día</button>
+          </div>
+        )}
         {despues.length > 0 && (
           <div className="ah-despues">
             <span className="ah-lbl">Después</span>
@@ -538,6 +549,9 @@ export const PRES_CSS = `
 .pres-line.is-done .pres-name { color: #8b8379; }
 .pres-line.is-run { border-color: #b6cbab; box-shadow: 0 0 0 3px rgba(111,130,86,.12); }
 .pres-dot { width: 10px; height: 10px; border-radius: 999px; flex-shrink: 0; margin-top: 5px; }
+.pres-orden { width: 22px; height: 22px; border-radius: 999px; border: 2px solid; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 11.5px; font-weight: 700; font-variant-numeric: tabular-nums; background: #fff; margin-top: 0; }
+.pres-liga { color: #8a4b28; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.pres-when em[data-ojo] { color: #b4653a; }
 .pres-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .pres-r1 { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; min-width: 0; }
 .pres-name { border: none; background: transparent; padding: 0; text-align: left; font: inherit; font-size: 14.5px; font-weight: 600; color: #1c1a17; cursor: pointer; line-height: 1.3; min-width: 0; overflow-wrap: anywhere; }
@@ -616,6 +630,8 @@ export const PRES_CSS = `
 .ah-lines li .pres-dot { margin-top: 0; }
 .ah-lines li.is-done .ah-line-name { color: #8b8379; text-decoration: line-through; text-decoration-color: #cfc5b6; }
 .ah-line-name { border: none; background: transparent; padding: 0; font: inherit; text-align: left; color: #1c1a17; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.ah-perdidos { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 13px; color: #8a3c2a; background: rgba(246,227,221,.7); border: 1px solid #ecd2c8; border-radius: 12px; padding: 8px 12px; }
+.ah-perdidos button { border: none; background: transparent; color: #8a4b28; font-weight: 600; font-size: 13px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; font-family: inherit; padding: 0; }
 .ah-despues { display: flex; flex-direction: column; gap: 4px; padding-top: 10px; border-top: 1px solid rgba(214,196,170,.6); margin-top: 4px; }
 .ah-desp { display: grid; grid-template-columns: 44px 10px minmax(0, 1fr) auto; align-items: center; gap: 8px; border: none; background: transparent; padding: 6px 4px; border-radius: 10px; cursor: pointer; font: inherit; text-align: left; color: #4c4741; }
 .ah-desp:hover { background: rgba(255,255,255,.55); }

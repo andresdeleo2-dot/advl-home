@@ -2068,7 +2068,7 @@ export default function TiempoClient() {
       if (!chain) return s
       const sameDay = (s.date || planDay) === (moved.date || planDay)
       const follows = useSel ? planSel.has(s.id) : s.start >= oldStart
-      if (follows && sameDay) return { ...s, start: Math.max(0, s.start + delta), auto: false }
+      if (follows && sameDay) return { ...s, start: Math.max(0, s.start + delta) }
       return s
     }) })
   }
@@ -2127,28 +2127,52 @@ export default function TiempoClient() {
     const slotsOf = (pred: (s: ScheduledBlock) => boolean) => schedDay.filter(pred).map(s => { usados.add(s.id); return { id: s.id, start: s.start, dur: s.dur, auto: !!s.auto, started: !!s.started, why: s.why } })
     const fijoMin = (slots: PresLinea['slots']) => slots.filter(x => !x.auto || x.started).reduce((a, x) => a + x.dur, 0)
     const realTask = (tid: string) => histDay.filter(h => h.taskId === tid).reduce((a, h) => a + h.dur, 0) + (sess && sess.taskId === tid ? sessElapsed : 0)
-    // 1) Tareas del día (las en espera van juntas en «Revisar lo que esperas»).
-    for (const tt of allTasks || []) {
+    // El día se arma en este orden: 1) lo que esperas, 2) tus tareas en el orden de Épicas, 3) tus rutinas.
+    // 1) Revisar lo que esperas (correos, respuestas, llamadas): un bloque corto al empezar.
+    const enEspera = (allTasks || []).filter(tt => tt.task.status === 'Esperando')
+    if (enEspera.length && !isPast) {
+      const key = 'espera'
+      const slots = slotsOf(s => s.key === key)
+      const m = enEspera.length >= 6 ? 30 : 15
+      const esEsta = (n: string) => n.startsWith('Revisar lo que esperas')
+      const corriendo = !!sess && esEsta(sess.name)
+      const real = histDay.filter(h => esEsta(h.name)).reduce((a, h) => a + h.dur, 0) + (corriendo ? sessElapsed : 0)
+      lineas.push({ key, kind: 'espera', name: `Revisar lo que esperas (${enEspera.length})`, sub: enEspera.slice(0, 3).map(x => x.task.t).join(' · '), color: '#8b8379', min: m, why: [], slots, real, running: corriendo, done: real >= m && !corriendo, editable: false, movable: false })
+      if (real < m && !slots.some(x => !x.auto || x.started)) items.push({ key, kind: 'espera', name: 'Revisar lo que esperas', min: m, score: 15, deep: 0.2, early: true })
+    }
+    // 2) Tareas del día (las en espera van juntas en «Revisar lo que esperas»), en el MISMO orden que el
+    //    Enfoque de hoy de Épicas: tu orden manual (planOrder, «Ordenar tocando») y, de empate, la entrega más
+    //    cercana; lo que no tiene orden va al final como llega.
+    const dueKey = (d?: string) => (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) ? d : '9999-12-31'
+    const delDia = (allTasks || []).map((tt, i) => ({ tt, i })).filter(({ tt }) => {
       const t = tt.task
-      if (!t.id || t.status === 'Archivada') continue
-      const enDia = taskOnDay(t, day) || recurringDueToday(t, day)
+      if (!t.id || t.status === 'Archivada') return false
       const conBloque = schedDay.some(s => s.taskId === t.id)
+      if (!(taskOnDay(t, day) || recurringDueToday(t, day)) && !conBloque && realTask(t.id) <= 0) return false
+      if (t.status === 'Esperando' && !conBloque && realTask(t.id) <= 0) return false
+      return true
+    }).sort((a, b) => ((a.tt.task.planOrder ?? 1e9) - (b.tt.task.planOrder ?? 1e9)) || dueKey(a.tt.task.due).localeCompare(dueKey(b.tt.task.due)) || (a.i - b.i))
+    let nOrden = 0
+    for (const { tt } of delDia) {
+      const t = tt.task
+      if (!t.id) continue
       const real = realTask(t.id)
-      if (!enDia && !conBloque && real <= 0) continue
-      if (t.status === 'Esperando' && !conBloque && real <= 0) continue
+      // Sólo lo que está en tu Enfoque de ese día lleva número y se acomoda; lo que nada más tiene tiempo
+      // registrado (o un bloque que pusiste a mano) se ve para comparar plan contra real.
+      const enDia = taskOnDay(t, day) || recurringDueToday(t, day)
       const done = t.status === 'Terminada' || dayPlanDoneT(t, day) || (!!t.repeat && (t.repeatDone || []).includes(day))
       const ep = epById.get(tt.epicaId)
       const est = minutosTarea(t, day, cal)
       const sc = puntajeTarea(t, { day, today: t0, epicStatus: ep?.status, mit: mitIds.has(t.id) })
       const key = 'tarea:' + t.id
       const slots = slotsOf(s => s.taskId === t.id)
-      lineas.push({ key, kind: 'tarea', name: t.t || 'Tarea', sub: tt.epicaName, color: tt.color, min: est.min, fuente: est.fuente, why: sc.why, slots, real, running: !!sess && sess.taskId === t.id, done, editable: estMinReadyRef.current, movable: !t.repeat && (t.dayPlans || []).length <= 1, taskId: t.id, epicaId: tt.epicaId })
-      if (!done && t.status !== 'Esperando') {
+      lineas.push({ key, kind: 'tarea', orden: enDia ? ++nOrden : undefined, name: t.t || 'Tarea', sub: tt.epicaName, color: tt.color, min: est.min, fuente: est.fuente, why: sc.why, slots, real, running: !!sess && sess.taskId === t.id, done, editable: estMinReadyRef.current, movable: !t.repeat && (t.dayPlans || []).length <= 1, taskId: t.id, epicaId: tt.epicaId })
+      if (enDia && !done && t.status !== 'Esperando') {
         const need = est.min - (isToday ? real : 0) - fijoMin(slots)
         if (need >= 5) items.push({ key, kind: 'tarea', name: t.t || 'Tarea', min: Math.max(15, Math.ceil(need / 5) * 5), score: sc.score, deep: cabezaTarea(t, day, est.min) })
       }
     }
-    // 2) Rutinas de Épicas (hábitos). Las de épicas en pausa no entran; las que ya cubre tu rutina
+    // 3) Rutinas de Épicas (hábitos), después de tus tareas. Las de épicas en pausa no entran; las que ya cubre tu rutina
     //    protegida (p. ej. Ejercicio) tampoco; las que marcaste «sin tiempo» quedan abajo para dárselo.
     const fijosNombres = blocksDay.map(b => b.name)
     const monday = mondayOfISO(day), di = dayIdxMon(day)
@@ -2169,18 +2193,6 @@ export default function TiempoClient() {
         if (!hecho && m > 0) { const need = m - (isToday ? real : 0) - fijoMin(slots); if (need >= 5) items.push({ key, kind: 'rutina', name: r.t, min: Math.ceil(need / 5) * 5, score: 16, deep: 0.35 }) }
       })
     }
-    // 3) Revisar lo que esperas (correos, respuestas, llamadas): un bloque corto temprano.
-    const enEspera = (allTasks || []).filter(tt => tt.task.status === 'Esperando')
-    if (enEspera.length && !isPast) {
-      const key = 'espera'
-      const slots = slotsOf(s => s.key === key)
-      const m = enEspera.length >= 6 ? 30 : 15
-      const esEsta = (n: string) => n.startsWith('Revisar lo que esperas')
-      const corriendo = !!sess && esEsta(sess.name)
-      const real = histDay.filter(h => esEsta(h.name)).reduce((a, h) => a + h.dur, 0) + (corriendo ? sessElapsed : 0)
-      lineas.push({ key, kind: 'espera', name: `Revisar lo que esperas (${enEspera.length})`, sub: enEspera.slice(0, 3).map(x => x.task.t).join(' · '), color: '#8b8379', min: m, why: [], slots, real, running: corriendo, done: real >= m && !corriendo, editable: false, movable: false })
-      if (real < m && !slots.some(x => !x.auto || x.started)) items.push({ key, kind: 'espera', name: 'Revisar lo que esperas', min: m, score: 15, deep: 0.2, early: true })
-    }
     // 4) Lo demás que ya tiene hora en el plan (actividades libres o tareas de otro día).
     for (const s of schedDay) {
       if (usados.has(s.id)) continue
@@ -2193,7 +2205,7 @@ export default function TiempoClient() {
       lineas.push({ key, kind: 'libre', name: s.name, sub: tt ? tt.epicaName : (AREAS[s.area]?.label || 'actividad'), color: tt?.color || AREAS[s.area]?.color || '#8b8379', min: s.dur, why: [], slots: [slot], real, running: !!sess && (s.taskId ? sess.taskId === s.taskId : sess.name === s.name), done: tt ? tt.task.status === 'Terminada' : false, editable: false, movable: false, taskId: s.taskId, epicaId: s.epicaId })
     }
     // Libre del día y de aquí a dormir.
-    const to = data.bed > presInicio ? data.bed : 1440
+    const to = (data.bed > presInicio ? data.bed : 1440) - 30   // la media hora antes de dormir no se agenda trabajo
     const libreDe = (from: number) => huecosLibres(from, to, fixedAll).reduce((a, [s, e]) => a + e - s, 0)
     const libre = libreDe(presInicio)
     const libreAhora = isToday ? libreDe(Math.max(presInicio, Math.ceil(nowM / 5) * 5)) : undefined
@@ -2221,53 +2233,77 @@ export default function TiempoClient() {
     }
     const resumen: PresResumen = {
       day, titulo: isToday ? 'Hoy' : day === addDaysISO(t0, 1) ? 'Mañana' : capT(longDayOf(day)), label: etiquetaDia(day),
-      isToday, isPast, inicio: presInicio, bed: data.bed, libre, libreAhora, capacidad: presCap.min, capDias: presCap.dias,
+      isToday, isPast, inicio: presInicio, bed: to, libre, libreAhora, capacidad: presCap.min, capDias: presCap.dias,
       fijos, nAuto: schedDay.filter(s => s.auto && !s.started).length, sinTiempo,
     }
-    return { resumen, lineas, items, sug, fixedAll, to, schedDay }
+    // Firma de lo que decide el plan: tu orden y tiempos, lo fijo y lo que acomodaste tú. Si cambia (reordenas en
+    // Épicas, cambias un tiempo, terminas algo, llega una junta, empiezas un bloque), el día se reacomoda solo.
+    const firma = JSON.stringify([
+      lineas.filter(l => !l.done && l.kind !== 'libre').map(l => [l.key, l.min]),
+      fixedAll.map(f => [f.start, f.end]),
+      schedDay.filter(s => !s.auto || s.started).map(s => [s.start, s.dur]),
+      presInicio, data.bed, presCap.min,
+    ])
+    return { resumen, lineas, items, sug, fixedAll, to, schedDay, firma }
   }
   const nowMinute = Math.floor(now)
   const presPlan = useMemo(() => calcPres(planDay), [planDay, allTasks, data.scheduled, data.history, data.session, data.blocks, data.mit, data.bed, meetings, epicasList, presInicio, presCap, nowMinute, sessElapsed, calibration])   // eslint-disable-line react-hooks/exhaustive-deps
   const presHoy = useMemo(() => calcPres(today), [today, allTasks, data.scheduled, data.history, data.session, data.blocks, data.mit, data.bed, meetings, epicasList, presInicio, presCap, nowMinute, sessElapsed, calibration])   // eslint-disable-line react-hooks/exhaustive-deps
 
-  /** Arma (o vuelve a acomodar) un día. Lo que acomodaste tú no se mueve; lo que acomodé yo se rehace.
-   *  `over` cambia lo que le toca a una línea; `extra` agrega algo que aún no llega al estado. */
-  const armarT = (day: string, opts: { over?: Record<string, number>; extra?: { item: PresItem; name: string; taskId?: string; epicaId?: string }[]; solo?: boolean; motivo?: string } = {}) => {
+  /** Arma (o vuelve a acomodar) un día en el orden de tu Enfoque de hoy. Lo que acomodaste tú y lo que ya
+   *  empezaste no se mueve; lo que acomodé yo se rehace. `reacomodo` = lo pidió un cambio (no el botón): si
+   *  todo queda igual no se toca nada ni se avisa. */
+  const armarT = (day: string, opts: { solo?: boolean; reacomodo?: boolean; todo?: boolean; motivo?: string } = {}) => {
     const P = calcPres(day)
     if (P.resumen.isPast) return
     const t0 = iso(new Date()), isToday = day === t0, nowM = Math.round(now)
-    const items = [...P.items, ...(opts.extra || []).map(x => x.item)]
-      .map(it => (opts.over && opts.over[it.key] != null) ? { ...it, min: opts.over[it.key] } : it)
-      .filter(it => it.min > 0)
     const cur = dataRef.current.scheduled || []
     const delDia = cur.filter(s => (s.date || t0) === day)
-    const quedan = delDia.filter(s => !s.auto || s.started)
-    const viejos = delDia.filter(s => s.auto && !s.started)
+    // Se rehace lo que acomodé yo; con `todo`, también lo que se armó y luego moviste. Lo que agendaste a mano
+    // (sin línea del presupuesto) y lo que ya empezaste nunca se toca.
+    const rehacer = (s: ScheduledBlock) => !s.started && (!!s.auto || (!!opts.todo && !!s.key))
+    const quedan = delDia.filter(s => !rehacer(s))
+    const viejos = delDia.filter(rehacer)
     const fixed = [...P.fixedAll, ...quedan.map(s => ({ start: s.start, end: s.start + s.dur }))]
+    // Lo que necesita cada cosa, sin contar lo que se va a rehacer (con `todo` lo fijado vuelve a repartirse).
+    const items = opts.todo ? P.items.map(it => {
+      const l = P.lineas.find(x => x.key === it.key)
+      const extra = l ? l.slots.filter(x => !x.started && !x.auto && viejos.some(v => v.id === x.id)).reduce((a, x) => a + x.dur, 0) : 0
+      return extra ? { ...it, min: it.min + extra } : it
+    }).concat(P.lineas.filter(l => !l.done && l.kind !== 'libre' && !P.items.some(it => it.key === l.key) && l.slots.some(x => !x.started && !x.auto && viejos.some(v => v.id === x.id))).map(l => {
+      const min = l.slots.filter(x => !x.started && !x.auto && viejos.some(v => v.id === x.id)).reduce((a, x) => a + x.dur, 0)
+      return { key: l.key, kind: l.kind as 'tarea' | 'rutina' | 'espera', name: l.name, min, score: 0, deep: 0.5 }
+    })) : P.items
     let from = P.resumen.inicio
     if (isToday) {
       from = Math.max(from, Math.ceil((nowM + 5) / 5) * 5)
       const s = dataRef.current.session
       if (s && s.pausedAt == null && s.dur > 0) from = Math.max(from, Math.ceil((sessStartMin + s.dur) / 5) * 5)
     }
-    setArmando(true)
-    const out = armarDia({ from, to: P.to, fixed, items, energy: presEnergia, capacity: presCap.min })
+    const orden = new Map(P.lineas.map((l, i) => [l.key, i]))
+    const out = armarDia({ from, to: P.to, fixed, items: items.slice().sort((a, b) => (orden.get(a.key) ?? 999) - (orden.get(b.key) ?? 999)), energy: presEnergia, capacity: presCap.min })
     const lineBy = new Map(P.lineas.map(l => [l.key, l]))
-    const extraBy = new Map((opts.extra || []).map(x => [x.item.key, x]))
+    const idsUsados = new Set(quedan.map(q => q.id))   // un bloque que moviste conserva su id: que el nuevo no choque
     const nuevos: ScheduledBlock[] = out.blocks.map(b => {
-      const l = lineBy.get(b.key), x = extraBy.get(b.key)
-      const taskId = l?.taskId || x?.taskId, epicaId = l?.epicaId || x?.epicaId
-      return { id: `auto-${day}-${b.key}-${b.start}`, name: l?.kind === 'espera' ? 'Revisar lo que esperas' : (l?.name || x?.name || 'Bloque'), area: 'trabajo' as Area, start: b.start, dur: b.dur, date: day, auto: true, key: b.key, why: b.why, ...(taskId ? { taskId, epicaId } : {}), ...(l?.rutina ? { routineRef: l.rutina } : {}) }
+      const l = lineBy.get(b.key)
+      let id = `auto-${day}-${b.key}-${b.start}`
+      while (idsUsados.has(id)) id += 'b'
+      idsUsados.add(id)
+      return { id, name: l?.kind === 'espera' ? 'Revisar lo que esperas' : (l?.name || 'Bloque'), area: 'trabajo' as Area, start: b.start, dur: b.dur, date: day, auto: true, key: b.key, why: b.why, ...(l?.taskId ? { taskId: l.taskId, epicaId: l.epicaId } : {}), ...(l?.rutina ? { routineRef: l.rutina } : {}) }
     })
     const armed = Array.from(new Set([...(dataRef.current.armed || []).filter(d => d >= addDaysISO(t0, -7)), day]))
-    save({ scheduled: [...cur.filter(s => (s.date || t0) !== day), ...quedan, ...nuevos], armed })
-    setTimeout(() => setArmando(false), 350)
+    const armedSig = Object.fromEntries(Object.entries({ ...(dataRef.current.armedSig || {}), [day]: P.firma }).filter(([d]) => d >= addDaysISO(t0, -2)))
+    const igual = viejos.length === nuevos.length && nuevos.every(n => viejos.some(v => v.id === n.id && v.start === n.start && v.dur === n.dur && v.why === n.why))
+    if (opts.reacomodo && igual) { save({ armedSig }); return }
+    save({ scheduled: [...cur.filter(s => (s.date || t0) !== day), ...quedan, ...nuevos], armed, armedSig })
+    if (!opts.reacomodo) { setArmando(true); setTimeout(() => setArmando(false), 350) }
     const total = nuevos.reduce((a, s) => a + s.dur, 0)
     const noCupo = out.left.reduce((a, l) => a + l.min, 0)
     const quien = isToday ? 'tu día' : etiquetaDia(day)
-    if (!nuevos.length) { if (!opts.solo) showUndo(items.length ? `No encontré espacio libre ${isToday ? 'en lo que queda de hoy' : 'ese día'}` : 'No hay nada que acomodar', () => {}); return }
+    if (!nuevos.length) { if (!opts.solo && !opts.reacomodo) showUndo(items.length ? `No encontré espacio libre ${isToday ? 'en lo que queda de hoy' : 'ese día'}` : 'No hay nada que acomodar', () => {}); return }
     const ids = new Set(nuevos.map(n => n.id))
-    showUndo(`✨ ${opts.motivo || (opts.solo ? 'Armé solo' : 'Armé')} ${quien}: ${nuevos.length} bloque${nuevos.length === 1 ? '' : 's'} · ${hm(total)}${noCupo ? ` · ${hm(noCupo)} no cupieron` : ''}`, () => {
+    const que = opts.motivo || (opts.reacomodo ? `Reacomodé ${quien} con tus cambios` : `${opts.solo ? 'Armé solo' : 'Armé'} ${quien}`)
+    showUndo(`✨ ${que}: ${nuevos.length} bloque${nuevos.length === 1 ? '' : 's'} · ${hm(total)}${noCupo ? ` · ${hm(noCupo)} no cupieron` : ''}`, () => {
       const ahora = (dataRef.current.scheduled || []).filter(s => !ids.has(s.id))
       save({ scheduled: [...ahora, ...viejos.filter(v => !ahora.some(a => a.id === v.id))] })
     })
@@ -2289,16 +2325,11 @@ export default function TiempoClient() {
       .then(async r => { if (!r.ok) { const t = await r.text().catch(() => ''); throw new Error('rutina ' + r.status + ' ' + t.slice(0, 140)) } })
       .catch(e => { setSaveErr(true); setSaveErrMsg(String(e?.message || e).slice(0, 180)); console.error('[tiempo] tiempo de rutina falló:', e) })
   }
+  // − / + de una línea: se guarda como el estimado de la tarea (o el tiempo de la rutina) y, si el día ya
+  // estaba armado, el reacomodo automático (firma) lo reacomoda solo.
   const presMin = (day: string, l: PresLinea, m: number) => {
     if (l.kind === 'tarea' && l.taskId && l.epicaId) setTaskEstMinFromPlan(l.epicaId, l.taskId, m, day)
     else if (l.kind === 'rutina' && l.rutina) setRoutineEstMin(l.rutina.epicaId, l.rutina.rIdx, m)
-    else return
-    const t0 = iso(new Date())
-    const armado = (dataRef.current.scheduled || []).some(s => (s.date || t0) === day && s.auto && !s.started)
-    if (armado) {
-      const need = Math.max(0, m - (day === t0 ? l.real : 0) - l.slots.filter(x => !x.auto || x.started).reduce((a, x) => a + x.dur, 0))
-      armarT(day, { over: { [l.key]: need >= 5 ? Math.max(15, Math.ceil(need / 5) * 5) : 0 }, motivo: 'Reacomodé' })
-    }
   }
   const presStart = (l: PresLinea) => {
     const t0 = iso(new Date()), nowM = Math.round(now)
@@ -2340,16 +2371,12 @@ export default function TiempoClient() {
     save({ scheduled: cur.filter(s => !ids.has(s.id)) })
     showUndo(`Le quité la hora a «${l.name}»`, () => save({ scheduled: [...(dataRef.current.scheduled || []), ...quitar] }))
   }
+  // «+» en Puedes adelantar: la tarea pasa a ese día, al final de tu orden (luego la mueves en Épicas si quieres).
   const presAgregar = (day: string, s: PresSug) => {
     const tt = tasksRef.current.find(x => x.task.id === s.taskId); if (!tt) return
     const prev = tt.task
-    const upd: EpicaTask = { ...prev, plan: day, planOrder: nextPlanOrderFor(day) }
-    autoSaveTask(tt.epicaId, upd)
-    const t0 = iso(new Date())
-    const armado = (dataRef.current.scheduled || []).some(x => (x.date || t0) === day && x.auto && !x.started)
-    const sc = puntajeTarea(upd, { day, today: t0, epicStatus: epicasList.find(e => e.id === tt.epicaId)?.status })
-    if (armado) armarT(day, { motivo: 'Agregué y reacomodé', extra: [{ item: { key: 'tarea:' + s.taskId, kind: 'tarea', name: s.name, min: s.min, score: sc.score, deep: cabezaTarea(upd, day, s.min) }, name: s.name, taskId: s.taskId, epicaId: tt.epicaId }] })
-    else showUndo(`«${s.name}» quedó para ${etiquetaDia(day)}`, () => autoSaveTask(tt.epicaId, prev))
+    autoSaveTask(tt.epicaId, { ...prev, plan: day, planOrder: nextPlanOrderFor(day) })
+    showUndo(`«${s.name}» quedó para ${etiquetaDia(day)}, al final de tu orden`, () => autoSaveTask(tt.epicaId, prev))
   }
   const presDarTiempo = (key: string) => {
     const m = /^rutina:(.+):(\d+)$/.exec(key); if (!m) return
@@ -2375,6 +2402,28 @@ export default function TiempoClient() {
       return
     }
   }, [loaded, allTasks, meetingsOk, data.armed, data.scheduled, data.autoPlan, nowMinute])   // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Reacomodo automático: si un día ya armado cambia (reordenas en Épicas, cambias un tiempo, terminas o mueves
+  // algo, llega una junta o empiezas un bloque), se rehace lo que acomodé yo. Espera a que dejes de editar.
+  const reacomodoRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => {
+    if (!loaded || !syncedRef.current || allTasks === null || !meetingsOk) return
+    const t0 = iso(new Date()), nowM = Math.round(now)
+    const vivo = (s: ScheduledBlock) => !s.started && (s.date || t0) >= t0 && ((s.date || t0) > t0 || s.start + s.dur > nowM)
+    const sig = data.armedSig || {}
+    // Días que armó la versión anterior (sin firma): se rehacen una vez en el orden de tu Enfoque de hoy.
+    const viejo = Array.from(new Set((data.scheduled || []).filter(s => vivo(s) && !!s.key && sig[s.date || t0] == null).map(s => s.date || t0)))[0]
+    const dias = Array.from(new Set((data.scheduled || []).filter(s => vivo(s) && s.auto).map(s => s.date || t0)))
+    const dia = viejo || dias.find(d => sig[d] !== calcPres(d).firma)
+    if (reacomodoRef.current) clearTimeout(reacomodoRef.current)
+    if (!dia) return
+    reacomodoRef.current = setTimeout(() => {
+      if (editorOpenRef.current) return
+      if (viejo) armarT(dia, { reacomodo: true, todo: true, motivo: `Reacomodé ${dia === t0 ? 'tu día' : etiquetaDia(dia)} en el orden de tu Enfoque de hoy (Épicas)` })
+      else armarT(dia, { reacomodo: true })
+    }, 900)
+    return () => { if (reacomodoRef.current) clearTimeout(reacomodoRef.current) }
+  }, [loaded, allTasks, meetingsOk, meetings, epicasList, data.scheduled, data.armedSig, data.blocks, data.bed, data.session, presInicio, presCap, editTask, histIdx])   // eslint-disable-line react-hooks/exhaustive-deps
 
   // Cronómetro olvidado: si la sesión pasa de lo razonable (2.5h libre, o 1h más de lo planeado, o ya es
   // hora de dormir), pregunta si sigues. «Sigo aquí» lo calla una hora y media.
@@ -2420,6 +2469,8 @@ export default function TiempoClient() {
       ahora: cur ? toB(cur) : null,
       siguiente: sig ? toB(sig) : null,
       proximos: hoyS.filter(x => x.start > nowM).slice(0, 5).map(toB),
+      // Bloques acomodados de hoy que ya terminaron sin empezarse (y cuya actividad sigue pendiente).
+      perdidos: (data.scheduled || []).filter(x => (x.date || t0) === t0 && x.auto && !x.started && x.start + x.dur <= nowM && presHoy.lineas.some(l => l.slots.some(sl => sl.id === x.id) && !l.done && l.real < l.min)).length,
       fuera: [...fuera.entries()].map(([name, min]) => ({ name, min })).sort((a, b) => b.min - a.min),
       manana: new Date().getHours() >= 17 ? { armado: manS.length > 0, n: manS.length, min: manS.reduce((a, x) => a + x.dur, 0), tareas: manT } : null,
     }
@@ -2500,7 +2551,7 @@ export default function TiempoClient() {
           <PlanDia
             budget={
               <PresupuestoDia r={presPlan.resumen} lineas={presPlan.lineas} sugerencias={presPlan.sug} nextDayLabel={etiquetaDia(addDaysISO(planDay, 1))} armando={armando}
-                onArmar={() => armarT(planDay)} onLimpiar={() => limpiarAutoT(planDay)}
+                onArmar={() => armarT(planDay, { todo: true })} onLimpiar={() => limpiarAutoT(planDay)}
                 onMin={(l, m) => presMin(planDay, l, m)} onStart={presStart} onOpen={presOpen}
                 onPasar={l => presPasar(planDay, l)} onQuitar={l => presQuitar(planDay, l)}
                 onAgregar={sg => presAgregar(planDay, sg)} onDarTiempo={presDarTiempo} />
@@ -2571,7 +2622,7 @@ export default function TiempoClient() {
                <span style={{ color: '#a49b90' }}>↗</span>
              </a>
            )}
-           <HoyAhora now={now}
+           <HoyAhora now={now} perdidos={ahoraHoy.perdidos} onReacomodar={() => armarT(today, { todo: true })}
              sesion={data.session ? { name: data.session.name, elapsed: sessElapsed, planned: data.session.dur || 0, paused: data.session.pausedAt != null, taskId: data.session.taskId, prior: data.session.taskId ? (priorByTask[data.session.taskId] || 0) : 0 } : null}
              ahora={ahoraHoy.ahora} siguiente={ahoraHoy.siguiente} proximos={ahoraHoy.proximos} lineas={presHoy.lineas} fueraPlan={ahoraHoy.fuera} manana={ahoraHoy.manana}
              onArmar={() => armarT(today)}
@@ -3236,7 +3287,7 @@ export default function TiempoClient() {
               <div style={{ borderTop: '1px solid #eee6da', paddingTop: 24, display: 'flex', flexDirection: 'column', gap: 16 }}>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                   <span style={{ fontFamily: SERIF, fontSize: 24, lineHeight: 1.15 }}>Cómo se arma tu día</span>
-                  <span style={{ fontSize: 13.5, color: '#6b645b', lineHeight: 1.5, maxWidth: 620 }}>«Armar mi día» reparte tus horas libres entre lo que tienes ese día y lo acomoda: lo que pide más cabeza en tus mejores horas, lo rápido cuando baja tu energía, con respiros entre bloques. Lo que mueves tú ya no lo toca.</span>
+                  <span style={{ fontSize: 13.5, color: '#6b645b', lineHeight: 1.5, maxWidth: 620 }}>«Armar mi día» le da a cada cosa su tiempo y la acomoda en el orden de tu Enfoque de hoy en Épicas: primero lo que esperas, luego tus tareas una tras otra alrededor de tus juntas y tu rutina, y al final tus rutinas de épicas, con respiros y pausas. Si reordenas en Épicas o cambias un tiempo, se reacomoda solo. Lo que mueves tú ya no lo toca.</span>
                 </div>
                 <label style={{ display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer', maxWidth: 620 }}>
                   <input type="checkbox" checked={data.autoPlan !== false} onChange={e => save({ autoPlan: e.target.checked })} style={{ width: 20, height: 20, accentColor: '#1c1a17' }} />
