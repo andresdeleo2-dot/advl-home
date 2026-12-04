@@ -966,7 +966,7 @@ function VistaHoy(p: {
   const noCorrio = !dia.resumen && dia.disponible
   return (
     <div className="md-fade">
-      <div className="md-entre md-base md-mt12">
+      <div className="md-entre md-base md-mt12 md-cab-dia">
         <h1 className="md-fecha">{cap(diaLargo(hoy))}</h1>
         {tres.length > 0 && <span className="md-meta">{hechas} de {tres.length} hechas{p.prioridades.length > 1 && <> · <button type="button" className="md-link" onClick={p.ordenar}>Ordenar</button></>}</span>}
       </div>
@@ -2536,7 +2536,9 @@ button.md-titulo-ahora{display:block;width:100%;font-family:var(--dia-serif),Geo
 .md-ep .md-meta+.md-meta,.md-ep-l1+.md-meta{margin-top:2px}
 .md-row.md-ep{padding:9px 0}
 .md-row.md-ep .md-btn{align-self:center}
-@media(max-width:700px){.md-fecha{font-size:28px}.md-ayer-frase{font-size:18px}.md-tabs{margin-bottom:12px}}
+@media(max-width:700px){.md-fecha{font-size:28px}.md-ayer-frase{font-size:18px}.md-tabs{margin-bottom:12px}
+  .md-cab-dia{flex-wrap:wrap;row-gap:2px}.md-cab-dia .md-fecha{flex:1 1 100%}
+  .md-root .panel-2col{grid-template-columns:minmax(0,1fr)!important}}
 .md-ep-sem{color:var(--md-verde);font-weight:600}
 .md-creadas{margin-top:14px}.md-creadas-sub{margin:-4px 0 8px}
 .md-velo{position:fixed;inset:0;z-index:70;background:rgba(28,26,23,.45);display:flex;align-items:flex-start;justify-content:center;padding:32px 14px;overflow:auto;animation:md-aparece .15s ease-out}

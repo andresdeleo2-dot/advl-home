@@ -202,7 +202,7 @@ export default function Agenda({ eventos, hoy, otroDia, verSemana }: { eventos: 
         </div>
       )}
       {!otroDia && !siguiente && validas.length > 0 && <p className="md-meta ag-listo">Ya pasaron tus {validas.length === 1 ? 'junta de hoy' : `${validas.length} juntas de hoy`}. El resto del día es tuyo.</p>}
-      {!evs.length && <p className="ag-vacio">{otroDia ? 'Sin juntas ese día.' : 'Hoy no tienes juntas: el día es tuyo.'}</p>}
+      {!evs.length && !otroDia && <p className="ag-vacio">Hoy no tienes juntas: el día es tuyo.</p>}
 
       {muestraBarra && (
         <>
@@ -425,7 +425,7 @@ export const CSS_AG = `
 .ag-viene-t{margin:0 2px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--md-tenue)}
 .ag-fila-viene .ag-fila-hora{min-width:62px}
 .ag-a{color:var(--md-azul);text-decoration:underline;text-underline-offset:2px;word-break:break-word}
-.ag-velo{position:fixed;inset:0;z-index:80;background:rgba(28,26,23,.45);display:flex;align-items:center;justify-content:center;padding:24px 14px;overflow:auto;animation:ag-entra .15s ease-out}
+.ag-velo{position:fixed;inset:0;z-index:95;background:rgba(28,26,23,.45);display:flex;align-items:center;justify-content:center;padding:24px 14px;overflow:auto;animation:ag-entra .15s ease-out}
 @keyframes ag-entra{from{opacity:0}to{opacity:1}}
 .ag-pop{background:var(--md-papel);color:var(--md-tinta);border-radius:20px;width:100%;max-width:540px;max-height:calc(100vh - 48px);overflow:auto;padding:16px 22px 18px;box-shadow:0 30px 80px -30px rgba(0,0,0,.45);border-top:5px solid var(--md-azul);animation:ag-sube .18s ease-out}
 .ag-pop[data-estado="pronto"]{border-top-color:var(--md-acento2)}
