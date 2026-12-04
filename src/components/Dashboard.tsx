@@ -330,36 +330,42 @@ export default function Dashboard({ initialItems }: { initialItems: Item[] }) {
       {/* HEADER */}
       <header className="band mx-3.5 mt-3.5 rounded-2xl px-5 py-3.5 text-white"
         style={{ boxShadow: '0 20px 40px -24px rgba(8,18,36,.7)' }}>
-        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center justify-between gap-3.5">
-          <div className="flex items-center gap-3">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/logo.png" alt="ADVL" className="h-10 w-auto" style={{ filter: 'drop-shadow(0 3px 8px rgba(0,0,0,.4))' }} />
-            <div className="flex flex-col gap-0.5">
-              <span className="serif italic leading-none text-[#F3EFE6]" style={{ fontSize: 26, fontWeight: 600 }}>Accesos</span>
-              <span className="eyebrow" style={{ color: '#C8A24C', letterSpacing: '.24em' }}>{greeting || 'Dashboard'} · ADVL</span>
+        <div className="mx-auto flex max-w-[1500px] flex-col gap-3">
+          {/* Renglón 1: la marca a la izquierda; las secciones y «Nuevo», a la derecha. */}
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+            <div className="flex items-center gap-3">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/logo.png" alt="ADVL" className="h-10 w-auto" style={{ filter: 'drop-shadow(0 3px 8px rgba(0,0,0,.4))' }} />
+              <div className="flex flex-col gap-0.5">
+                <span className="serif italic leading-none text-[#F3EFE6]" style={{ fontSize: 26, fontWeight: 600 }}>Accesos</span>
+                <span className="eyebrow" style={{ color: '#C8A24C', letterSpacing: '.24em' }}>{greeting || 'Dashboard'} · ADVL</span>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <SectionNav current="accesos" />
+              <button onClick={() => setModal('new')}
+                className="flex items-center gap-1.5 rounded-[10px] px-3.5 py-2 text-[12px] font-bold text-[#1B1305]"
+                style={{ background: 'linear-gradient(135deg,#E7C56B,#C2933A)', boxShadow: '0 8px 16px -8px rgba(194,147,58,.85)' }}>
+                <span className="text-base leading-none" style={{ marginTop: -1 }}>+</span>
+                <span className="hidden sm:inline">Nuevo</span>
+              </button>
             </div>
           </div>
-
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          {/* Renglón 2: los datos del día a la izquierda; las herramientas, a la derecha. */}
+          <div className="hdr-fila2 flex flex-wrap items-center gap-2">
             <HeaderStats />
             <span className="hdr-extra">
               <CumplesWidget />
               <ExcepcionalesWidget />
             </span>
+            <span className="hdr-aire flex-1" aria-hidden="true" />
             <BovedaMenu />
-            <SectionNav current="accesos" />
             <div className="hidden items-center gap-1.5 lg:flex">
               <a href={CONFIG.quickLinks.excel} target="_blank" rel="noopener noreferrer"
                 className="rounded-[10px] band-glass band-glass-hover px-3 py-2 text-[12px] font-semibold text-white/85">Excel</a>
               <a href={CONFIG.quickLinks.codigo} target="_blank" rel="noopener noreferrer"
                 className="rounded-[10px] band-glass band-glass-hover px-3 py-2 text-[12px] font-semibold text-white/85">Código</a>
             </div>
-            <button onClick={() => setModal('new')}
-              className="flex items-center gap-1.5 rounded-[10px] px-3.5 py-2 text-[12px] font-bold text-[#1B1305]"
-              style={{ background: 'linear-gradient(135deg,#E7C56B,#C2933A)', boxShadow: '0 8px 16px -8px rgba(194,147,58,.85)' }}>
-              <span className="text-base leading-none" style={{ marginTop: -1 }}>+</span>
-              <span className="hidden sm:inline">Nuevo</span>
-            </button>
             <button onClick={refresh} title="Refrescar"
               className="flex h-10 w-10 items-center justify-center rounded-[10px] band-glass band-glass-hover text-white/80 sm:h-[33px] sm:w-[33px]">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>

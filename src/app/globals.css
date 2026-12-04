@@ -556,3 +556,6 @@ body {
 @media (max-width: 640px) {
   .ep-hoy-acc { margin-left: 0 !important; justify-content: flex-start !important; width: 100%; gap: 8px !important; }
 }
+/* Encabezado en dos renglones (marca + secciones / datos del día + herramientas). En pantallas chicas
+   el segundo renglón se alinea a la izquierda: sin los datos del día, las herramientas quedaban flotando a la derecha. */
+@media (max-width: 900px) { .hdr-aire { display: none !important; } }

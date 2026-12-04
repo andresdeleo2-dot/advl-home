@@ -214,7 +214,7 @@ export default function IdeasClient() {
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {active.length === 0 && (
-              <div style={{ fontSize: 13.5, color: 'rgba(20,35,61,0.45)', padding: '10px 2px' }}>{(ideas || []).length === 0 ? 'Sin ideas todavía. Escribe una arriba.' : 'Nada con ese filtro.'}</div>
+              <div style={{ fontSize: 13.5, color: 'rgba(20,35,61,0.45)', padding: '10px 2px' }}>{(ideas || []).length === 0 ? 'Sin ideas todavía. Escribe una arriba.' : filterEpica === 'todas' && filterFeature === 'todas' ? 'No tienes ideas por revisar. Escribe una arriba cuando se te ocurra.' : 'Nada con ese filtro.'}</div>
             )}
             {active.map(row)}
           </div>
