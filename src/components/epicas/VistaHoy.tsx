@@ -9,6 +9,7 @@ import { estMinOf, nextSort, type SortSpec } from './orden'
 import { etiquetaFecha } from '@/lib/captura'
 import { flushSync, createPortal } from 'react-dom'
 import { goldBtn, FiltrosPlan } from './ui'
+import { SelectorEpica } from './ElegirEpica'
 import { planKey, applyPlanStatus, relocateDayPlan, isMultiDay, dayPlanFor, doneOnDay, estMinForDay, difForDay, STRIP_BACK, STRIP_LEN } from './planDia'
 import { type CSSProperties, useState, useRef, useMemo } from 'react'
 import { type EpicaTask, type Epica } from '@/lib/supabase'
@@ -1312,13 +1313,10 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
                           ))}
                           <span style={{ width: 1, alignSelf: 'stretch', background: 'rgba(255,255,255,0.16)' }} />
 
-                          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                             <span style={{ font: '700 10px var(--font-ui)', letterSpacing: '.1em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.6)' }}>Épica</span>
-                            <select value="" aria-label="Mover la selección a otra épica" onChange={ev => { if (ev.target.value) planBulkEpica(ev.target.value) }} style={{ ...btn, cursor: 'pointer', colorScheme: 'dark' }}>
-                              <option value="">Mover a…</option>
-                              {activeEpics.map(ep => <option key={ep.id} value={ep.id}>{ep.name}</option>)}
-                            </select>
-                          </label>
+                            <SelectorEpica variante="oscuro" epicas={activeEpics} texto="Mover a…" etiqueta="Mover la selección a otra épica" onElegir={planBulkEpica} />
+                          </span>
                           <span style={{ width: 1, alignSelf: 'stretch', background: 'rgba(255,255,255,0.16)' }} />
 
                           <button onClick={planBulkDone} style={{ ...btn, border: '1px solid rgba(62,142,142,0.5)', background: 'rgba(62,142,142,0.25)' }}>✓ Terminar</button>

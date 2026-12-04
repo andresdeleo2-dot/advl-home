@@ -14,6 +14,7 @@ import type { EpicasDatos } from './useEpicas'
 import type { AccionesTarea } from './useAccionesTarea'
 import type { useFilasTarea } from './FilasTarea'
 import MenuOtrasEpicas from '@/components/epicas/MenuOtrasEpicas'
+import { SelectorEpica } from './ElegirEpica'
 /* ─── Vista Backlog (tabla, tablero, filtros, edición tipo Excel) ───
    Salió de EpicasDashboard.tsx el 2026-12-03 tal cual (paso 4 de docs/plan-partir-epicas.md).
    Recibe datos, acciones, filasTarea y el estado de pantalla que lee o cambia (ui); el estado que sólo usa esta pieza vive aquí. */
@@ -583,7 +584,7 @@ export function useVistaBacklog(datos: EpicasDatos, acciones: AccionesTarea, fil
                         {backlogEdit ? (<>
                           <td style={{ padding: '6px 8px', minWidth: 200 }}>{(() => { const act = editCell?.key === k && editCell.field === 'title'; return <input value={act ? editCell!.val : t.t} onFocus={() => setEditCell({ key: k, field: 'title', val: t.t })} onChange={ev => setEditCell({ key: k, field: 'title', val: ev.target.value })} onBlur={() => { if (act) setTaskTitle(e, i, editCell!.val); setEditCell(null) }} style={editInp} /> })()}</td>
                           <td style={{ padding: '6px 8px', minWidth: 170 }}>
-                            <select value={e.id} onChange={ev => moveTaskToEpica(e, i, ev.target.value)} title="Mover a otra épica" style={{ ...editInp, cursor: 'pointer' }}>{activeEpics.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+                            <SelectorEpica variante="campo" epicas={activeEpics} valor={e.id} onElegir={id => moveTaskToEpica(e, i, id)} titulo="Mover a otra épica" />
                             {(e.features || []).length > 0 && (
                               <select value={t.featureId || ''} onChange={ev => setTaskFeature(e, i, ev.target.value || null)} title="Feature" style={{ ...editInp, cursor: 'pointer', marginTop: 3 }}>
                                 <option value="">— Sin feature —</option>

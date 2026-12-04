@@ -4,6 +4,7 @@ import ActividadTarea from './ActividadTarea'
 import PersonaExpediente from '@/components/PersonaExpediente'
 import PushReminders from '@/components/PushReminders'
 import TaskLinks from '@/components/TaskLinks'
+import { SelectorEpica } from './ElegirEpica'
 import { ProgressSlider, RichText, goldBtn, PencilIcon } from './ui'
 import { clone, todayISO, prioFromDue, upsertProgressPct, uid, relLong, dueTone, cap, diasTrabajados, MULTIDIA_TONE, REPEAT_TONE, repeatLabel, fmtDue, typeColor, safeUrl, linkTarget, milestoneProgress, milestoneDone, PersonaPicker, ARCHIVED, PICK_STATUSES, taskStyle, milestoneOfTask, Prio, prioStyle, PrioBars, Dif, difStyle, DifDots, WEEK_EST_MIN, progressDeltas, addDays, isoToLocalInput, PRIO_RANK, obsidianHeredadas, hexA, nextOccurrence } from './core'
 import { editorSlice, applyPlanStatus, planKey, dayPlansOf } from './planDia'
@@ -271,12 +272,15 @@ export function useFichaTarea(datos: EpicasDatos, acciones: AccionesTarea, ui: U
               <div style={{ height: 4, background: ep.color, flexShrink: 0 }} />
               <div className="ep-modal-head" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, padding: '18px 26px 14px', borderBottom: '1px solid rgba(15,35,64,0.08)', flexShrink: 0 }}>
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'rgba(20,35,61,0.55)', marginBottom: 7 }}>
-                      <span style={{ width: 8, height: 8, borderRadius: 99, background: ep.color, flexShrink: 0 }} />
-                      {activeEpics.length > 1
-                        ? <select value={ep.id} onChange={e => changeEpica(e.target.value)} title="Mover esta actividad a otra épica" aria-label="Épica" style={{ cursor: 'pointer', border: '1px solid rgba(15,35,64,0.14)', borderRadius: 8, padding: '3px 22px 3px 7px', fontSize: 12, fontWeight: 700, color: ep.color, background: '#fff', outline: 'none', maxWidth: 240 }}>{activeEpics.map(x => <option key={x.id} value={x.id} style={{ color: '#16365F' }}>{x.name}</option>)}</select>
-                        : <span>{ep.name}</span>}
-                    </div>
+                    {/* La épica: pastilla de su color que abre la lista para moverla a otra (antes un <select> nativo). */}
+                    {activeEpics.length > 1
+                      ? <div style={{ display: 'flex', marginBottom: 8, minWidth: 0 }}><SelectorEpica epicas={activeEpics} valor={ep.id} onElegir={changeEpica} titulo="Mover esta actividad a otra épica" /></div>
+                      : (
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'rgba(20,35,61,0.55)', marginBottom: 7 }}>
+                          <span style={{ width: 8, height: 8, borderRadius: 99, background: ep.color, flexShrink: 0 }} />
+                          <span>{ep.name}</span>
+                        </div>
+                      )}
                     {/* Título editable que ENVUELVE a varias líneas (textarea auto-alto): usa todo el
                         ancho disponible en vez de recortar títulos largos. */}
                     <textarea key={`title:${t.id}`} defaultValue={t.t} rows={1} aria-label="Título de la tarea"
