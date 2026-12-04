@@ -612,7 +612,7 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
               <span style={{ width: 8, height: 8, borderRadius: 99, background: e.color }} />{e.name}
             </button>
             {t.featureId && (() => { const feat = (e.features || []).find(f => f.id === t.featureId); return feat ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, fontWeight: 700, color: feat.color || '#5B6B86' }}><span style={{ width: 6, height: 6, borderRadius: 99, background: feat.color || '#5B6B86' }} />{feat.t}</span> : null })()}
-            <span style={{ padding: '2px 8px', borderRadius: 99, font: '700 10.5px var(--font-ui)', color: dt.c, background: dt.bg, border: `1px solid ${dt.border}` }}>{t.due ? fmtDue(t.due) : 'sin fecha'}</span>
+            {t.due && <span title={`Fecha de entrega · ${dt.label}`} style={{ padding: '2px 8px', borderRadius: 99, font: '700 10.5px var(--font-ui)', color: dt.c, background: dt.bg, border: `1px solid ${dt.border}` }}>{fmtDue(t.due)}</span>}
             {t.difficulty && (() => { const ds = difStyle(t.difficulty); return (
               <button onClick={ev => { ev.stopPropagation(); cycleDifficulty(e, i) }} title={`Dificultad: ${ds.label} · clic para cambiar`} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 8px', borderRadius: 99, font: '700 10px var(--font-ui)', color: ds.c, background: ds.bg, border: `1px solid ${ds.border}`, cursor: 'pointer' }}><DifDots d={t.difficulty} size={10} />{ds.label}</button>
             )})()}
@@ -652,12 +652,10 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
               </span>
             )}
           </div>
-          {t.subtasks && t.subtasks.some(s => s.done) && (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 5 }}>
-              {t.subtasks.filter(s => s.done).slice(0, 6).map((s, si) => (
-                <span key={si} title={s.t} style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 10, fontWeight: 600, color: '#2E6E6E', background: 'rgba(62,142,142,0.09)', border: '1px solid rgba(62,142,142,0.22)', borderRadius: 99, padding: '1px 8px', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>✓ {s.t || 'subtarea'}</span>
-              ))}
-              {t.subtasks.filter(s => s.done).length > 6 && <span style={{ fontSize: 10, fontWeight: 700, color: 'rgba(20,35,61,0.45)' }}>+{t.subtasks.filter(s => s.done).length - 6}</span>}
+          {t.subtasks && t.subtasks.some(s => !s.done) && (
+            <div title="La subtarea que sigue" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 5, fontSize: 11, color: 'rgba(20,35,61,0.6)', minWidth: 0 }}>
+              <span aria-hidden="true" style={{ flexShrink: 0, height: 9, width: 9, borderRadius: 3, border: '1.5px solid rgba(20,35,61,0.35)' }} />
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}><b style={{ fontWeight: 700, color: 'rgba(20,35,61,0.72)' }}>Sigue:</b> {t.subtasks.find(s => !s.done)!.t || 'subtarea'}</span>
             </div>
           )}
           {t.links && t.links.length > 0 && (
@@ -845,8 +843,8 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
               ) : !isToday && (
                 <button onClick={() => setViewDate(today)} style={{ border: '1px solid rgba(194,147,58,0.4)', background: 'rgba(194,147,58,0.10)', color: '#A87A2C', borderRadius: 10, padding: '9px 14px', font: '700 12.5px var(--font-ui)', cursor: 'pointer', whiteSpace: 'nowrap' }}>‹ Hoy</button>
               )}
-              {/* Aire: las vistas quedan a la izquierda y la carga, el avance y las acciones, a la derecha. */}
-              <span aria-hidden="true" style={{ flex: '1 1 0', minWidth: 0 }} />
+              {/* Las vistas quedan a la izquierda; la carga, el avance y las acciones forman su grupo a la derecha. */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', justifyContent: 'flex-end', marginLeft: 'auto' }}>
               {/* Presupuesto del día: suma de pesos por dificultad de lo pendiente */}
               {!board && planPend.length > 0 && (() => {
                 const load = planPend.reduce((n, x) => n + taskWeight(x.t), 0)
@@ -906,6 +904,7 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
               })()}
               <button onClick={() => setPickerOpen(true)} title="Traer al plan una tarea que ya existe (atajo: B)" style={{ border: '1px solid rgba(194,147,58,0.4)', background: 'rgba(194,147,58,0.10)', color: '#A87A2C', borderRadius: 10, padding: '9px 15px', font: '700 12.5px var(--font-ui)', cursor: 'pointer', whiteSpace: 'nowrap' }}>Del backlog</button>
               <button onClick={() => newTaskForDay(board ? (horizonHasToday ? today : hStart) : viewDate)} title="Crear una tarea nueva" style={{ ...goldBtn, padding: '9px 15px', font: '700 12.5px var(--font-ui)', whiteSpace: 'nowrap' }}>+ Nueva tarea</button>
+              </div>
             </div>
 
           {/* Filtros por estado de trabajo del día — presentes en las vistas board (salvo Resumen,
@@ -1232,10 +1231,21 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
                             <option value="feature">Feature › iniciativa</option>
                           </select>
                         )}
-                        {([['todas', 'Todas'], ['alta', 'Alta'], ['vencidas', 'Vencidas'], ['avance', 'Con avance'], ['estancada', '🐌 Estancadas'], ['multidia', '⧗ Varios días'], ['arrastre', '⏳ Anteriores']] as [typeof planFilter, string][]).map(([k, label]) => {
+                        {([['todas', 'Todas'], ['alta', 'Alta'], ['vencidas', 'Vencidas']] as [typeof planFilter, string][]).map(([k, label]) => {
                           const on = planFilter === k
-                          return <button key={k} onClick={() => setPlanFilter(k)} style={{ cursor: 'pointer', borderRadius: 99, padding: '4px 10px', fontSize: 11, fontWeight: 600, border: on ? '1px solid #10233F' : '1px solid rgba(15,35,64,0.12)', background: on ? '#10233F' : '#fff', color: on ? '#fff' : 'rgba(20,35,61,0.55)' }}>{label}</button>
+                          return <button key={k} onClick={() => setPlanFilter(k)} aria-pressed={on} style={{ cursor: 'pointer', borderRadius: 99, padding: '4px 10px', fontSize: 11, fontWeight: 600, border: on ? '1px solid #10233F' : '1px solid rgba(15,35,64,0.12)', background: on ? '#10233F' : '#fff', color: on ? '#fff' : 'rgba(20,35,61,0.55)' }}>{label}</button>
                         })}
+                        {(() => {
+                          const MAS: [typeof planFilter, string][] = [['avance', 'Con avance'], ['estancada', 'Estancadas'], ['multidia', 'De varios días'], ['arrastre', 'De días anteriores']]
+                          const on = MAS.some(([k]) => k === planFilter)
+                          return (
+                            <select value={on ? planFilter : ''} onChange={e => setPlanFilter((e.target.value || 'todas') as typeof planFilter)} title="Más filtros"
+                              style={{ cursor: 'pointer', borderRadius: 99, padding: '4px 8px', fontSize: 11, fontWeight: 600, outline: 'none', border: on ? '1px solid #10233F' : '1px solid rgba(15,35,64,0.12)', background: on ? '#10233F' : '#fff', color: on ? '#fff' : 'rgba(20,35,61,0.55)' }}>
+                              <option value="">Más filtros</option>
+                              {MAS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                            </select>
+                          )
+                        })()}
                         {/* Chips de épica: filtran el enfoque del día por épica (una a la vez) */}
                         {dayEpics.length > 1 && <span style={{ width: 1, height: 16, background: 'rgba(15,35,64,0.12)' }} />}
                         {dayEpics.length > 1 && dayEpics.map(ep => {
@@ -1274,14 +1284,10 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
                         </div>
                       ) : (
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 4, fontSize: 11.5, color: 'rgba(20,35,61,0.55)' }}>
-                          <span>El 01 es por dónde empiezas.</span>
                           <button onClick={startTapOrder} title="Toca las tareas en el orden que las harás y se numeran solas" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5, borderRadius: 99, padding: '4px 11px', font: '800 11.5px var(--font-ui)', border: '1px solid rgba(194,147,58,0.5)', background: 'rgba(194,147,58,0.12)', color: '#A87A2C' }}>👆 Ordenar tocando</button>
-                          <span>· o arrástralas · toca <b style={{ color: '#A87A2C' }}>⏱</b> para el tiempo.</span>
+                          <span>o arrástralas con la manija · marca la casilla para cambiar varias a la vez</span>
                         </div>
                       )
-                    )}
-                    {!table && list.length > 1 && planSel.size === 0 && (
-                      <div style={{ fontSize: 11, color: 'rgba(20,35,61,0.45)', marginBottom: 6 }}>Selecciona varias con la casilla ☐ (izquierda) para editarlas en lote: mover de día, prioridad, dificultad, avance, épica…</div>
                     )}
 
                     {/* ACCIONES EN LOTE — aparece al seleccionar filas del enfoque */}

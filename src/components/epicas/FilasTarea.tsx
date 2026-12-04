@@ -504,6 +504,7 @@ export function useFilasTarea(datos: EpicasDatos, acciones: AccionesTarea, ficha
     return (
       <span style={{ position: 'relative', display: 'inline-flex', flexShrink: 0 }} onClick={ev => ev.stopPropagation()}>
         <button onClick={ev => { ev.stopPropagation(); setEstEditKey(open ? null : key) }} onPointerDown={ev => ev.stopPropagation()}
+          className={shown > 0 ? undefined : 'plan-vacio'} aria-expanded={open}
           title={shown > 0 ? `Estimado ${hasOwn ? '' : '(por dificultad) '}${hmm(shown)} · toca para cambiarlo` : 'Ponle el tiempo que crees que te tomará'}
           style={{ display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer', font: '800 10.5px var(--font-ui)', borderRadius: 99, padding: '3px 9px',
             border: `1px ${hasOwn ? 'solid rgba(194,147,58,0.55)' : 'dashed rgba(15,35,64,0.3)'}`,
@@ -543,6 +544,7 @@ export function useFilasTarea(datos: EpicasDatos, acciones: AccionesTarea, ficha
     return (
       <span style={{ position: 'relative', display: 'inline-flex', flexShrink: 0 }} onClick={ev => ev.stopPropagation()}>
         <button data-pop onClick={ev => { ev.stopPropagation(); setChipMenuRect(ev.currentTarget.getBoundingClientRect()); setFeatureEditKey(null); setWaitTaskPickerKey(null); setWaitEditKey(open ? null : key) }} onPointerDown={ev => ev.stopPropagation()}
+          className={waiting || depDone ? undefined : 'plan-vacio'} aria-expanded={open}
           title={depDone ? `Ya terminaste "${dep!.t.t}" — la tarea de la que dependías` : waiting ? `En espera${t.waitingFor ? ` · esperas ${wm.label.toLowerCase()}${dep ? `: ${dep.t.t}` : ''}` : ''} · toca para cambiar o quitar` : 'Marcar: no la trabajas, la revisas (esperas algo: email, respuesta, otra tarea…)'}
           style={{ display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer', font: '800 10.5px var(--font-ui)', borderRadius: 99, padding: '3px 9px', maxWidth: 220,
             border: `1px ${depDone ? 'solid rgba(46,110,110,0.55)' : waiting ? 'solid rgba(168,122,44,0.6)' : 'dashed rgba(15,35,64,0.3)'}`,

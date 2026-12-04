@@ -548,3 +548,7 @@ body {
 @media (max-width: 640px) {
   .ep-row-sig { order: 2; flex: 1 1 100% !important; min-width: 0 !important; }
 }
+/* Plan del día: «⏱ Tiempo» y «🔔 En espera» sin dato son acciones, no información: discretas hasta pasar por la fila. */
+.plan-row .plan-vacio { opacity: 0.35; transition: opacity .12s ease; }
+.plan-row:hover .plan-vacio, .plan-row:focus-within .plan-vacio, .plan-vacio[aria-expanded="true"] { opacity: 1; }
+@media (hover: none) { .plan-row .plan-vacio { opacity: 0.75; } }
