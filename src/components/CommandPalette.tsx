@@ -9,6 +9,25 @@ import {
   type CapturaEpica, type TokenCaptura,
 } from '@/lib/captura'
 import { addRegistro } from '@/app/peso/actions'
+import { atajosBoveda } from '@/lib/boveda'
+
+/* Destinos fijos de la paleta: las secciones del sitio y los atajos a la bóveda de Obsidian.
+   Con la paleta vacía salen los 4 atajos principales de la bóveda; al escribir, lo que coincida
+   va DESPUÉS de los resultados de la búsqueda (Enter sigue abriendo el primer resultado). */
+const SECCIONES = [
+  { id: 'dia', nombre: 'Mi día', href: '/dia', buscar: 'mi dia hoy agenda' },
+  { id: 'tiempo', nombre: 'Tiempo', href: '/tiempo', buscar: 'tiempo foco sesiones' },
+  { id: 'epicas', nombre: 'Épicas', href: '/epicas', buscar: 'epicas frentes areas' },
+  { id: 'roadmap', nombre: 'Roadmap', href: '/roadmap', buscar: 'roadmap calendario trimestres' },
+  { id: 'ideas', nombre: 'Ideas', href: '/ideas', buscar: 'ideas' },
+  { id: 'peso', nombre: 'Peso', href: '/peso', buscar: 'peso dieta rutina' },
+  { id: 'accesos', nombre: 'Accesos', href: '/', buscar: 'accesos inicio areas mapa ligas' },
+]
+const coincide = (texto: string, consulta: string) => {
+  const t = normalizar(texto)
+  const partes = normalizar(consulta).split(/\s+/).filter(Boolean)
+  return partes.length > 0 && partes.every(p => t.includes(p))
+}
 
 type TaskHit = { id: string; title: string; status: string; epicaId: string; epicaName: string; color: string }
 type ItemHit = { id: string; title: string; url: string; section: string }
@@ -296,7 +315,24 @@ export default function CommandPalette({ sinBoton = false }: { sinBoton?: boolea
     }))
   }
   const sinResultados = !!vigentes && !vigentes.error && filas.length === nAcciones
-  if (modo.tipo === 'buscar' && sinResultados) {
+  // Destinos fijos (sólo al buscar): atajos a la bóveda y secciones. Vacía → los 4 atajos principales de la bóveda.
+  let nFijas = 0
+  if (modo.tipo === 'buscar') {
+    const texto = q.trim()
+    const boveda = atajosBoveda(hoy)
+    const bov = texto.length === 0 ? boveda.slice(0, 4) : texto.length >= 2 ? boveda.filter(a => coincide(`${a.nombre} ${a.buscar}`, texto)) : []
+    const secs = texto.length >= 2 ? SECCIONES.filter(x => coincide(`${x.nombre} ${x.buscar}`, texto)) : []
+    bov.forEach(a => filas.push({
+      key: `b-${a.id}`, grupo: 'Bóveda · Obsidian', pick: () => { cerrar(); window.location.href = a.url },
+      nodo: <FilaHit marca={<Glifo>📓</Glifo>} titulo={a.nombre} meta={a.detalle} />,
+    }))
+    secs.forEach(x => filas.push({
+      key: `s-${x.id}`, grupo: 'Ir a', pick: () => ir(x.href),
+      nodo: <FilaHit marca={<Glifo color={C.goldDk}>→</Glifo>} titulo={x.nombre} meta="sección" />,
+    }))
+    nFijas = bov.length + secs.length
+  }
+  if (modo.tipo === 'buscar' && sinResultados && nFijas === 0) {
     const texto = q.trim()
     filas.push({ key: 'crear-desde-busqueda', grupo: 'Capturar', pick: () => abrir(`+ ${texto}`), nodo: <FilaAccion icono="＋" titulo="Crear tarea" detalle={`«${texto}»`} /> })
   }
@@ -439,8 +475,8 @@ export default function CommandPalette({ sinBoton = false }: { sinBoton?: boolea
 
               {loading && !previos && hint('Buscando…')}
               {!loading && vigentes?.error && hint('No se pudo buscar. Revisa tu conexión e intenta otra vez.')}
-              {!loading && modo.tipo === 'buscar' && sinResultados && hint(<>Nada que coincida con «{q.trim()}».</>)}
-              {modo.tipo === 'buscar' && q.trim().length < 2 && hint(<>Escribe al menos 2 letras · busca tareas, features, iniciativas, ideas y accesos.<br />{k('+')} crea una tarea · {k('idea')} … guarda una idea · {k('peso')} 82.4 registra tu peso de hoy</>)}
+              {!loading && modo.tipo === 'buscar' && sinResultados && nFijas === 0 && hint(<>Nada que coincida con «{q.trim()}».</>)}
+              {modo.tipo === 'buscar' && q.trim().length < 2 && hint(<>Escribe al menos 2 letras · busca tareas, features, iniciativas, ideas, accesos, secciones y atajos de la bóveda.<br />{k('+')} crea una tarea · {k('idea')} … guarda una idea · {k('peso')} 82.4 registra tu peso de hoy</>)}
             </div>
           </div>
         </div>,

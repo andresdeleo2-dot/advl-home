@@ -3,7 +3,9 @@
 import { EPIC_STATUSES, pendCount, pctOf, statusStyle, dueTone, clickable, fmtDue, mondayISO, addDays, weekRangeLabel, cap, milestoneProgress, milestoneDone, doneCount, taskCount, ARCHIVED, daysUntil } from './core'
 import { PencilIcon, ArrowIcon } from './ui'
 import { epicLastActivity } from './planDia'
-import { type CSSProperties, useState, useMemo } from 'react'
+import { type CSSProperties, Fragment, useEffect, useState, useMemo } from 'react'
+import { areaDe, agruparPorArea, ordenArea } from '@/lib/areas'
+import AreaIcon from '../AreaIcon'
 import { type Epica, type EpicaTask, type EpicaMilestone, type EpicaFeature } from '@/lib/supabase'
 import type { SortSpec } from './orden'
 import type { Dispatch, SetStateAction } from 'react'
@@ -60,6 +62,14 @@ export function useListaEpicas(datos: EpicasDatos, filasTarea: ReturnType<typeof
   const { activeEpics, budgetOf, calibration, catFilter, categorias, compact, daysSinceISO, epicDay, epicSpan, epicView, estadoFilter, featured, investedThisWeek, objetivosAll, openNew, setBacklogFEpica, setBacklogFPrio, setBacklogFStatus, setBacklogOpen, setBacklogQ, setBacklogSort, setCatFilter, setCompact, setDiaryOpen, setEpicDay, setEpicSpan, setEpicView, setEstadoFilter, setFeaturedId, setObjsOpen, setShowRowKpi, setSortBy, setTriageOpen, showRowKpi, sinFechaTasks, sortBy, today, visibleEpics } = ui
   const [epicTableSort, setEpicTableSort] = useState<{ key: string; dir: 'asc' | 'desc' }>({ key: 'manual', dir: 'asc' })
   const archivedCount = useMemo(() => epics.filter(e => e.archived).length, [epics])
+  // La lista se agrupa por área (Carrera, Negocio…) y dentro pone primero lo que está en curso. Se recuerda si se apaga.
+  const [porArea, setPorArea] = useState(true)
+  useEffect(() => { try { if (localStorage.getItem('epicas.porArea.v1') === '0') setPorArea(false) } catch { /* sin almacenamiento */ } }, [])
+  const cambiarPorArea = (v: boolean) => { setPorArea(v); try { localStorage.setItem('epicas.porArea.v1', v ? '1' : '0') } catch { /* sin almacenamiento */ } }
+  // Un filtro de área guardado que ya no existe (las áreas se renombraron el 2026-12-03) dejaba la lista vacía: vuelve a «Todas».
+  useEffect(() => {
+    if (catFilter !== 'todas' && Object.keys(categorias).length > 0 && !(catFilter in categorias)) setCatFilter('todas')
+  }, [catFilter, categorias, setCatFilter])
   const vencimientos = useMemo(() => {
     const items: { id: string; epica: string; color: string; task: string; due: string; dl: number }[] = []
     activeEpics.forEach(e => {
@@ -305,9 +315,11 @@ export function useListaEpicas(datos: EpicasDatos, filasTarea: ReturnType<typeof
           </div>
           {Object.keys(categorias).length > 0 && (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7, alignItems: 'center' }}>
-              {([['todas', 'Todas']] as [string, string][]).concat(Object.keys(categorias).sort().map(c => [c, c] as [string, string])).map(([k, label]) => {
+              {([['todas', 'Todas']] as [string, string][]).concat(Object.keys(categorias).sort((a, b) => ordenArea(areaDe(a)) - ordenArea(areaDe(b)) || a.localeCompare(b, 'es')).map(c => [c, c] as [string, string])).map(([k, label]) => {
                 const on = catFilter === k; const n = k === 'todas' ? null : categorias[k]
-                return <button key={k} onClick={() => setCatFilter(k)} style={{ cursor: 'pointer', borderRadius: 99, padding: '6px 12px', fontSize: 12, fontWeight: 600, border: on ? '1px solid #10233F' : '1px solid rgba(15,35,64,0.14)', background: on ? '#10233F' : '#fff', color: on ? '#fff' : 'rgba(20,35,61,0.6)' }}>{label}{n != null ? ' · ' + n : ''}</button>
+                const ar = k === 'todas' ? null : areaDe(k)
+                const tinta = ar ? ar.color : '#10233F'
+                return <button key={k} onClick={() => setCatFilter(k)} aria-pressed={on} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', borderRadius: 99, padding: '6px 12px', fontSize: 12, fontWeight: 600, border: on ? `1px solid ${tinta}` : '1px solid rgba(15,35,64,0.14)', background: on ? tinta : '#fff', color: on ? '#fff' : 'rgba(20,35,61,0.6)' }}>{ar && <span style={{ display: 'inline-flex', color: on ? '#fff' : ar.color }}><AreaIcon area={ar} size={13} /></span>}{label}{n != null ? ' · ' + n : ''}</button>
               })}
             </div>
           )}
@@ -345,6 +357,7 @@ export function useListaEpicas(datos: EpicasDatos, filasTarea: ReturnType<typeof
                 <button key={s} onClick={() => setSortBy(s)} style={{ cursor: 'pointer', border: 'none', background: 'transparent', fontSize: 11, fontWeight: 700, color: sortBy === s ? '#A87A2C' : 'rgba(20,35,61,0.4)' }}>{s}</button>
               ))}
               <span style={{ width: 1, height: 14, background: 'rgba(15,35,64,0.12)' }} />
+              <button onClick={() => cambiarPorArea(!porArea)} aria-pressed={porArea} title="Agrupar por área, con lo que está en curso primero" style={{ cursor: 'pointer', border: 'none', background: 'transparent', fontSize: 11, fontWeight: 700, color: porArea ? '#A87A2C' : 'rgba(20,35,61,0.4)' }}>Por área</button>
               <button onClick={() => setCompact(v => !v)} aria-label="Compacto" title="Compacto" style={{ cursor: 'pointer', border: 'none', background: 'transparent', fontSize: 11, fontWeight: 700, color: compact ? '#A87A2C' : 'rgba(20,35,61,0.4)' }}>Compacto</button>
               <button onClick={() => setShowRowKpi(v => !v)} aria-label="Mostrar KPI" title="Mostrar KPI" style={{ cursor: 'pointer', border: 'none', background: 'transparent', fontSize: 11, fontWeight: 700, color: showRowKpi ? '#A87A2C' : 'rgba(20,35,61,0.4)' }}>KPI</button>
             </>}
@@ -358,7 +371,8 @@ export function useListaEpicas(datos: EpicasDatos, filasTarea: ReturnType<typeof
           </div>
         ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: compact ? 8 : 10 }}>
-          {rest.map(e => {
+          {(() => {
+            const fila = (e: Epica) => {
             const st = statusStyle(e.status); const pct = pctOf(e); const pend = epicDay ? scopedPend(e) : pendCount(e)
             const k0 = e.kpis[0]
             // Salud: días sin tocar el frente + horas de la semana vs presupuesto.
@@ -373,7 +387,7 @@ export function useListaEpicas(datos: EpicasDatos, filasTarea: ReturnType<typeof
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <span className="serif" style={{ fontWeight: 600, fontSize: 18, color: '#10233F', lineHeight: 1 }}>{e.name}</span>
                     <span style={{ fontSize: 10, fontWeight: 700, padding: '3px 8px', borderRadius: 99, background: st.bg, color: st.color }}>{e.status}</span>
-                    {e.categoria && <span style={{ fontSize: 10, fontWeight: 700, padding: '3px 8px', borderRadius: 99, background: 'rgba(15,35,64,0.06)', color: 'rgba(20,35,61,0.55)' }}>{e.categoria}</span>}
+                    {e.categoria && !porArea && (() => { const ar = areaDe(e.categoria); return <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10, fontWeight: 700, padding: '3px 8px', borderRadius: 99, background: `${ar.color}1A`, color: ar.color }}><AreaIcon area={ar} size={10} />{e.categoria}</span> })()}
                     {e.archived && <span style={{ fontSize: 10, fontWeight: 700, padding: '3px 8px', borderRadius: 99, background: 'rgba(20,35,61,0.08)', color: 'rgba(20,35,61,0.5)' }}>Archivada</span>}
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginTop: 5, flexWrap: 'wrap' }}>
@@ -417,7 +431,23 @@ export function useListaEpicas(datos: EpicasDatos, filasTarea: ReturnType<typeof
                 <span className="ep-row-arrow" style={{ flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', height: 34, width: 34, borderRadius: 10, background: 'rgba(194,147,58,0.12)', color: '#A87A2C' }}><ArrowIcon /></span>
               </div>
             )
-          })}
+            }
+            if (!porArea) return rest.map(fila)
+            return agruparPorArea(rest).map(({ area, items }, gi) => {
+              const tareas = items.reduce((n, e) => n + (epicDay ? scopedPend(e) : pendCount(e)), 0)
+              return (
+                <Fragment key={area.id}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 9, flexWrap: 'wrap', margin: gi === 0 ? '0 2px' : '12px 2px 0' }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 26, height: 26, borderRadius: 8, background: `${area.color}1C`, color: area.color, flexShrink: 0 }}><AreaIcon area={area} size={14} /></span>
+                    <span style={{ font: '700 11px/1 var(--font-ui)', letterSpacing: '.16em', textTransform: 'uppercase', color: area.color }}>{area.nombre}</span>
+                    <span style={{ fontSize: 11, fontWeight: 600, color: 'rgba(20,35,61,0.45)' }}>{items.length} {items.length === 1 ? 'épica' : 'épicas'} · {tareas} {epicDay ? 'en el rango' : (tareas === 1 ? 'tarea activa' : 'tareas activas')}</span>
+                    <span style={{ height: 1, flex: 1, minWidth: 30, background: 'rgba(15,35,64,0.09)' }} />
+                  </div>
+                  {items.map(fila)}
+                </Fragment>
+              )
+            })
+          })()}
 
           <button onClick={openNew} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 9, cursor: 'pointer', border: '1.5px dashed rgba(15,35,64,0.18)', background: 'transparent', borderRadius: 14, padding: 16, fontSize: 13, fontWeight: 700, color: 'rgba(20,35,61,0.5)' }}>
             <span style={{ fontSize: 18, lineHeight: 1 }}>+</span> Nueva épica

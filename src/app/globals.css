@@ -463,3 +463,34 @@ body {
   .ep-ficha-grande { height: auto !important; max-height: calc(100dvh - 24px); }
 }
 @media (prefers-reduced-motion: reduce) { .ep-ficha-chica { animation: none; } }
+
+/* ============================================================
+   Inicio — «Tus áreas» (MapaAreas) y menú de la bóveda
+   Reglas NUEVAS añadidas al final: las de arriba se quedan como estaban.
+   ============================================================ */
+.mapa-fila { transition: background .12s ease; }
+.mapa-fila:hover { background: rgba(15, 35, 64, 0.035); }
+.mapa-ico {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; border-radius: 8px; border: none; background: transparent; padding: 0;
+  font: 700 12.5px/1 var(--font-ui); color: rgba(20, 35, 61, 0.5); cursor: pointer; text-decoration: none;
+  transition: background .12s ease, color .12s ease;
+}
+.mapa-ico:hover { background: rgba(194, 147, 58, 0.16); color: #8A6520; }
+.mapa-ico:focus-visible, .mapa-liga:focus-visible { outline: 2px solid #C2933A; outline-offset: 1px; }
+.mapa-liga { border-color: rgba(15, 35, 64, 0.11); color: #1B2E4D; transition: border-color .12s ease; }
+.mapa-liga:hover { border-color: rgba(194, 147, 58, 0.55); }
+/* En táctil los íconos de la fila crecen para el dedo. */
+@media (hover: none) { .mapa-ico { width: 34px; height: 34px; font-size: 14px; } }
+/* Menú de la bóveda (encabezado): filas del desplegable. */
+.bov-fila { transition: background .12s ease; }
+.bov-fila:hover, .bov-fila:focus-visible { background: rgba(194, 147, 58, 0.12); outline: none; }
+/* En celular el desplegable de la bóveda sale como hoja encima de la barra de secciones
+   (anclado al botón se salía de la pantalla cuando el botón quedaba a media fila). */
+@media (max-width: 700px) {
+  .bov-menu {
+    position: fixed !important; left: 12px !important; right: 12px !important; top: auto !important;
+    bottom: calc(92px + env(safe-area-inset-bottom)) !important;
+    width: auto !important; max-width: none !important; margin-top: 0 !important; z-index: 95 !important;
+  }
+}

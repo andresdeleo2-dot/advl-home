@@ -7,6 +7,7 @@ import FavoritosStrip from '../FavoritosStrip'
 import SectionNav from '../SectionNav'
 import CommandPalette from '../CommandPalette'
 import { WidgetsDropdown, SpecialsDropdown } from '../HeaderWidgets'
+import BovedaMenu from '../BovedaMenu'
 import { goldBtn } from './ui'
 
 /* ─── Header ─────────────────────────────────────────────────── */
@@ -32,6 +33,7 @@ export default function TopBar({ onNew }: { sourceCount?: number; onNew: () => v
             </span>
             <WidgetsDropdown />
             <SpecialsDropdown />
+            <BovedaMenu />
             <CommandPalette />
             <SectionNav current="epicas" />
             <button onClick={onNew} style={{ ...goldBtn, display: 'flex', alignItems: 'center', gap: 6, padding: '9px 15px', fontSize: 12 }}>

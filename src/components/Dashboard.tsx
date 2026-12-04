@@ -1,7 +1,6 @@
 'use client'
 
 import { useMemo, useState, useEffect, useRef, useCallback } from 'react'
-import Link from 'next/link'
 import type { Item } from '@/lib/supabase'
 import { CONFIG } from '@/lib/config'
 import { matchesQuery, groupItems, getFaviconUrl } from '@/lib/utils'
@@ -19,6 +18,8 @@ import CalendarWidget from './CalendarWidget'
 import MomentosWidget from './MomentosWidget'
 import FlujoCalendar from './FlujoCalendar'
 import EditModal from './EditModal'
+import MapaAreas from './MapaAreas'
+import BovedaMenu from './BovedaMenu'
 
 function isFlujo(section: string) {
   return section.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim() === 'flujo'
@@ -339,12 +340,13 @@ export default function Dashboard({ initialItems }: { initialItems: Item[] }) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <HeaderStats />
             <span className="hdr-extra">
               <CumplesWidget />
               <ExcepcionalesWidget />
             </span>
+            <BovedaMenu />
             <SectionNav current="accesos" />
             <div className="hidden items-center gap-1.5 lg:flex">
               <a href={CONFIG.quickLinks.excel} target="_blank" rel="noopener noreferrer"
@@ -433,12 +435,6 @@ export default function Dashboard({ initialItems }: { initialItems: Item[] }) {
             </p>
           </div>
 
-          {/* Lo de hoy vive en Mi día: aquí solo un acceso, para no repetirlo. */}
-          <Link href="/dia" className="mb-5 flex items-center justify-between gap-3 rounded-2xl glass glass-hover px-4 py-3 no-underline">
-            <span className="text-[13px] font-semibold text-[#16365F]">☀︎ Tu día: tus 3, agenda y lo que falta decidir</span>
-            <span className="text-[12px] font-bold text-[#A87A2C]">Abrir Mi día →</span>
-          </Link>
-
           {/* RECIENTES */}
           {recents.length > 0 && !query && (
             <section className="mb-5">
@@ -475,6 +471,10 @@ export default function Dashboard({ initialItems }: { initialItems: Item[] }) {
               </div>
             </section>
           )}
+
+          {/* TUS ÁREAS: el mapa del sistema (área → épicas → notas y tableros). Se quita al buscar o filtrar
+              para que los resultados queden pegados al buscador. Mi día vive ahí como botón. */}
+          {!query && !showFav && activeCat === 'all' && <MapaAreas />}
 
           {/* CATÁLOGO */}
           {grouped.length === 0 ? (

@@ -9,6 +9,7 @@ import { WidgetsDropdown, SpecialsDropdown } from './HeaderWidgets'
 import CommandPalette from './CommandPalette'
 import SectionNav, { type Seccion } from './SectionNav'
 import FavoritosStrip from './FavoritosStrip'
+import BovedaMenu from './BovedaMenu'
 
 /* Header de marca compartido (banda navy con logo, relojes/clima, Widgets y Especiales) + el menú de secciones.
    Se quitó el botón «← Accesos» (repetía Accesos del menú) y el link suelto a Peso (ya está en el menú). */
@@ -46,6 +47,7 @@ export default function SiteHeader({
             </span>
             <WidgetsDropdown />
             <SpecialsDropdown />
+            <BovedaMenu />
             <CommandPalette />
             {extra}
             {seccion && <SectionNav current={seccion} />}
