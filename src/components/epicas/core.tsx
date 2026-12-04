@@ -64,7 +64,17 @@ export function fmtDue(s: string) {
   const d = new Date(s + 'T00:00:00'); if (isNaN(d.getTime())) return s
   return d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short' })
 }
+/* En el servidor (Vercel corre en UTC) «ahora» es la hora de México. Si no, de las 6 pm a la medianoche
+   el HTML salía con el día siguiente, no coincidía con el navegador y React tiraba la página entera al
+   hidratar (error 418: se veía un parpadeo). En el navegador sigue siendo la hora local. */
+const EN_SERVIDOR = typeof window === 'undefined'
+function ahoraMx(): { iso: string; hora: number } {
+  const partes = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date())
+  const v = (t: string) => partes.find(x => x.type === t)?.value || ''
+  return { iso: `${v('year')}-${v('month')}-${v('day')}`, hora: Number(v('hour')) || 0 }
+}
 export function todayISO(): string {
+  if (EN_SERVIDOR) return ahoraMx().iso
   const d = new Date(); const p = (n: number) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
 }
@@ -346,7 +356,7 @@ export function featureStyle(s?: string) {
 export function daysUntil(s: string): number | null {
   if (!s) return null
   const d = new Date(s + 'T00:00:00'); if (isNaN(d.getTime())) return null
-  const now = new Date(); now.setHours(0, 0, 0, 0)
+  const now = new Date(todayISO() + 'T00:00:00')   // el mismo «hoy» que el resto (en el servidor, el de México)
   return Math.round((d.getTime() - now.getTime()) / 86400000)
 }
 
@@ -532,11 +542,11 @@ export function routineStats(r: EpicaRoutine) {
   return { total, week, month, quarter, year, best, activeWeeks, recent: recent.slice(0, 8) }
 }
 export function todayLabel(): string {
-  const s = new Date().toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' })
+  const s = new Date().toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long', ...(EN_SERVIDOR ? { timeZone: 'America/Mexico_City' } : {}) })
   return s.charAt(0).toUpperCase() + s.slice(1)
 }
 export function greeting(): string {
-  const h = new Date().getHours()
+  const h = EN_SERVIDOR ? ahoraMx().hora : new Date().getHours()
   return h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches'
 }
 /** Prioridad por defecto al agregar, inferida de la cercanía de la fecha. */
