@@ -426,6 +426,250 @@ function Fila({ it, ubic, hoy, acc, abrir, avisar }: { it: Item; ubic: Ubic; hoy
   )
 }
 
+/* ── Decidir en Hoy, sin salir: una cosa a la vez ── */
+
+const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
+const fechaCorta = (iso: string) => { const [, m, d] = iso.split('-').map(Number); return `${d} ${MESES[m - 1]}` }
+const PLEGADO_KEY = 'dia.decidir.plegado'
+/** Primero lo que se decide de un toque; al final lo que pide escribir. */
+const ordenRapido = (it: Item) => it.kind === 'tarjeta' ? (it.c.tipo === 'nuevo' ? 0 : it.c.tipo === 'mover' ? 3 : 1) : it.kind === 'decision' ? 2 : it.q.opciones?.length ? 4 : 5
+
+type BotonR = { t: string; tono: 'si' | 'no' | 'neutro'; hacer: () => Promise<void>; aviso: string; titulo?: string }
+
+/** Botones que dicen lo que hacen. Una sugerencia que solo pregunta «¿le dedicas tiempo?» (sin cambio) se toma como
+ *  «hazla hoy» o «mañana»: antes «Aplicar» solo anotaba el sí y la tarea seguía sin fecha. Mismas acciones que la bandeja. */
+function botonesDe(it: Item, hoy: string, acc: AccionesBandeja): BotonR[] {
+  const corto = (t: string) => (t.length > 48 ? `${t.slice(0, 46)}…` : t)
+  if (it.kind === 'decision') return it.d.opciones.map(o => ({ t: o, tono: 'neutro' as const, hacer: () => acc.decidir(it.d, o, null), aviso: `Decidido: ${corto(o)}` }))
+  if (it.kind === 'cerebro') return (it.q.opciones || []).map(o => ({ t: o, tono: 'neutro' as const, hacer: () => acc.contestar(it.q, o), aviso: `Guardado: ${corto(o)}` }))
+  const c = it.c
+  if (c.tipo === 'nuevo') return [
+    { t: 'Hoy', tono: 'si', hacer: () => acc.aceptar(c, null), aviso: 'Tarea para hoy' },
+    { t: 'Mañana', tono: 'neutro', hacer: () => acc.posponer(c, sumarDias(hoy, 1)), aviso: 'Tarea para mañana' },
+    { t: 'No es pendiente', tono: 'no', hacer: () => acc.descartar(it), aviso: 'Descartado' },
+  ]
+  if (c.tipo === 'mover') return [
+    { t: 'Moverla', tono: 'si', hacer: () => acc.aceptar(c, null, c.destino), aviso: 'Se mueve a las 3:00', titulo: c.destino ? `A ${c.destino}` : undefined },
+    { t: 'Dejarla en el inbox', tono: 'no', hacer: () => acc.descartar(it), aviso: 'Se queda en el inbox' },
+  ]
+  // Sugerencias para una tarea que ya tienes (sugerencia, limpieza, lo vienes evitando, esperando a otros).
+  const k = c.cambio || {}
+  const out: BotonR[] = []
+  if (c.tareaId && !k.archivar && !k.estado && !k.prioridad && !k.titulo) {
+    const plan = k.plan || 'hoy'
+    const conPlan = (p: string): DiaTarjeta => ({ ...c, cambio: { ...k, plan: p } })
+    out.push({ t: plan === 'hoy' ? 'Sí, hoy' : plan === 'manana' ? 'Sí, mañana' : `Sí, el ${fechaCorta(resolverPlan(plan, hoy))}`, tono: 'si', hacer: () => acc.aceptar(conPlan(plan), null), aviso: plan === 'hoy' ? 'Agendada para hoy' : 'Agendada' })
+    if (plan === 'hoy') out.push({ t: 'Mañana', tono: 'neutro', hacer: () => acc.aceptar(conPlan('manana'), null), aviso: 'Agendada para mañana' })
+  } else if (c.tareaId) {
+    const t = k.archivar ? 'Archivarla' : k.estado === 'Terminada' ? 'Marcarla hecha' : k.estado ? `Pasarla a «${k.estado}»` : k.prioridad ? `Prioridad ${k.prioridad}` : k.titulo ? 'Cambiarle el nombre' : 'Sí'
+    out.push({ t, tono: 'si', hacer: () => acc.aceptar(c, null), aviso: 'Cambio aplicado' })
+  }
+  out.push({ t: 'No', tono: 'no', hacer: () => acc.descartar(it), aviso: 'Sugerencia descartada' })
+  return out
+}
+
+/** «Por decidir» dentro de Hoy: una cosa a la vez con botones que dicen lo que hacen. Un toque decide y pasa a la
+ *  siguiente («Deshacer» en el aviso de abajo); «Saltar» la deja para el final sin decidirla; «Más opciones» abre la
+ *  bandeja en su ficha (épica, fechas, texto largo); «Luego» lo pliega en una línea por hoy. */
+export function DecidirRapido({ data, hoy, respuestas, epicas, acc, avisar, verTodo, creadas }: {
+  data: DiaData; hoy: string; respuestas: Map<string, DiaRespuesta>; epicas: Epica[] | null; acc: AccionesBandeja
+  avisar: Avisar
+  /** Abre la bandeja completa; con `id`, en la ficha de esa cosa. */
+  verTodo: (id?: string) => void
+  /** Pendientes del diario que ya se crearon solos en tus épicas (se revisan en la bandeja). */
+  creadas: number
+}) {
+  const [saltadas, setSaltadas] = useState<string[]>([])
+  const [plegado, setPlegado] = useState(() => { try { return localStorage.getItem(PLEGADO_KEY) === hoy } catch { return false } })
+  // Los pendientes nuevos que se crearon solos no se deciden aquí (igual que en la bandeja).
+  const todos = useMemo(() => itemsDe(data).filter(it => !(respuestas.get(it.id)?.respuesta as { auto?: boolean } | null)?.auto), [data, respuestas])
+  const ub = useMemo(() => ubicador(epicas, data, respuestas), [epicas, data, respuestas])
+  const pendientes = todos.filter(it => !respuestas.has(it.id)).sort((a, b) => ordenRapido(a) - ordenRapido(b))
+  const cola = [...pendientes.filter(it => !saltadas.includes(it.id)), ...saltadas.flatMap(id => pendientes.filter(it => it.id === id))]
+  const actual = cola[0]
+  if (!actual) return null
+  const hechas = todos.length - pendientes.length
+  const min = Math.max(1, Math.round(pendientes.length * 20 / 60))   // ~20 s por cosa
+  const plegar = (v: boolean) => { setPlegado(v); try { if (v) localStorage.setItem(PLEGADO_KEY, hoy); else localStorage.removeItem(PLEGADO_KEY) } catch { /* sin almacenamiento */ } }
+
+  if (plegado) return (
+    <button type="button" className="dr-plegado" onClick={() => plegar(false)} title="Decidir aquí, una por una">
+      <style>{CSS_DR}</style>
+      <span className="dr-n" aria-hidden>{pendientes.length}</span>
+      <span className="dr-plegado-t"><b>Por decidir</b> · unos {min} min · {tituloDe(actual)}</span>
+      <span className="dr-plegado-ir">Decidir →</span>
+    </button>
+  )
+
+  return (
+    <section className="dr" aria-label="Por decidir">
+      <style>{CSS_DR}</style>
+      <div className="dr-cab">
+        <span className="dr-n" aria-hidden>{pendientes.length}</span>
+        <div className="dr-cab-txt">
+          <b>Por decidir</b>
+          <span className="md-meta">{hechas ? `Llevas ${hechas} de ${todos.length}` : `${pendientes.length === 1 ? 'Falta 1' : `Faltan ${pendientes.length}`} · unos ${min} min`}</span>
+        </div>
+        <div className="dr-av" role="progressbar" aria-valuemin={0} aria-valuemax={todos.length} aria-valuenow={hechas} aria-label={`${hechas} de ${todos.length} decididas`}>
+          {todos.length <= 14
+            ? todos.map((_, i) => <i key={i} data-on={i < hechas || undefined} />)
+            : <i className="dr-av-cont" style={{ ['--p' as string]: `${Math.round((hechas / todos.length) * 100)}%` }} />}
+        </div>
+        <div className="dr-cab-acc">
+          <button type="button" className="md-link" onClick={() => verTodo()}>Ver todas</button>
+          <button type="button" className="md-link dr-luego" onClick={() => plegar(true)} title="Plegarlo en una línea por hoy">Luego</button>
+        </div>
+      </div>
+      <ItemRapido key={actual.id} it={actual} ubic={ub.item(actual)} hoy={hoy} acc={acc} avisar={avisar}
+        saltar={cola.length > 1 ? () => setSaltadas(s => [...s.filter(id => id !== actual.id), actual.id]) : undefined}
+        masOpciones={() => verTodo(actual.id)} />
+      {creadas > 0 && (
+        <button type="button" className="dr-pie" onClick={() => verTodo()}>
+          {creadas === 1 ? '1 tarea nueva de tu diario ya está en tus épicas' : `${creadas} tareas nuevas de tu diario ya están en tus épicas`} · <span>Revisar →</span>
+        </button>
+      )}
+    </section>
+  )
+}
+
+function ItemRapido({ it, ubic, hoy, acc, avisar, saltar, masOpciones }: {
+  it: Item; ubic: Ubic; hoy: string; acc: AccionesBandeja; avisar: Avisar; saltar?: () => void; masOpciones: () => void
+}) {
+  const [ocupado, setOcupado] = useState<string | null>(null)   // qué botón está guardando
+  const [err, setErr] = useState('')
+  const [txt, setTxt] = useState('')
+  const [escribir, setEscribir] = useState(it.kind === 'cerebro' && !it.q.opciones?.length)
+  const dict = useDictado(f => setTxt(v => juntar(v, f)))
+  const correr = async (cual: string, f: () => Promise<void>, aviso: string) => {
+    if (ocupado) return
+    if (dict.escuchando) dict.parar()
+    setOcupado(cual); setErr('')
+    try { await f(); avisar(aviso, it.id) }
+    catch (e) { setErr(e instanceof Error ? e.message : String(e)) }
+    finally { setOcupado(null) }
+  }
+  const tit = tituloDe(it)
+  // «¿Le dedicas 15 minutos a X? Primer paso: …» → la pregunta grande y el resto abajo.
+  const m = tit.match(/^(.+?\?)\s+(.{8,})$/)
+  const pregunta = m ? m[1] : tit
+  const resto = m ? m[2] : ''
+  const detalle = it.kind === 'tarjeta' ? [it.c.tipo === 'mover' && it.c.destino ? `Va a ${it.c.destino}.` : '', it.c.detalle || ''].filter(Boolean).join(' ') : it.kind === 'cerebro' ? it.q.porque || '' : ''
+  const nota = it.kind === 'decision' ? it.d.nota : it.kind === 'cerebro' ? it.q.nota : undefined
+  const botones = botonesDe(it, hoy, acc)
+  const otra = it.kind === 'decision' || (it.kind === 'cerebro' && !!it.q.opciones?.length)
+  const corto = (t: string) => (t.length > 40 ? `${t.slice(0, 38)}…` : t)
+  const enviar = () => {
+    const v = txt.trim(); if (!v) return
+    if (it.kind === 'cerebro') correr('texto', () => acc.contestar(it.q, v), 'Guardado para tu cerebro')
+    else if (it.kind === 'decision') correr('texto', () => acc.decidir(it.d, v, null), `Decidido: ${corto(v)}`)
+  }
+
+  return (
+    <div className="dr-item" aria-busy={!!ocupado}>
+      <p className="dr-tipo">
+        <span className="dr-chip" data-tipo={tipoDe(it)}>{etiquetaDe(it)}</span>
+        {ubic && <span className="dr-ep"><i aria-hidden style={{ background: ubic.e.color || 'var(--md-acento2)' }} />{nombreUbic(ubic)}</span>}
+      </p>
+      <p className="dr-preg">{pregunta}</p>
+      {resto && <p className="dr-resto">{resto}</p>}
+      {detalle && <p className="dr-det" title={detalle}>{detalle}</p>}
+
+      {escribir && (it.kind === 'cerebro' || it.kind === 'decision') && (
+        <form className="dr-escribir" onSubmit={e => { e.preventDefault(); enviar() }}>
+          <MicChico d={dict} />
+          <input className="md-input" value={dict.parcial ? juntar(txt, dict.parcial) : txt} onChange={e => { setTxt(e.target.value); setErr('') }}
+            placeholder={dict.escuchando ? 'Te escucho…' : it.kind === 'cerebro' ? 'Tu respuesta, en una o dos líneas' : 'Tu decisión'} aria-label="Tu respuesta" />
+          <button className="md-btn md-primario" disabled={!!ocupado || !txt.trim()}>{ocupado === 'texto' ? 'Guardando…' : 'Guardar'}</button>
+        </form>
+      )}
+
+      <div className="dr-acc">
+        {botones.map(b => (
+          <button key={b.t} type="button" className="dr-b" data-tono={b.tono} disabled={!!ocupado} title={b.titulo} onClick={() => correr(b.t, b.hacer, b.aviso)}>
+            {ocupado === b.t ? 'Guardando…' : b.t}
+          </button>
+        ))}
+        {otra && !escribir && <button type="button" className="dr-b" data-tono="neutro" disabled={!!ocupado} onClick={() => setEscribir(true)}>Otra…</button>}
+        {it.kind === 'decision' && <button type="button" className="dr-b" data-tono="no" disabled={!!ocupado} onClick={() => correr('luego', () => acc.descartar(it), 'Lo dejas para después')}>Todavía no</button>}
+        {it.kind === 'cerebro' && <button type="button" className="dr-b" data-tono="no" disabled={!!ocupado} onClick={() => correr('noaplica', () => acc.descartar(it), 'Pregunta descartada')}>No aplica</button>}
+        {it.kind === 'tarjeta' && marcable(it) && (
+          <button type="button" className="dr-b dr-b-hecha" disabled={!!ocupado} title="Ya la hiciste: queda terminada y cuenta en tu día" onClick={() => correr('hecha', () => acc.terminar(it.c), `Hecha: ${corto(tit)}`)}>
+            {ocupado === 'hecha' ? 'Guardando…' : '✓ Ya la hice'}
+          </button>
+        )}
+        <span className="dr-esp" />
+        {saltar && <button type="button" className="md-link dr-l" disabled={!!ocupado} onClick={saltar} title="Dejarla para el final sin decidirla">Saltar</button>}
+        <button type="button" className="md-link dr-l" onClick={masOpciones} title="Cambiarle épica o fechas, o escribir algo más largo">Más opciones</button>
+      </div>
+      {nota && <p className="md-meta dr-nota">Se guarda en {nota} a las 3:00.</p>}
+      {(err || dict.error) && <p className="md-err-txt md-mt4" role="alert">{err || dict.error}</p>}
+    </div>
+  )
+}
+
+const CSS_DR = `
+.dr{margin-top:14px;background:#fff;border:1.5px solid var(--md-acento2);border-radius:18px;overflow:hidden;box-shadow:0 16px 34px -28px rgba(138,75,40,.6)}
+.dr-cab{display:flex;align-items:center;gap:12px;padding:10px 16px 10px 12px;background:var(--md-suave);border-bottom:1px solid #ead8c3}
+.dr-n{flex:none;min-width:36px;height:36px;padding:0 8px;border-radius:11px;background:var(--md-acento);color:#fff;display:grid;place-items:center;font-family:var(--dia-serif),Georgia,serif;font-size:21px;line-height:1}
+.dr-cab-txt{display:flex;flex-direction:column;min-width:0;line-height:1.2;gap:2px}
+.dr-cab-txt b{font-family:var(--dia-serif),Georgia,serif;font-weight:400;font-size:20px;color:var(--md-acento)}
+.dr-av{display:flex;gap:3px;flex:1 1 140px;max-width:280px;min-width:70px;margin-left:auto}
+.dr-av i{flex:1;height:6px;border-radius:3px;background:#ead8c3;transition:background .3s}
+.dr-av i[data-on]{background:var(--md-verde)}
+.dr-av .dr-av-cont{background:linear-gradient(to right,var(--md-verde) var(--p),#ead8c3 var(--p))}
+.dr-cab-acc{display:flex;gap:14px;align-items:center;flex:none}
+.dr-luego{color:var(--md-tinta2)}
+.dr-item{padding:16px 18px 14px;animation:dr-entra .22s ease-out}
+@keyframes dr-entra{from{opacity:0;transform:translateX(16px)}to{opacity:1;transform:none}}
+.dr-tipo{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0 0 8px}
+.dr-chip{font-size:11.5px;font-weight:600;letter-spacing:.02em;padding:3px 10px;border-radius:999px;background:var(--md-ambar-bg);color:var(--md-acento)}
+.dr-chip[data-tipo="nuevo"]{background:var(--md-azul-bg);color:var(--md-azul)}
+.dr-chip[data-tipo="decision"]{background:#ece9f5;color:#5a4d8f}
+.dr-chip[data-tipo="cerebro"],.dr-chip[data-tipo="esperando"]{background:var(--md-verde-bg);color:var(--md-verde)}
+.dr-chip[data-tipo="mover"],.dr-chip[data-tipo="limpieza"]{background:#f1ebe1;color:var(--md-tinta2)}
+.dr-ep{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--md-tinta2)}
+.dr-ep i{width:8px;height:8px;border-radius:50%;flex:none}
+.dr-preg{font-family:var(--dia-serif),Georgia,serif;font-size:23px;line-height:1.25;margin:0;color:var(--md-tinta)}
+.dr-resto{margin:5px 0 0;font-size:15px;color:var(--md-tinta)}
+.dr-det{margin:5px 0 0;font-size:13.5px;line-height:1.45;color:var(--md-tinta2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.dr-escribir{display:flex;gap:8px;align-items:center;margin-top:14px}
+.dr-escribir .md-input{flex:1;min-width:0}
+.dr-acc{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:14px}
+.dr-b{min-height:44px;padding:9px 16px;border-radius:12px;border:1px solid var(--md-linea);background:#fff;color:var(--md-tinta);font:500 14.5px var(--dia-ui);cursor:pointer;transition:background .15s,border-color .15s,transform .08s}
+.dr-b:hover:not(:disabled){border-color:var(--md-tinta2);background:var(--md-papel)}
+.dr-b:active:not(:disabled){transform:scale(.97)}
+.dr-b:disabled{opacity:.5;cursor:default}
+.dr-b[data-tono="si"]{background:var(--md-tinta);border-color:var(--md-tinta);color:var(--md-papel);font-weight:600;padding:9px 20px}
+.dr-b[data-tono="si"]:hover:not(:disabled){background:#34302a;border-color:#34302a}
+.dr-b[data-tono="no"]{background:transparent;color:var(--md-tinta2)}
+.dr-b.dr-b-hecha{background:var(--md-verde-bg);border-color:#cfd8bf;color:var(--md-verde)}
+.dr-esp{flex:1}
+.dr-l{font-size:13.5px;padding:10px 4px}
+.dr-l:disabled{color:var(--md-tenue);cursor:default}
+.dr-nota{margin:10px 0 0}
+.dr-pie{display:block;width:100%;text-align:left;border:0;border-top:1px solid var(--md-linea2);background:var(--md-papel);padding:10px 18px;font:inherit;font-size:13px;color:var(--md-tinta2);cursor:pointer}
+.dr-pie span{color:var(--md-acento);font-weight:500}
+.dr-pie:hover{background:var(--md-suave)}
+.dr-plegado{margin-top:14px;width:100%;display:flex;align-items:center;gap:12px;border:1.5px solid var(--md-acento2);background:var(--md-suave);border-radius:14px;padding:8px 16px 8px 10px;font:inherit;color:inherit;text-align:left;cursor:pointer}
+.dr-plegado:hover{background:#f1e4d6}
+.dr-plegado .dr-n{min-width:30px;height:30px;font-size:18px;border-radius:9px}
+.dr-plegado-t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px;color:var(--md-tinta2)}
+.dr-plegado-t b{font-family:var(--dia-serif),Georgia,serif;font-weight:400;font-size:17px;color:var(--md-acento)}
+.dr-plegado-ir{flex:none;font-weight:600;font-size:13.5px;color:var(--md-acento)}
+@media(max-width:700px){
+  .dr-cab{flex-wrap:wrap;padding:10px 12px;row-gap:8px}
+  .dr-av{order:5;flex:1 1 100%;max-width:none;margin-left:0}
+  .dr-cab-acc{margin-left:auto}
+  .dr-item{padding:14px 14px 12px}
+  .dr-preg{font-size:20px}
+  .dr-acc .dr-b{flex:1 1 calc(50% - 4px)}
+  .dr-acc .dr-b[data-tono="si"]{flex-basis:100%}
+  .dr-esp{display:none}
+  .dr-l{flex:1 1 auto;text-align:center}
+}
+@media(prefers-reduced-motion:reduce){.dr-item{animation:none}}
+`
+
 /* ── Ficha emergente ── */
 function Ficha({ it, ubic, ideas, pos, total, r, hoy, epicas, acc, cerrar, anterior, siguienteItem, hecho }: {
   it: Item; ubic: Ubic; ideas?: DiaIdeaInbox[]; pos: number; total: number; r?: DiaRespuesta; hoy: string; epicas: Epica[] | null; acc: AccionesBandeja

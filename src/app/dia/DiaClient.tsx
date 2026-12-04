@@ -8,7 +8,7 @@ import { todayISO, uid, completeRecurring, WEEK_EST_MIN } from '@/components/epi
 import { waNumero } from '@/lib/cumple'
 import { useDictado, juntar } from '@/lib/useDictado'
 import { Preguntale, SaludDia, TuSemana, type PanelExtra } from '@/app/panel/PanelDia'
-import { Bandeja, itemsDe, type CamposTarea, type AccionesBandeja } from './Bandeja'
+import { Bandeja, DecidirRapido, itemsDe, type CamposTarea, type AccionesBandeja } from './Bandeja'
 import { TuGente } from './TuGente'
 import Agenda, { juntasPorDia, type Evento } from './Agenda'
 import SemanaAgenda from './SemanaAgenda'
@@ -80,6 +80,7 @@ export default function DiaClient() {
   const [extra, setExtra] = useState<PanelExtra | null>(null)   // salud y personas sin verse (lo que antes era el Panel)
   const [modo, setModo] = useState<Modo>('hoy')
   const [modoElegido, setModoElegido] = useState(false)
+  const [bandejaEn, setBandejaEn] = useState<string | null>(null)   // «Más opciones» abre la bandeja en la ficha de esa cosa
   const [fecha, setFecha] = useState(hoy)            // el día que estás viendo (tira de la semana)
   const [diaOtro, setDiaOtro] = useState<DiaGet | null>(null)
   // Tus 3 de ayer: lo que no hiciste de ahí sale hoy en «Quedó pendiente».
@@ -602,9 +603,6 @@ export default function DiaClient() {
     [tareaDePrioridad, data, respuestas])
 
   const porDecidir = itemsDe(data).filter(it => !respuestas.has(it.id))
-  const pendientes = (data?.tarjetas || []).filter(c => !respuestas.has(c.id))
-  const decisionesAbiertas = (data?.decisiones || []).filter(d => !respuestas.has(d.id))
-  const cerebroAbiertas = (data?.cerebro || []).filter(q => !respuestas.has(q.id)).length
 
   return (
     <div className="md-root">
@@ -635,7 +633,7 @@ export default function DiaClient() {
         )}
 
         {dia && fecha === hoy && modo === 'ritual' && data && (
-          <Bandeja data={data} hoy={hoy} respuestas={respuestas} epicas={epicas} acc={accBandeja} tapada={!!ficha || !!epicaPop}
+          <Bandeja key={bandejaEn || 'lista'} abrirEn={bandejaEn} data={data} hoy={hoy} respuestas={respuestas} epicas={epicas} acc={accBandeja} tapada={!!ficha || !!epicaPop}
             creadas={{ ids: creadas.map(x => x.id), pintar: ver => <CreadasDiario creadas={creadas} ver={ver} todas={todas} creando={creando} hoy={hoy} abrir={abrirTarea} terminar={terminarTarea} quitar={quitarCreada} /> }}
             alTerminar={() => { setModo('tus3'); window.scrollTo({ top: 0 }) }} volver={() => ir('hoy')}
             avisar={(texto, id) => mostrarAviso({ texto, deshacer: () => { accBandeja.deshacer(id).catch(e => mostrarAviso({ texto: e instanceof Error ? e.message : String(e) })) } })} />
@@ -648,9 +646,9 @@ export default function DiaClient() {
         {dia && fecha === hoy && modo === 'hoy' && (
           <VistaHoy extra={extra} dia={dia} data={data} hoy={hoy} epicas={epicas} cumples={cumples} eventos={eventos} saludHoy={saludHoy}
             prioridades={prioridades} respaldo={tresDeRespaldo} tareaDe={tareaDePrioridad} toggleHecha={toggleHecha} marcar={marcarPrioridad} puedeMarcar={puedeMarcar}
-            pendientes={pendientes} decisiones={decisionesAbiertas} respuestas={respuestas} porDecidir={porDecidir.length}
-            abrirRitual={() => { ir('ritual'); setCreadasVisto(hoy); ponerLS('dia.creadas.visto', hoy) }} ordenar={() => { setModo('tus3'); setModoElegido(true); window.scrollTo({ top: 0 }) }} irBoveda={() => ir('boveda')} responder={responder} capturar={capturar} aviso={mostrarAviso}
-            cerebroAbiertas={cerebroAbiertas} crearRapida={crearRapida} ayerPri={ayerPri} reprogramar={reprogramar} moverVarias={moverVarias}
+            respuestas={respuestas} porDecidir={porDecidir.length}
+            abrirRitual={(id?: string) => { setBandejaEn(id ?? null); ir('ritual'); setCreadasVisto(hoy); ponerLS('dia.creadas.visto', hoy) }} acc={accBandeja} ordenar={() => { setModo('tus3'); setModoElegido(true); window.scrollTo({ top: 0 }) }} irBoveda={() => ir('boveda')} responder={responder} capturar={capturar} aviso={mostrarAviso}
+            crearRapida={crearRapida} ayerPri={ayerPri} reprogramar={reprogramar} moverVarias={moverVarias}
             abrirTarea={abrirTarea} terminarTarea={terminarTarea} abrirEpica={setEpicaPop} verSemana={() => ir('semana')}
             creadasN={creadasVisto === hoy ? 0 : creadas.length} />
         )}
@@ -852,15 +850,18 @@ function VistaHoy(p: {
   dia: DiaGet; data: DiaData | null; hoy: string; epicas: Epica[] | null; cumples: Cumple[]; eventos: Evento[] | null; saludHoy: boolean | null
   prioridades: DiaPrioridad[]; respaldo: { e: Epica; t: EpicaTask }[]; tareaDe: (x: DiaPrioridad) => { e: Epica; t: EpicaTask } | null
   toggleHecha: (id: string) => Promise<void>; marcar: (x: DiaPrioridad) => Promise<void>; puedeMarcar: (x: DiaPrioridad) => boolean
-  pendientes: DiaTarjeta[]; decisiones: DiaDecision[]; respuestas: Map<string, DiaRespuesta>
-  abrirRitual: () => void; ordenar: () => void; irBoveda: () => void; responder: (itemId: string, tipo: string, estado: EstadoRespuesta, extra?: { respuesta?: unknown; tareaId?: string }) => Promise<void>
+  respuestas: Map<string, DiaRespuesta>
+  abrirRitual: (id?: string) => void; acc: AccionesBandeja; ordenar: () => void; irBoveda: () => void; responder: (itemId: string, tipo: string, estado: EstadoRespuesta, extra?: { respuesta?: unknown; tareaId?: string }) => Promise<void>
   capturar: (t: string, tipo?: TipoCaptura) => Promise<void>; aviso: (a: Aviso) => void
-  cerebroAbiertas: number; porDecidir: number; crearRapida: (titulo: string, epicaId: string, cuando: PlanRapido) => Promise<string>
+  porDecidir: number; crearRapida: (titulo: string, epicaId: string, cuando: PlanRapido) => Promise<string>
   ayerPri: DiaPrioridad[]; reprogramar: (tareaId: string, plan: string | null) => Promise<void>; moverVarias: (ids: string[], plan: string | null) => Promise<void>
   abrirTarea: (id: string) => void; terminarTarea: (id: string) => Promise<void>; abrirEpica: (id: string) => void; creadasN: number
   verSemana: () => void
 }) {
   const { dia, data, hoy, epicas } = p
+  // Cada decisión de «Por decidir» avisa abajo con «Deshacer» (igual que en la bandeja).
+  const { aviso, acc } = p
+  const avisar = useCallback((texto: string, id: string) => aviso({ texto, deshacer: () => { acc.deshacer(id).catch(e => aviso({ texto: e instanceof Error ? e.message : String(e) })) } }), [aviso, acc])
   // Tus 3: lo que propuso Claude, ya ligado a tareas reales; si no hay, lo agendado para hoy.
   const tres = useMemo(() => {
     const desdeClaude = p.prioridades.map(x => ({ p: x, hit: p.tareaDe(x) }))
@@ -990,7 +991,10 @@ function VistaHoy(p: {
       )}
       {data?.sinDictado && <p className="md-meta md-mt8">No dictaste nada ayer; tus épicas sí están al día.</p>}
 
-      {(p.porDecidir > 0 || p.creadasN > 0) && <PorDecidir n={p.porDecidir} creadas={p.creadasN} pendientes={p.pendientes} decisiones={p.decisiones} cerebro={p.cerebroAbiertas} abrir={p.abrirRitual} />}
+      {/* «Por decidir» se decide aquí mismo, una por una; la bandeja completa queda en «Ver todas». */}
+      {p.porDecidir > 0 && data
+        ? <DecidirRapido data={data} hoy={hoy} respuestas={p.respuestas} epicas={epicas} acc={p.acc} avisar={avisar} verTodo={p.abrirRitual} creadas={p.creadasN} />
+        : p.creadasN > 0 && <CreadasAviso creadas={p.creadasN} abrir={() => p.abrirRitual()} />}
 
       <div className="md-grid">
         <div className="md-col">
@@ -1046,31 +1050,16 @@ function VistaHoy(p: {
 type Hit = { e: Epica; t: EpicaTask & { id: string } }
 const corta = (iso: string) => { const d = fechaDe(iso); return `${d.getDate()} ${MN[d.getMonth()].slice(0, 3)}` }
 
-/** «Por decidir»: arriba y a todo lo ancho. Enseña lo primero que hay que decidir para que no se quede como un renglón más. */
-function PorDecidir({ n, creadas, pendientes, decisiones, cerebro, abrir }: { n: number; creadas: number; pendientes: DiaTarjeta[]; decisiones: DiaDecision[]; cerebro: number; abrir: () => void }) {
-  const yaCreadas = creadas > 0 ? `${creadas} ${creadas === 1 ? 'tarea nueva de tu diario ya está' : 'tareas nuevas de tu diario ya están'} en tus épicas` : ''
-  if (n === 0) return (
-    <button type="button" className="md-card md-decidir md-mt12" onClick={abrir}>
-      <div className="md-grow"><p className="md-kicker">De tu diario</p><p className="md-decidir-num">{cap(yaCreadas)}</p><p className="md-meta md-mt4">Ya les puse épica y, si le quedaba, feature. Revísalas y quita las que no van.</p></div>
-      <span className="md-btn md-primario md-decidir-btn">Revisarlas →</span>
-    </button>
-  )
-  const nuevos = pendientes.filter(c => c.tipo === 'nuevo').length
-  const sug = pendientes.length - nuevos
-  const primero = pendientes[0]?.titulo || decisiones[0]?.pregunta || null
-  const min = Math.max(1, Math.round(n * 20 / 60))   // ~20 s por tarjeta
-  const desglose = [nuevos ? `${nuevos} ${nuevos === 1 ? 'pendiente nuevo' : 'pendientes nuevos'}` : null, sug ? `${sug} ${sug === 1 ? 'sugerencia' : 'sugerencias'}` : null,
-    decisiones.length ? `${decisiones.length} ${decisiones.length === 1 ? 'decisión' : 'decisiones'}` : null, cerebro ? `${cerebro} para tu cerebro` : null, yaCreadas || null].filter(Boolean).join(' · ')
-  // Compacta (un renglón y el botón): se ve completa sin empujar «Ahora» fuera de la pantalla.
+/** Ya no queda nada por decidir, pero hay pendientes del diario que se crearon solos en tus épicas: a revisarlos. */
+function CreadasAviso({ creadas, abrir }: { creadas: number; abrir: () => void }) {
   return (
-    <button type="button" className="md-card md-decidir md-mt12" onClick={abrir} title="Lo que decidas se guarda en Obsidian y Claude lo usa para tu día">
-      <span className="md-decidir-n" aria-hidden>{n}</span>
+    <button type="button" className="md-card md-decidir md-mt12" onClick={abrir}>
+      <span className="md-decidir-n" aria-hidden>{creadas}</span>
       <div className="md-grow">
-        <p className="md-decidir-num">Por decidir <span className="md-meta">· unos {min} min</span></p>
-        {primero && <p className="md-decidir-sig">Empieza por: {primero}</p>}
-        <p className="md-meta md-decidir-des">{desglose}</p>
+        <p className="md-decidir-num">{creadas === 1 ? 'Tarea nueva de tu diario' : 'Tareas nuevas de tu diario'}</p>
+        <p className="md-meta md-decidir-des">Ya {creadas === 1 ? 'está' : 'están'} en tus épicas, con feature si le quedaba. Revísalas y quita las que no van.</p>
       </div>
-      <span className="md-btn md-primario md-decidir-btn">Decidir ahora →</span>
+      <span className="md-btn md-primario md-decidir-btn">Revisar →</span>
     </button>
   )
 }
