@@ -18,6 +18,7 @@ import { iniEsDelFeature } from '@/lib/ordenRoadmap'
 import TareasRoadmap from './TareasRoadmap'
 import { compararEpicas, esFrente } from '@/lib/areas'
 import CalendarioRoadmap, { type ZoomCal } from './CalendarioRoadmap'
+import MenuOtrasEpicas from '@/components/epicas/MenuOtrasEpicas'
 
 /* El popup de una tarea es EL MISMO que el de Épicas (la ficha completa: resumen, feature, iniciativa, fechas, subtareas,
    bitácora…): se monta la ficha suelta de Épicas (epicas/FichaSuelta: la misma ficha, sin la página). Carga perezosa: su
@@ -1895,7 +1896,6 @@ export default function RoadmapClient() {
                   const compacto = listaEpicas.length > 6 && listaEpicas.some(esFrente)
                   const chips = compacto ? listaEpicas.filter(esFrente) : listaEpicas
                   const otras = compacto ? listaEpicas.filter(e => !esFrente(e)) : []
-                  const elegida = otras.find(e => e.id === epicaFilter)
                   const elegir = (id: string) => { setEpicaFilter(id); setFeatureFilter('todas'); setIniFilter('todas') }
                   return (<>
                     {chips.map(e => (
@@ -1905,11 +1905,7 @@ export default function RoadmapClient() {
                       </button>
                     ))}
                     {otras.length > 0 && (
-                      <select value={elegida ? elegida.id : ''} onChange={ev => elegir(ev.target.value || 'todas')} title="Épicas que van al día, en pausa y bandejas"
-                        style={{ ...chipBtn(!!elegida), maxWidth: 210, outline: 'none' }}>
-                        <option value="">Otras épicas ({otras.length})</option>
-                        {otras.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
-                      </select>
+                      <MenuOtrasEpicas otras={otras} valor={epicaFilter} onElegir={elegir} />
                     )}
                   </>)
                 })()}

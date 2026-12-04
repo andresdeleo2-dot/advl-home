@@ -13,6 +13,7 @@ import type { Dispatch, SetStateAction } from 'react'
 import type { EpicasDatos } from './useEpicas'
 import type { AccionesTarea } from './useAccionesTarea'
 import type { useFilasTarea } from './FilasTarea'
+import MenuOtrasEpicas from '@/components/epicas/MenuOtrasEpicas'
 /* ─── Vista Backlog (tabla, tablero, filtros, edición tipo Excel) ───
    Salió de EpicasDashboard.tsx el 2026-12-03 tal cual (paso 4 de docs/plan-partir-epicas.md).
    Recibe datos, acciones, filasTarea y el estado de pantalla que lee o cambia (ui); el estado que sólo usa esta pieza vive aquí. */
@@ -476,7 +477,6 @@ export function useVistaBacklog(datos: EpicasDatos, acciones: AccionesTarea, fil
                   const compacto = activeEpics.length > 6 && activeEpics.some(esFrente)
                   const chips = compacto ? activeEpics.filter(esFrente) : activeEpics
                   const otras = compacto ? activeEpics.filter(ep => !esFrente(ep)) : []
-                  const elegida = otras.find(ep => ep.id === backlogFEpica)
                   const elegir = (id: string) => { setBacklogFEpica(id); setBacklogFFeature('todas'); setBacklogFIniciativa('todas') }
                   return (<>
                     {chips.map(ep => {
@@ -492,14 +492,7 @@ export function useVistaBacklog(datos: EpicasDatos, acciones: AccionesTarea, fil
                       )
                     })}
                     {otras.length > 0 && (
-                      <select value={elegida ? elegida.id : ''} onChange={e => elegir(e.target.value || 'todas')} title="Épicas que van al día, en pausa y bandejas"
-                        style={{ cursor: 'pointer', borderRadius: 99, padding: '4px 8px', fontSize: 11, fontWeight: 700, outline: 'none', maxWidth: 200,
-                          border: elegida ? `1.5px solid ${elegida.color}` : '1px solid rgba(15,35,64,0.12)',
-                          background: elegida ? hexA(elegida.color, 0.12) : '#fff',
-                          color: elegida ? elegida.color : 'rgba(20,35,61,0.6)' }}>
-                        <option value="">Otras épicas ({otras.length})</option>
-                        {otras.map(ep => <option key={ep.id} value={ep.id}>{ep.name}</option>)}
-                      </select>
+                      <MenuOtrasEpicas otras={otras} valor={backlogFEpica} onElegir={elegir} />
                     )}
                   </>)
                 })()}

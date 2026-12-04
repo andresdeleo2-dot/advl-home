@@ -17,6 +17,7 @@ import type { EpicasDatos } from './useEpicas'
 import type { AccionesTarea } from './useAccionesTarea'
 import type { useFichaTarea } from './FichaTarea'
 import type { useFocoEpicas } from './useFocoEpicas'
+import MenuOtrasEpicas from '@/components/epicas/MenuOtrasEpicas'
 /* ─── Piezas de fila compartidas por las vistas (filas, chips, popovers, tablas, filtros) ───
    Salió de EpicasDashboard.tsx el 2026-12-03 tal cual (paso 4 de docs/plan-partir-epicas.md).
    Recibe datos, acciones, ficha_ y el estado de pantalla que lee o cambia (ui). */
@@ -596,7 +597,6 @@ export function useFilasTarea(datos: EpicasDatos, acciones: AccionesTarea, ficha
     const compacto = epicsForView.length > 6 && epicsForView.some(esFrente)
     const chips = compacto ? epicsForView.filter(esFrente) : epicsForView
     const otras = compacto ? epicsForView.filter(ep => !esFrente(ep)) : []
-    const elegida = otras.find(ep => ep.id === eff)
     const elegir = (id: string) => { setWeekEpica(id); setWeekFeature('todas'); setWeekIniciativa('todas') }
     return (
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -614,14 +614,7 @@ export function useFilasTarea(datos: EpicasDatos, acciones: AccionesTarea, ficha
           )
         })}
         {otras.length > 0 && (
-          <select value={elegida ? elegida.id : ''} onChange={e => elegir(e.target.value || 'todas')} title="Épicas que van al día, en pausa y bandejas"
-            style={{ cursor: 'pointer', borderRadius: 99, padding: '4px 8px', fontSize: 11, fontWeight: 700, outline: 'none', maxWidth: 200,
-              border: elegida ? `1.5px solid ${elegida.color}` : '1px solid rgba(15,35,64,0.12)',
-              background: elegida ? hexA(elegida.color, 0.12) : '#fff',
-              color: elegida ? elegida.color : 'rgba(20,35,61,0.6)' }}>
-            <option value="">Otras épicas ({otras.length})</option>
-            {otras.map(ep => <option key={ep.id} value={ep.id}>{ep.name}</option>)}
-          </select>
+          <MenuOtrasEpicas otras={otras} valor={eff} onElegir={elegir} />
         )}
         {/* Sub-filtro por Feature, en cascada: sólo con una épica elegida arriba (los Features viven
             dentro de ella). Mismo estado (weekFeature) para todas las vistas que usan este componente. */}
