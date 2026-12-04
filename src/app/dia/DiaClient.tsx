@@ -562,15 +562,29 @@ export default function DiaClient() {
   }, [dia, data, epicas, respuestas])
 
   const [creadasVisto, setCreadasVisto] = useState<string | null>(() => { try { return localStorage.getItem('dia.creadas.visto') } catch { return null } })
-  /** Las que se crearon solas hoy, para revisarlas (siguen en su épica aunque las termines). */
+  /** Las que se crearon solas hoy, para revisarlas (siguen en su épica aunque las termines). Las que marcó
+   *  «Ya la vi» (`vista` en su respuesta) ya no salen aquí. */
   const creadas = useMemo(() => {
     const out: { c: DiaTarjeta; id: string }[] = []
     for (const c of data?.tarjetas || []) {
       const r = respuestas.get(c.id)
-      if (c.tipo === 'nuevo' && r?.estado === 'aceptada' && (r.respuesta as { auto?: boolean } | null)?.auto && r.tarea_id) out.push({ c, id: r.tarea_id })
+      const resp = r?.respuesta as { auto?: boolean; vista?: boolean } | null | undefined
+      if (c.tipo === 'nuevo' && r?.estado === 'aceptada' && resp?.auto && !resp.vista && r.tarea_id) out.push({ c, id: r.tarea_id })
     }
     return out
   }, [data, respuestas])
+  /** «Ya la vi»: la saca de «Ya las puse en tus épicas» sin tocar la tarea, que sigue en su épica. Se guarda en su
+   *  respuesta (`vista: true`) para que tampoco salga en el otro equipo; el cierre de la noche no usa ese dato. Con deshacer. */
+  const marcarVista = useCallback(async (itemId: string, tareaId: string) => {
+    const antes = (respuestas.get(itemId)?.respuesta as Record<string, unknown> | null | undefined) || { auto: true }
+    const hit = todas.get(tareaId)
+    try {
+      await responder(itemId, 'nuevo', 'aceptada', { tareaId, respuesta: { ...antes, vista: true } })
+      mostrarAviso({ texto: hit ? `Revisada: ${hit.t.t}. Sigue en ${hit.e.name}.` : 'Revisada. Sigue en su épica.', deshacer: () => {
+        responder(itemId, 'nuevo', 'aceptada', { tareaId, respuesta: antes }).catch(e => mostrarAviso({ texto: e instanceof Error ? e.message : String(e) }))
+      } })
+    } catch (e) { mostrarAviso({ texto: e instanceof Error ? e.message : String(e) }) }
+  }, [respuestas, todas, responder, mostrarAviso])
   /** «Quitar»: borra la tarea creada sola. Con deshacer (la vuelve a crear igual). */
   const quitarCreada = useCallback(async (itemId: string, tareaId: string) => {
     const hit = todas.get(tareaId); if (!hit) return
@@ -634,7 +648,7 @@ export default function DiaClient() {
 
         {dia && fecha === hoy && modo === 'ritual' && data && (
           <Bandeja key={bandejaEn || 'lista'} abrirEn={bandejaEn} data={data} hoy={hoy} respuestas={respuestas} epicas={epicas} acc={accBandeja} tapada={!!ficha || !!epicaPop}
-            creadas={{ ids: creadas.map(x => x.id), pintar: ver => <CreadasDiario creadas={creadas} ver={ver} todas={todas} creando={creando} hoy={hoy} abrir={abrirTarea} terminar={terminarTarea} quitar={quitarCreada} /> }}
+            creadas={{ ids: creadas.map(x => x.id), pintar: ver => <CreadasDiario creadas={creadas} ver={ver} todas={todas} creando={creando} hoy={hoy} abrir={abrirTarea} terminar={terminarTarea} vista={marcarVista} quitar={quitarCreada} /> }}
             alTerminar={() => { setModo('tus3'); window.scrollTo({ top: 0 }) }} volver={() => ir('hoy')}
             avisar={(texto, id) => mostrarAviso({ texto, deshacer: () => { accBandeja.deshacer(id).catch(e => mostrarAviso({ texto: e instanceof Error ? e.message : String(e) })) } })} />
         )}
@@ -1082,12 +1096,14 @@ function FilaTarea({ titulo, meta, color, hecha, marcar, abrir, children }: {
 }
 
 /** Lo agendado hoy que no está en tus 3. */
-/** Pendientes nuevos del diario que ya quedaron en tus épicas. Tócala para su ficha; «Quitar» la borra (con deshacer). */
-function CreadasDiario({ creadas, ver, todas, creando, hoy, abrir, terminar, quitar }: {
+/** Pendientes nuevos del diario que ya quedaron en tus épicas. Tócala para su ficha; «Ya la vi» la saca de esta lista
+ *  (la tarea sigue en su épica) y «Quitar» la borra. Las dos con deshacer. */
+function CreadasDiario({ creadas, ver, todas, creando, hoy, abrir, terminar, vista, quitar }: {
   creadas: { c: DiaTarjeta; id: string }[]; todas: Map<string, { e: Epica; t: EpicaTask }>; creando: boolean; hoy: string
   /** Las que pasan el filtro de épica de «Por decidir» (null = sin filtro). */
   ver?: Set<string> | null
-  abrir: (id: string) => void; terminar: (id: string) => Promise<void>; quitar: (itemId: string, tareaId: string) => Promise<void>
+  abrir: (id: string) => void; terminar: (id: string) => Promise<void>
+  vista: (itemId: string, tareaId: string) => Promise<void>; quitar: (itemId: string, tareaId: string) => Promise<void>
 }) {
   const todasFilas = creadas.map(x => ({ ...x, hit: todas.get(x.id) })).filter(x => x.hit)
   const filas = ver ? todasFilas.filter(x => ver.has(x.id)) : todasFilas
@@ -1095,7 +1111,7 @@ function CreadasDiario({ creadas, ver, todas, creando, hoy, abrir, terminar, qui
   return (
     <section className="md-creadas">
       <div className="md-lbl"><span>Ya las puse en tus épicas</span><span>{creando ? 'Creando…' : ver ? `${filas.length} de ${todasFilas.length}` : filas.length}</span></div>
-      <p className="md-meta md-creadas-sub">Salieron de tu diario. Toca una para ver y cambiar su ficha; si no va, quítala.</p>
+      <p className="md-meta md-creadas-sub">Salieron de tu diario. Toca una para ver y cambiar su ficha; «Ya la vi» la saca de aquí y sigue en su épica. Si no va, quítala.</p>
       {filas.length > 0 && (
         <div className="md-card md-lista">
           {filas.map(({ c, id, hit }) => {
@@ -1105,7 +1121,10 @@ function CreadasDiario({ creadas, ver, todas, creando, hoy, abrir, terminar, qui
             return (
               <FilaTarea key={id} titulo={t.t} meta={[e.name, f, cuando, t.priority === 'alta' ? 'prioridad alta' : null].filter(Boolean).join(' · ')} color={e.color}
                 hecha={!ABIERTA(t)} marcar={() => terminar(id)} abrir={() => abrir(id)}>
-                <div className="md-acciones"><button type="button" className="md-btn md-chico md-btn-tenue" onClick={() => quitar(c.id, id)} title="Borrarla de tus épicas">Quitar</button></div>
+                <div className="md-acciones">
+                  <button type="button" className="md-btn md-chico" onClick={() => vista(c.id, id)} title="Sacarla de esta lista; la tarea sigue en su épica">Ya la vi</button>
+                  <button type="button" className="md-btn md-chico md-btn-tenue" onClick={() => quitar(c.id, id)} title="Borrarla de tus épicas">Quitar</button>
+                </div>
               </FilaTarea>
             )
           })}
