@@ -493,12 +493,14 @@ export function DecidirRapido({ data, hoy, respuestas, epicas, acc, avisar, verT
   const plegar = (v: boolean) => { setPlegado(v); try { if (v) localStorage.setItem(PLEGADO_KEY, hoy); else localStorage.removeItem(PLEGADO_KEY) } catch { /* sin almacenamiento */ } }
 
   if (plegado) return (
-    <button type="button" className="dr-plegado" onClick={() => plegar(false)} title="Decidir aquí, una por una">
+    <>
       <style>{CSS_DR}</style>
-      <span className="dr-n" aria-hidden>{pendientes.length}</span>
-      <span className="dr-plegado-t"><b>Por decidir</b> · unos {min} min · {tituloDe(actual)}</span>
-      <span className="dr-plegado-ir">Decidir →</span>
-    </button>
+      <button type="button" className="dr-plegado" onClick={() => plegar(false)} title="Decidir aquí, una por una">
+        <span className="dr-n" aria-hidden>{pendientes.length}</span>
+        <span className="dr-plegado-t"><b>Por decidir</b> · unos {min} min · {tituloDe(actual)}</span>
+        <span className="dr-plegado-ir">Decidir →</span>
+      </button>
+    </>
   )
 
   return (
@@ -516,6 +518,12 @@ export function DecidirRapido({ data, hoy, respuestas, epicas, acc, avisar, verT
             : <i className="dr-av-cont" style={{ ['--p' as string]: `${Math.round((hechas / todos.length) * 100)}%` }} />}
         </div>
         <div className="dr-cab-acc">
+          {creadas > 0 && (
+            <button type="button" className="md-link dr-nuevas" onClick={() => verTodo()}
+              title={creadas === 1 ? '1 tarea nueva de tu diario ya está en tus épicas: revísala' : `${creadas} tareas nuevas de tu diario ya están en tus épicas: revísalas`}>
+              {creadas === 1 ? '1 nueva del diario' : `${creadas} nuevas del diario`}
+            </button>
+          )}
           <button type="button" className="md-link" onClick={() => verTodo()}>Ver todas</button>
           <button type="button" className="md-link dr-luego" onClick={() => plegar(true)} title="Plegarlo en una línea por hoy">Luego</button>
         </div>
@@ -523,11 +531,6 @@ export function DecidirRapido({ data, hoy, respuestas, epicas, acc, avisar, verT
       <ItemRapido key={actual.id} it={actual} ubic={ub.item(actual)} hoy={hoy} acc={acc} avisar={avisar}
         saltar={cola.length > 1 ? () => setSaltadas(s => [...s.filter(id => id !== actual.id), actual.id]) : undefined}
         masOpciones={() => verTodo(actual.id)} />
-      {creadas > 0 && (
-        <button type="button" className="dr-pie" onClick={() => verTodo()}>
-          {creadas === 1 ? '1 tarea nueva de tu diario ya está en tus épicas' : `${creadas} tareas nuevas de tu diario ya están en tus épicas`} · <span>Revisar →</span>
-        </button>
-      )}
     </section>
   )
 }
@@ -553,7 +556,8 @@ function ItemRapido({ it, ubic, hoy, acc, avisar, saltar, masOpciones }: {
   const m = tit.match(/^(.+?\?)\s+(.{8,})$/)
   const pregunta = m ? m[1] : tit
   const resto = m ? m[2] : ''
-  const detalle = it.kind === 'tarjeta' ? [it.c.tipo === 'mover' && it.c.destino ? `Va a ${it.c.destino}.` : '', it.c.detalle || ''].filter(Boolean).join(' ') : it.kind === 'cerebro' ? it.q.porque || '' : ''
+  const det = it.kind === 'tarjeta' ? [it.c.tipo === 'mover' && it.c.destino ? `Va a ${it.c.destino}.` : '', it.c.detalle || ''].filter(Boolean).join(' ') : it.kind === 'cerebro' ? it.q.porque || '' : ''
+  const detalle = det ? det.charAt(0).toUpperCase() + det.slice(1) : ''
   const nota = it.kind === 'decision' ? it.d.nota : it.kind === 'cerebro' ? it.q.nota : undefined
   const botones = botonesDe(it, hoy, acc)
   const otra = it.kind === 'decision' || (it.kind === 'cerebro' && !!it.q.opciones?.length)
@@ -569,6 +573,7 @@ function ItemRapido({ it, ubic, hoy, acc, avisar, saltar, masOpciones }: {
       <p className="dr-tipo">
         <span className="dr-chip" data-tipo={tipoDe(it)}>{etiquetaDe(it)}</span>
         {ubic && <span className="dr-ep"><i aria-hidden style={{ background: ubic.e.color || 'var(--md-acento2)' }} />{nombreUbic(ubic)}</span>}
+        {nota && <span className="md-meta dr-nota" title="Lo que contestes se escribe en esa nota de Obsidian a las 3:00">se guarda en {nota}</span>}
       </p>
       <p className="dr-preg">{pregunta}</p>
       {resto && <p className="dr-resto">{resto}</p>}
@@ -601,7 +606,6 @@ function ItemRapido({ it, ubic, hoy, acc, avisar, saltar, masOpciones }: {
         {saltar && <button type="button" className="md-link dr-l" disabled={!!ocupado} onClick={saltar} title="Dejarla para el final sin decidirla">Saltar</button>}
         <button type="button" className="md-link dr-l" onClick={masOpciones} title="Cambiarle épica o fechas, o escribir algo más largo">Más opciones</button>
       </div>
-      {nota && <p className="md-meta dr-nota">Se guarda en {nota} a las 3:00.</p>}
       {(err || dict.error) && <p className="md-err-txt md-mt4" role="alert">{err || dict.error}</p>}
     </div>
   )
@@ -609,8 +613,8 @@ function ItemRapido({ it, ubic, hoy, acc, avisar, saltar, masOpciones }: {
 
 const CSS_DR = `
 .dr{margin-top:14px;background:#fff;border:1.5px solid var(--md-acento2);border-radius:18px;overflow:hidden;box-shadow:0 16px 34px -28px rgba(138,75,40,.6)}
-.dr-cab{display:flex;align-items:center;gap:12px;padding:10px 16px 10px 12px;background:var(--md-suave);border-bottom:1px solid #ead8c3}
-.dr-n{flex:none;min-width:36px;height:36px;padding:0 8px;border-radius:11px;background:var(--md-acento);color:#fff;display:grid;place-items:center;font-family:var(--dia-serif),Georgia,serif;font-size:21px;line-height:1}
+.dr-cab{display:flex;align-items:center;gap:12px;padding:8px 16px 8px 10px;background:var(--md-suave);border-bottom:1px solid #ead8c3}
+.dr-n{flex:none;min-width:34px;height:34px;padding:0 8px;border-radius:11px;background:var(--md-acento);color:#fff;display:grid;place-items:center;font-family:var(--dia-serif),Georgia,serif;font-size:21px;line-height:1}
 .dr-cab-txt{display:flex;flex-direction:column;min-width:0;line-height:1.2;gap:2px}
 .dr-cab-txt b{font-family:var(--dia-serif),Georgia,serif;font-weight:400;font-size:20px;color:var(--md-acento)}
 .dr-av{display:flex;gap:3px;flex:1 1 140px;max-width:280px;min-width:70px;margin-left:auto}
@@ -619,9 +623,11 @@ const CSS_DR = `
 .dr-av .dr-av-cont{background:linear-gradient(to right,var(--md-verde) var(--p),#ead8c3 var(--p))}
 .dr-cab-acc{display:flex;gap:14px;align-items:center;flex:none}
 .dr-luego{color:var(--md-tinta2)}
-.dr-item{padding:16px 18px 14px;animation:dr-entra .22s ease-out}
+.dr-item{padding:13px 18px 13px;animation:dr-entra .22s ease-out}
 @keyframes dr-entra{from{opacity:0;transform:translateX(16px)}to{opacity:1;transform:none}}
-.dr-tipo{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0 0 8px}
+.dr-tipo{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0 0 6px}
+.dr-nota{margin-left:auto;font-size:12px}
+.dr-nuevas{color:var(--md-azul)}
 .dr-chip{font-size:11.5px;font-weight:600;letter-spacing:.02em;padding:3px 10px;border-radius:999px;background:var(--md-ambar-bg);color:var(--md-acento)}
 .dr-chip[data-tipo="nuevo"]{background:var(--md-azul-bg);color:var(--md-azul)}
 .dr-chip[data-tipo="decision"]{background:#ece9f5;color:#5a4d8f}
@@ -631,11 +637,11 @@ const CSS_DR = `
 .dr-ep i{width:8px;height:8px;border-radius:50%;flex:none}
 .dr-preg{font-family:var(--dia-serif),Georgia,serif;font-size:23px;line-height:1.25;margin:0;color:var(--md-tinta)}
 .dr-resto{margin:5px 0 0;font-size:15px;color:var(--md-tinta)}
-.dr-det{margin:5px 0 0;font-size:13.5px;line-height:1.45;color:var(--md-tinta2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.dr-escribir{display:flex;gap:8px;align-items:center;margin-top:14px}
+.dr-det{margin:4px 0 0;font-size:13.5px;line-height:1.45;color:var(--md-tinta2);display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+.dr-escribir{display:flex;gap:8px;align-items:center;margin-top:12px}
 .dr-escribir .md-input{flex:1;min-width:0}
-.dr-acc{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:14px}
-.dr-b{min-height:44px;padding:9px 16px;border-radius:12px;border:1px solid var(--md-linea);background:#fff;color:var(--md-tinta);font:500 14.5px var(--dia-ui);cursor:pointer;transition:background .15s,border-color .15s,transform .08s}
+.dr-acc{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+.dr-b{min-height:42px;padding:8px 16px;border-radius:12px;border:1px solid var(--md-linea);background:#fff;color:var(--md-tinta);font:500 14.5px var(--dia-ui);cursor:pointer;transition:background .15s,border-color .15s,transform .08s}
 .dr-b:hover:not(:disabled){border-color:var(--md-tinta2);background:var(--md-papel)}
 .dr-b:active:not(:disabled){transform:scale(.97)}
 .dr-b:disabled{opacity:.5;cursor:default}
@@ -646,10 +652,6 @@ const CSS_DR = `
 .dr-esp{flex:1}
 .dr-l{font-size:13.5px;padding:10px 4px}
 .dr-l:disabled{color:var(--md-tenue);cursor:default}
-.dr-nota{margin:10px 0 0}
-.dr-pie{display:block;width:100%;text-align:left;border:0;border-top:1px solid var(--md-linea2);background:var(--md-papel);padding:10px 18px;font:inherit;font-size:13px;color:var(--md-tinta2);cursor:pointer}
-.dr-pie span{color:var(--md-acento);font-weight:500}
-.dr-pie:hover{background:var(--md-suave)}
 .dr-plegado{margin-top:14px;width:100%;display:flex;align-items:center;gap:12px;border:1.5px solid var(--md-acento2);background:var(--md-suave);border-radius:14px;padding:8px 16px 8px 10px;font:inherit;color:inherit;text-align:left;cursor:pointer}
 .dr-plegado:hover{background:#f1e4d6}
 .dr-plegado .dr-n{min-width:30px;height:30px;font-size:18px;border-radius:9px}
@@ -662,6 +664,8 @@ const CSS_DR = `
   .dr-cab-acc{margin-left:auto}
   .dr-item{padding:14px 14px 12px}
   .dr-preg{font-size:20px}
+  .dr-det{-webkit-line-clamp:2}
+  .dr-nota{margin-left:0;flex-basis:100%}
   .dr-acc .dr-b{flex:1 1 calc(50% - 4px)}
   .dr-acc .dr-b[data-tono="si"]{flex-basis:100%}
   .dr-esp{display:none}
