@@ -20,6 +20,8 @@ type Cuerpo = {
   avisar?: boolean
   /** Pasar el evento a otro calendario. */
   moverA?: string
+  /** Correos de los invitados: la lista completa como debe quedar (sin ti). */
+  invitados?: string[]
 }
 
 const ISO = /^\d{4}-\d{2}-\d{2}(T[\d:.]+(Z|[+-]\d{2}:?\d{2})?)?$/
@@ -51,6 +53,21 @@ function aGoogle(b: Cuerpo) {
   return g
 }
 
+const CORREO = /^[^\s@<>,;()"]+@[^\s@<>,;()"]+\.[^\s@<>,;()".]{2,}$/
+/** Correos limpios y sin repetir (sin importar mayúsculas). Lanza si alguno no es correo. */
+function correosDe(lista: unknown): string[] | undefined {
+  if (lista === undefined) return undefined
+  if (!Array.isArray(lista)) throw new Error('Invitados inválidos.')
+  const vistos = new Set<string>(), out: string[] = []
+  for (const x of lista) {
+    const c = String(x ?? '').trim(); if (!c) continue
+    if (!CORREO.test(c)) throw new Error(`«${c.slice(0, 60)}» no es un correo.`)
+    if (!vistos.has(c.toLowerCase())) { vistos.add(c.toLowerCase()); out.push(c) }
+  }
+  if (out.length > 100) throw new Error('Son demasiados invitados (máximo 100).')
+  return out
+}
+
 /** Respuesta de error con lo que Mi día necesita para explicarlo. */
 function falla(error: string, estado: number) {
   const motivo = estado === 401 ? 'vencida' : estado === 403 ? 'sin_permiso' : estado === 404 || estado === 410 ? 'no_existe' : 'falla'
@@ -75,10 +92,13 @@ export async function POST(req: Request) {
   let b: Cuerpo
   try { b = await req.json() } catch { return NextResponse.json({ ok: false, error: 'Cuerpo inválido.' }, { status: 400 }) }
   if (!b.start || !b.end) return NextResponse.json({ ok: false, error: 'Falta cuándo.' }, { status: 400 })
-  let cuerpo: Record<string, unknown>
-  try { cuerpo = aGoogle({ ...b, title: b.title ?? '' }) } catch (e) { return NextResponse.json({ ok: false, error: (e as Error).message }, { status: 400 }) }
+  let cuerpo: Record<string, unknown>, invitados: string[] | undefined
+  try { cuerpo = aGoogle({ ...b, title: b.title ?? '' }); invitados = correosDe(b.invitados) } catch (e) { return NextResponse.json({ ok: false, error: (e as Error).message }, { status: 400 }) }
+  if (invitados?.length) cuerpo.attendees = invitados.map(email => ({ email }))
+  // Con invitados y «Mandarles la invitación»: Google les manda el correo; sin eso, nadie se entera.
+  const avisar = invitados?.length && b.avisar ? 'all' : 'none'
   const calendarId = b.calendarId || t.c.calendarioNuevo || t.c.email || 'primary'
-  const r = await google(t.token, `/calendars/${cal(calendarId)}/events?conferenceDataVersion=1&sendUpdates=none`, { method: 'POST', body: cuerpo })
+  const r = await google(t.token, `/calendars/${cal(calendarId)}/events?conferenceDataVersion=1&sendUpdates=${avisar}`, { method: 'POST', body: cuerpo })
   if (!r.ok) return falla(r.error, r.estado)
   return NextResponse.json({ ok: true, evento: normalizar(r.data, calendarId, true) })
 }
@@ -88,8 +108,8 @@ export async function PATCH(req: Request) {
   let b: Cuerpo
   try { b = await req.json() } catch { return NextResponse.json({ ok: false, error: 'Cuerpo inválido.' }, { status: 400 }) }
   if (!b.calendarId || !b.id) return NextResponse.json({ ok: false, error: 'Falta cuál evento.' }, { status: 400 })
-  let cuerpo: Record<string, unknown>
-  try { cuerpo = aGoogle(b) } catch (e) { return NextResponse.json({ ok: false, error: (e as Error).message }, { status: 400 }) }
+  let cuerpo: Record<string, unknown>, invitados: string[] | undefined
+  try { cuerpo = aGoogle(b); invitados = correosDe(b.invitados) } catch (e) { return NextResponse.json({ ok: false, error: (e as Error).message }, { status: 400 }) }
   const avisar = b.avisar ? 'all' : 'none'
   let calendarId = b.calendarId
   // Cambiar de calendario: Google lo mueve con su propia llamada (conserva el id y los invitados).
@@ -97,6 +117,18 @@ export async function PATCH(req: Request) {
     const m = await google(t.token, `/calendars/${cal(calendarId)}/events/${cal(b.id)}/move?destination=${cal(b.moverA)}&sendUpdates=${avisar}`, { method: 'POST' })
     if (!m.ok) return falla(m.error, m.estado)
     calendarId = b.moverA
+  }
+  if (invitados) {
+    // Google reemplaza la lista completa: los que se quedan van tal cual (con lo que respondieron), y tú y las salas
+    // (que Mi día no enseña) se quedan siempre.
+    const ahora = await google<GEvento>(t.token, `/calendars/${cal(calendarId)}/events/${cal(b.id)}`)
+    if (!ahora.ok) return falla(ahora.error, ahora.estado)
+    const actuales = ahora.data.attendees || []
+    const quiero = new Set(invitados.map(c => c.toLowerCase())), tiene = new Set(actuales.map(a => (a.email || '').toLowerCase()))
+    cuerpo.attendees = [
+      ...actuales.filter(a => a.resource || a.self || quiero.has((a.email || '').toLowerCase())),
+      ...invitados.filter(c => !tiene.has(c.toLowerCase())).map(email => ({ email })),
+    ]
   }
   const r = Object.keys(cuerpo).length
     ? await google(t.token, `/calendars/${cal(calendarId)}/events/${cal(b.id)}?conferenceDataVersion=1&sendUpdates=${avisar}`, { method: 'PATCH', body: cuerpo })

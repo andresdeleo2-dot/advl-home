@@ -17,7 +17,7 @@ import {
 } from './Agenda'
 import {
   EventoEditor, IcoCal, PanelGoogle, apiEventos, borradorDe, borradorNuevo, cuandoTxt, irAConectar, mensajeDe, tz, useGoogle,
-  type Borrador, type EstadoGoogle,
+  type Borrador, type EstadoGoogle, type Persona,
 } from './EventoEditor'
 
 const DN = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado']
@@ -151,6 +151,19 @@ export default function SemanaAgenda({ eventos, error, hoy, epicas, calif, verDi
   }, [avisar])
 
   const conectado = !!g?.conectado
+  // Gente con la que te juntas (de tus juntas cargadas), la más frecuente primero: para sugerirla como invitada.
+  const personas = useMemo<Persona[]>(() => {
+    const mias = new Set([...(g?.calendarios || []).map(c => c.id.toLowerCase()), (g?.email || '').toLowerCase()])
+    const m = new Map<string, Persona & { n: number }>()
+    for (const e of eventos || []) for (const a of e.attendees || []) {
+      const k = (a.email || '').toLowerCase()
+      if (!k || a.self || mias.has(k) || k.endsWith('calendar.google.com')) continue
+      const p = m.get(k) || { email: a.email!, n: 0 }
+      p.n++; if (!p.nombre && a.name) p.nombre = a.name
+      m.set(k, p)
+    }
+    return [...m.values()].sort((x, y) => y.n - x.n || (x.nombre || x.email).localeCompare(y.nombre || y.email)).map(({ email, nombre }) => ({ email, nombre }))
+  }, [eventos, g])
   const colorDe = useCallback((calId?: string) => {
     const c = g?.calendarios.find(x => x.id === calId)
     if (c?.color) return c.color
@@ -223,12 +236,18 @@ export default function SemanaAgenda({ eventos, error, hoy, epicas, calif, verDi
     } : undefined)
     recargarLuego()
   }
-  const accionesDe = (e: EvDia) => (conectado && e.editable ? (
-    <>
-      <button type="button" className="md-btn md-btn-tenue" onClick={() => editar(e)}>Editar</button>
-      <BorrarBoton invitados={otrosInvitados(e)} borrar={av => { setAbierta(null); borrar(e, av) }} />
-    </>
-  ) : null)
+  const accionesDe = (e: EvDia) => {
+    if (!conectado) return null
+    if (e.editable) return (
+      <>
+        <button type="button" className="md-btn md-btn-tenue" onClick={() => editar(e)}>Editar</button>
+        <BorrarBoton invitados={otrosInvitados(e)} borrar={av => { setAbierta(null); borrar(e, av) }} />
+      </>
+    )
+    // Por qué no hay «Editar»: casi siempre es una junta que organizó otra persona.
+    const org = e.attendees?.find(a => a.organizer && !a.self)
+    return <span className="sa-solo">{org ? `La organiza ${org.name || org.email}: solo esa persona la puede cambiar.` : 'Este evento no se puede cambiar desde aquí.'}</span>
+  }
   const abrirConexion = () => (g?.configurado && !g.conectado ? irAConectar() : setPanel(true))
 
   // Resumen de la semana en una línea.
@@ -298,7 +317,7 @@ export default function SemanaAgenda({ eventos, error, hoy, epicas, calif, verDi
       )}
       {editor && (
         <EventoEditor key={editor.original?.id || `${editor.b.fecha}-${editor.b.ini}`} inicial={editor.b} original={editor.original} g={g} ctx={ctx}
-          cerrar={() => setEditor(null)} guardado={guardado} borrar={borrar} abrirPanel={() => { setEditor(null); setPanel(true) }} />
+          cerrar={() => setEditor(null)} guardado={guardado} borrar={borrar} abrirPanel={() => { setEditor(null); setPanel(true) }} personas={personas} />
       )}
       {panel && <PanelGoogle g={g} setG={setG} cerrar={() => setPanel(false)} alCambiar={() => { cargarG(); recargar?.() }} />}
     </section>
@@ -548,6 +567,7 @@ const CSS_SA = `
 .sa-tit{font-family:var(--dia-serif),Georgia,serif;font-weight:400;font-size:30px;line-height:1.05;margin:0}
 .sa-nav-txt .md-meta{margin:3px 0 0}
 .sa-der{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.sa-solo{font-size:12.5px;color:var(--md-tenue);align-self:center;line-height:1.35;flex-basis:100%}
 .sa-g{display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 13px;border-radius:11px;border:1px solid var(--md-linea);background:#fff;color:var(--md-azul);font:500 13.5px var(--dia-ui),system-ui,sans-serif;cursor:pointer;white-space:nowrap}
 .sa-g:hover{border-color:var(--md-azul);background:var(--md-azul-bg)}
 .sa-g[data-ok]{color:var(--md-tinta2)}
