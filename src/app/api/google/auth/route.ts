@@ -1,30 +1,40 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { SCOPES, cliente, leerConexion, redirectUri } from '@/lib/gcal'
 
-// Paso 1 del OAuth de Google Calendar: manda a la pantalla de consentimiento.
-// Requiere GOOGLE_OAUTH_CLIENT_ID (y el SECRET en el callback). El redirect_uri se arma con el
-// origen de la petición → registra EXACTAMENTE https://<tu-dominio>/api/google/callback en Google Cloud.
+export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+
+/** Solo rutas de esta misma app (nada de //otro-sitio ni ligas completas). */
+const volverSeguro = (v: string | null) => (v && v.startsWith('/') && !v.startsWith('//') && !v.includes('\\') && v.length < 300 ? v : '/dia?modo=semana')
+
+// Paso 1 del botón «Conectar Google Calendar» (Mi día › Semana): manda a la pantalla de permiso de Google.
+// El cliente OAuth sale de Vercel (GOOGLE_OAUTH_CLIENT_ID/SECRET) o del que guardaste desde la página.
 export async function GET(req: NextRequest) {
-  const clientId = process.env.GOOGLE_OAUTH_CLIENT_ID
-  if (!clientId) {
-    return NextResponse.json({ error: 'Falta GOOGLE_OAUTH_CLIENT_ID en las variables de entorno (Vercel).' }, { status: 500 })
+  const volver = volverSeguro(req.nextUrl.searchParams.get('volver'))
+  const c = await leerConexion()
+  const cl = cliente(c)
+  if (!cl) {
+    const u = new URL(volver, req.url); u.searchParams.set('google', 'falta-cliente')
+    return NextResponse.redirect(u)
   }
-  const origin = new URL(req.url).origin
-  const redirectUri = process.env.GOOGLE_OAUTH_REDIRECT || `${origin}/api/google/callback`
   // state anti-CSRF: liga la respuesta de Google a ESTA petición. Sin esto, alguien podría iniciar
   // su PROPIO consentimiento, mandarte el link de vuelta con SU ?code=, y si lo abres logueado el
-  // callback canjearía y mostraría el refresh_token de esa OTRA cuenta como si fuera el tuyo.
+  // callback guardaría el acceso a SU calendario como si fuera el tuyo.
   const state = crypto.randomUUID()
   const params = new URLSearchParams({
-    client_id: clientId,
-    redirect_uri: redirectUri,
+    client_id: cl.id,
+    redirect_uri: redirectUri(new URL(req.url).origin),
     response_type: 'code',
-    scope: 'https://www.googleapis.com/auth/calendar.readonly',
-    access_type: 'offline',   // pide refresh_token (lectura aunque no estés presente)
-    prompt: 'consent',        // fuerza a que SIEMPRE devuelva refresh_token la primera vez
+    scope: SCOPES,
+    access_type: 'offline',   // refresh_token: la app sigue leyendo y guardando aunque no estés
+    prompt: 'consent',        // siempre devuelve refresh_token, aunque ya hubieras dado permiso antes
     include_granted_scopes: 'true',
     state,
   })
+  if (c.email) params.set('login_hint', c.email)
   const res = NextResponse.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`)
-  res.cookies.set('g_oauth_state', state, { httpOnly: true, secure: true, sameSite: 'lax', maxAge: 600, path: '/api/google' })
+  const cookie = { httpOnly: true, secure: true, sameSite: 'lax' as const, maxAge: 600, path: '/api/google' }
+  res.cookies.set('g_oauth_state', state, cookie)
+  res.cookies.set('g_oauth_volver', volver, cookie)
   return res
 }

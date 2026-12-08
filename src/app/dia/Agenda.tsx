@@ -4,13 +4,15 @@
    todo lo de la junta. Todo sale de /api/calendar (Google Calendar directo, sin IA). Los ayudantes de aquí (juntas de
    un día, minutos en juntas, la ficha) también los usa «Tu semana» (SemanaAgenda.tsx). */
 
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 
 export type Asistente = { email?: string; name?: string; status?: string; self?: boolean; organizer?: boolean }
 export type Evento = {
   id?: string; title?: string; start: string; end?: string; allDay?: boolean
   location?: string; description?: string; htmlLink?: string; hangoutLink?: string; videoLink?: string
   attendees?: Asistente[]; organizer?: string
+  /** De qué calendario salió (para mover o borrar), si lo puedes editar desde aquí y si es parte de una serie. */
+  calendarId?: string; editable?: boolean; recurring?: boolean
 }
 
 const DN = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado']
@@ -43,7 +45,7 @@ const RX_URL = /https?:\/\/[^\s<>"')]+/g
 const RX_VIDEO = /(meet\.google\.com|zoom\.us|teams\.microsoft\.com|teams\.live\.com|webex\.com|whereby\.com|gotomeeting\.com)/i
 
 /** Texto plano de la descripción (Google la manda con HTML). DOMParser no ejecuta nada. */
-function textoPlano(html?: string): string {
+export function textoPlano(html?: string): string {
   if (!html) return ''
   const conSaltos = html.replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|li|h\d)>/gi, '\n')
   let t = conSaltos
@@ -271,8 +273,10 @@ const RESP: Record<string, { t: string; c: string }> = {
 
 /** Ficha de una junta (de cualquier día): unirse, invitados con su respuesta, lugar y notas. ‹ › recorre la lista.
  *  Trae sus estilos para poder abrirse desde «Tu semana» aunque «Tu agenda» no esté en pantalla. */
-export function JuntaPopup({ e, ahora, cerrar, anterior, siguiente, pos }: {
+export function JuntaPopup({ e, ahora, cerrar, anterior, siguiente, pos, acciones }: {
   e: EvDia; ahora: number; cerrar: () => void; anterior?: () => void; siguiente?: () => void; pos: string
+  /** Botones extra (Editar, Borrar) cuando la junta es tuya y tu calendario está conectado. */
+  acciones?: ReactNode
 }) {
   const xRef = useRef<HTMLButtonElement>(null)
   const [todos, setTodos] = useState(false)
@@ -312,6 +316,7 @@ export function JuntaPopup({ e, ahora, cerrar, anterior, siguiente, pos }: {
         <div className="ag-pop-acc">
           {e.video && <a className="ag-unirse ag-unirse-g" href={e.video} target="_blank" rel="noopener noreferrer"><IcoVideo /> Unirse a {plataforma(e.video)}</a>}
           {e.video && <button type="button" className="md-btn md-btn-tenue" onClick={copiar}>{copiado ? 'Liga copiada ✓' : 'Copiar liga'}</button>}
+          {acciones}
           {e.htmlLink && <a className="md-btn md-btn-tenue" href={e.htmlLink} target="_blank" rel="noopener noreferrer">Abrir en Calendar ↗</a>}
         </div>
 

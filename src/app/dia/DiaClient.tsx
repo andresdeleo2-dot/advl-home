@@ -121,14 +121,21 @@ export default function DiaClient() {
     Promise.resolve(escrituras).catch(() => {}).then(() => cargarEpicas())
   }, [cargarEpicas])
 
+  // Tu Google Calendar (/api/calendar). Al releer después de guardar algo, si Google falla se quedan los que ya estaban.
+  const cargarCal = useCallback(() => {
+    fetch('/api/calendar', { cache: 'no-store' }).then(r => r.json()).then(j => {
+      const lista = Array.isArray(j) ? j : Array.isArray(j?.events) ? j.events : null
+      setEventos(prev => lista || prev || []); setCalError(!lista)
+    }).catch(() => { setEventos(prev => prev || []); setCalError(true) })
+  }, [])
+  /** La Semana cambia eventos al momento (crear, mover, borrar) sin esperar a Google. */
+  const cambiarEventos = useCallback((f: (evs: Evento[]) => Evento[]) => setEventos(evs => f(evs || [])), [])
+
   useEffect(() => {
     cargarDia(); cargarEpicas()
     fetch('/api/cumples').then(r => r.json()).then(j => { if (j?.ok) setCumples(j.personas || []) }).catch(() => {})
     fetch('/api/panel').then(r => r.json()).then(j => { if (j?.ok) setExtra(j as PanelExtra) }).catch(() => {})
-    fetch('/api/calendar').then(r => r.json()).then(j => {
-      const lista = Array.isArray(j) ? j : Array.isArray(j?.events) ? j.events : null
-      setEventos(lista || []); setCalError(!lista)
-    }).catch(() => { setEventos([]); setCalError(true) })
+    cargarCal()
     // Salud: ¿ya anotaste hoy en /peso? Solo si usas el diario (hay días anotados).
     fetch('/api/peso/diario').then(r => r.json()).then(j => {
       if (!j?.ok || !j.disponible || !Array.isArray(j.dias) || !j.dias.length) return
@@ -183,8 +190,11 @@ export default function DiaClient() {
   // ?modo=noche|semana|boveda|hoy: otras secciones (Tiempo, Épicas, avisos) abren directo esa vista.
   useEffect(() => {
     try {
-      const q = new URLSearchParams(window.location.search).get('modo')
+      const qs = new URLSearchParams(window.location.search)
+      const q = qs.get('modo')
       if (q === 'noche' || q === 'semana' || q === 'boveda' || q === 'hoy') { setModo(q); setModoElegido(true) }
+      // De regreso del permiso de Google Calendar: la Semana lo lee de aquí para avisar (la URL se limpia abajo).
+      const g = qs.get('google'); if (g) sessionStorage.setItem('dia.google', g)
       if (q) window.history.replaceState({}, '', '/dia')
     } catch { /* sin URL */ }
   }, [])
@@ -672,7 +682,7 @@ export default function DiaClient() {
             toggleHecha={toggleHecha} marcar={marcarPrioridad} puedeMarcar={puedeMarcar} capturar={capturar} calificar={calificar} reprogramar={reprogramar} />
         )}
 
-        {dia && modo === 'semana' && <VistaSemana dia={dia} hoy={hoy} epicas={epicas} eventos={eventos} calError={calError}
+        {dia && modo === 'semana' && <VistaSemana dia={dia} hoy={hoy} epicas={epicas} eventos={eventos} calError={calError} aviso={mostrarAviso} cambiarEventos={cambiarEventos} recargarCal={cargarCal}
           verDia={f => { verDia(f); setModo('hoy'); window.scrollTo({ top: 0, behavior: 'smooth' }) }} />}
         {dia && modo === 'boveda' && <VistaBoveda dia={dia} hoy={hoy} respuestas={respuestas} responder={responder} deshacer={deshacerRespuesta} aviso={mostrarAviso} />}
 
@@ -2090,8 +2100,9 @@ function VistaNoche({ dia, data, hoy, prioridades, respaldo, tareaDe, marcar, pu
 }
 
 /* ── Semana ── */
-function VistaSemana({ dia, hoy, epicas, eventos, calError, verDia }: {
+function VistaSemana({ dia, hoy, epicas, eventos, calError, verDia, aviso, cambiarEventos, recargarCal }: {
   dia: DiaGet; hoy: string; epicas: Epica[] | null; eventos: Evento[] | null; calError: boolean; verDia: (f: string) => void
+  aviso: (a: Aviso) => void; cambiarEventos: (f: (evs: Evento[]) => Evento[]) => void; recargarCal: () => void
 }) {
   const cal = useMemo(() => new Map(dia.cierres.map(c => [c.fecha, c.calificacion])), [dia.cierres])
   const califSemana = dia.cierres.filter(c => c.calificacion != null && c.fecha >= sumarDias(hoy, -6))
@@ -2124,7 +2135,8 @@ function VistaSemana({ dia, hoy, epicas, eventos, calError, verDia }: {
   }
   return (
     <div className="md-fade">
-      <SemanaAgenda eventos={eventos} error={calError} hoy={hoy} epicas={epicas} calif={cal} verDia={verDia} />
+      <SemanaAgenda eventos={eventos} error={calError} hoy={hoy} epicas={epicas} calif={cal} verDia={verDia}
+        aviso={a => aviso(a)} cambiar={cambiarEventos} recargar={recargarCal} />
 
       <div className="md-lbl md-sem-sep"><span>Cómo te fue</span><span>últimos 7 días</span></div>
       {kpis}
