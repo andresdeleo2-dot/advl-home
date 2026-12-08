@@ -1,6 +1,7 @@
 'use client'
 
-// Dictado por voz para «Anotar algo» y «Cerrar día» (Mi día y Panel).
+// Dictado por voz: «Anotar algo» y «Cerrar día» (Mi día y Panel) y, en el resto de la app,
+// el micrófono de DictadoGlobal en cualquier campo de texto.
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 /* ── Dictado por voz (Web Speech API: Chrome y Safari; en iPhone, Safari) ── */
@@ -29,7 +30,17 @@ export function useDictado(alTexto: (final: string) => void) {
       if (fin.trim()) cb.current(fin.trim())
       setParcial(par)
     }
-    r.onerror = e => { setError(e.error === 'not-allowed' ? 'Da permiso al micrófono para dictar.' : e.error === 'no-speech' ? 'No te escuché. Intenta de nuevo.' : 'Se cortó el dictado.'); }
+    r.onerror = e => {
+      const avisos: Record<string, string> = {
+        'not-allowed': 'Da permiso al micrófono para dictar.',
+        'service-not-allowed': 'Este navegador no deja dictar aquí: prueba en Chrome o con el micrófono del teclado.',
+        'no-speech': 'No te escuché. Intenta de nuevo.',
+        'audio-capture': 'No encontré el micrófono.',
+        'network': 'Sin internet no se puede dictar.',
+        'aborted': '',
+      }
+      setError(avisos[e.error] ?? 'Se cortó el dictado.')
+    }
     r.onend = () => { setEscuchando(false); setParcial('') }
     rec.current = r
     try { r.start(); setEscuchando(true) } catch { setError('No se pudo abrir el micrófono.') }

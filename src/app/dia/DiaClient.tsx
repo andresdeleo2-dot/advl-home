@@ -1963,7 +1963,7 @@ function Anotar({ capturar, pendientes, epicas, crearRapida }: {
       )}
       <form className="md-anotar" data-escuchando={d.escuchando} data-tarea={comoTarea} onSubmit={e => { e.preventDefault(); enviar() }}>
         <BotonMic d={d} />
-        <input value={mostrado} onChange={e => { setT(e.target.value); if (estado && !guardando) setEstado('') }}
+        <input data-dictado="propio" value={mostrado} onChange={e => { setT(e.target.value); if (estado && !guardando) setEstado('') }}
           placeholder={d.escuchando ? 'Te escucho…' : comoTarea ? 'La tarea, con verbo: «Llamar al abogado…»' : 'Anotar algo… o toca el micrófono y habla'} aria-label={comoTarea ? 'Tarea nueva' : 'Anotar algo'} />
         <button type="button" className="md-tarea-tog" data-on={comoTarea} aria-pressed={comoTarea} onClick={() => { setComoTarea(v => !v); setComoIdea(false); setComoDiario(false); setEstado('') }}
           title="Volverla tarea en una épica">{comoTarea ? 'Tarea ✓' : '＋ Tarea'}</button>
@@ -2071,7 +2071,7 @@ function VistaNoche({ dia, data, hoy, prioridades, respaldo, tareaDe, marcar, pu
       <div className="md-lbl"><span>Platícame tu día</span><span>opcional · dictado o escrito</span></div>
       <BotonMic d={dictado} grande />
       {dictado.error && <p className="md-err-txt md-mt4">{dictado.error}</p>}
-      <textarea className="md-input md-area md-mt8" rows={7} value={dictado.parcial ? juntar(texto, dictado.parcial) : texto} onChange={e => { setTexto(e.target.value); setErr('') }}
+      <textarea data-dictado="propio" className="md-input md-area md-mt8" rows={7} value={dictado.parcial ? juntar(texto, dictado.parcial) : texto} onChange={e => { setTexto(e.target.value); setErr('') }}
         placeholder="Hoy hablé con el abogado nuevo, me pidió los papeles del departamento…" aria-label="Tu día" />
       <p className="md-meta md-mt4">Toca «Dictar» y habla; se escribe solo. También puedes dictar en tu nota de Obsidian, como siempre.</p>
       {data?.pregunta && (
@@ -2336,7 +2336,7 @@ function TareaCerebro({ t, r, contestar, deshacer }: {
 
       {(t.tipo === 'roto' || (t.tipo === 'repaso' && abierto)) && (
         <div className="md-mt8">
-          <textarea className="md-input" rows={2} value={texto} onChange={e => setTexto(e.target.value)}
+          <textarea data-dictado="propio" className="md-input" rows={2} value={texto} onChange={e => setTexto(e.target.value)}
             placeholder={t.tipo === 'roto' ? `¿Qué es «${t.nombre}»? Una línea basta.` : '¿Qué cambió? Lo agrego al final de la nota.'} />
           <div className="md-fila md-mt8">
             {dictado.soportado && <button type="button" className="md-btn md-chico" onClick={dictado.escuchando ? dictado.parar : dictado.iniciar}>{dictado.escuchando ? '■ Parar' : '🎙 Dictar'}</button>}

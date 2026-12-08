@@ -582,7 +582,7 @@ function ItemRapido({ it, ubic, hoy, acc, avisar, saltar, masOpciones }: {
       {escribir && (it.kind === 'cerebro' || it.kind === 'decision') && (
         <form className="dr-escribir" onSubmit={e => { e.preventDefault(); enviar() }}>
           <MicChico d={dict} />
-          <input className="md-input" value={dict.parcial ? juntar(txt, dict.parcial) : txt} onChange={e => { setTxt(e.target.value); setErr('') }}
+          <input data-dictado="propio" className="md-input" value={dict.parcial ? juntar(txt, dict.parcial) : txt} onChange={e => { setTxt(e.target.value); setErr('') }}
             placeholder={dict.escuchando ? 'Te escucho…' : it.kind === 'cerebro' ? 'Tu respuesta, en una o dos líneas' : 'Tu decisión'} aria-label="Tu respuesta" />
           <button className="md-btn md-primario" disabled={!!ocupado || !txt.trim()}>{ocupado === 'texto' ? 'Guardando…' : 'Guardar'}</button>
         </form>
@@ -830,7 +830,7 @@ function FichaDecision({ d, ubic, hoy, epicas, ocupado, correr, acc }: { d: DiaD
       <div className="md-fila md-envuelve md-mt4">
         {d.opciones.map(o => <button key={o} className="md-btn md-chico" data-on={texto === o} onClick={() => setTexto(o)}>{o}</button>)}
       </div>
-      <textarea className="md-input md-area md-mt8" rows={2} value={dict.parcial ? juntar(texto, dict.parcial) : texto} onChange={e => setTexto(e.target.value)} placeholder="O escribe o dicta tu decisión" aria-label="Tu decisión" />
+      <textarea data-dictado="propio" className="md-input md-area md-mt8" rows={2} value={dict.parcial ? juntar(texto, dict.parcial) : texto} onChange={e => setTexto(e.target.value)} placeholder="O escribe o dicta tu decisión" aria-label="Tu decisión" />
       <div className="md-fila md-mt4"><MicChico d={dict} /><span className="md-meta">{dict.error || (dict.escuchando ? 'Te escucho…' : '')}</span></div>
       <label className="bd-check md-mt12"><input type="checkbox" checked={crear} onChange={e => setCrear(e.target.checked)} /> Además, hacerla tarea o feature en una épica</label>
       {crear && <EditorCampos campos={campos} set={setCampos} epicas={epicas} hoy={hoy} permitirFeature />}
@@ -856,7 +856,7 @@ function FichaCerebro({ q, it, ocupado, correr, acc }: { q: DiaPreguntaCerebro; 
       )}
       {q.tipo === 'conexion' && q.liga && <p className="md-meta md-mt4">Si dices que sí, a las 3:00 ligo [[{q.nota}]] con [[{q.liga}]] en las dos notas.</p>}
       {q.tipo === 'salud' && <p className="md-meta md-mt4">«Ya quedó» lo pasa a «Ya aplicado» en {q.nota}.</p>}
-      <textarea className="md-input md-area md-mt12" rows={3} value={dict.parcial ? juntar(texto, dict.parcial) : texto} onChange={e => setTexto(e.target.value)} placeholder="Con una o dos líneas basta" aria-label="Tu respuesta" />
+      <textarea data-dictado="propio" className="md-input md-area md-mt12" rows={3} value={dict.parcial ? juntar(texto, dict.parcial) : texto} onChange={e => setTexto(e.target.value)} placeholder="Con una o dos líneas basta" aria-label="Tu respuesta" />
       <div className="md-fila md-mt4"><MicChico d={dict} /><span className="md-meta">{dict.error || (dict.escuchando ? 'Te escucho…' : q.nota ? `Se guarda en ${q.nota} a las 3:00` : 'Se guarda en tu bóveda a las 3:00')}</span></div>
       <div className="md-tres">
         <button className="md-btn" disabled={ocupado} onClick={() => correr(() => acc.descartar(it))}>No aplica</button>

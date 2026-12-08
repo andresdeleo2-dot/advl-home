@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Hanken_Grotesk, Cormorant_Garamond } from 'next/font/google'
 import "./globals.css";
 import PWARegister from '@/components/PWARegister'
+import DictadoGlobal from '@/components/DictadoGlobal'
 
 const ui = Hanken_Grotesk({
   subsets: ['latin'],
@@ -33,7 +34,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="es" className={`h-full ${ui.variable} ${serif.variable}`}>
-      <body className="min-h-full antialiased">{children}<PWARegister /></body>
+      <body className="min-h-full antialiased">{children}<PWARegister /><DictadoGlobal /></body>
     </html>
   );
 }

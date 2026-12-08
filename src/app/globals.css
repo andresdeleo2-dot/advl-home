@@ -559,3 +559,15 @@ body {
 /* Encabezado en dos renglones (marca + secciones / datos del día + herramientas). En pantallas chicas
    el segundo renglón se alinea a la izquierda: sin los datos del día, las herramientas quedaban flotando a la derecha. */
 @media (max-width: 900px) { .hdr-aire { display: none !important; } }
+
+/* Dictado en cualquier campo de texto (components/DictadoGlobal.tsx) */
+.dg-mic { position: fixed; z-index: 2147483000; display: inline-flex; align-items: center; justify-content: center; padding: 0; border-radius: 50%; border: 1px solid rgba(15,35,64,.16); background: rgba(255,255,255,.96); color: rgba(20,35,61,.55); box-shadow: 0 1px 3px rgba(15,35,64,.12); cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: color .15s, border-color .15s, background .15s; }
+.dg-mic:hover { color: #16365f; border-color: rgba(22,54,95,.45); }
+.dg-mic[data-on="true"] { background: #8a3c2a; border-color: #8a3c2a; color: #fff; animation: dg-pulso 1.4s infinite; }
+.dg-burbuja { position: fixed; z-index: 2147483000; max-width: min(460px, calc(100vw - 24px)); padding: 7px 11px; border-radius: 10px; background: #14233D; color: #fff; font: 500 12.5px/1.45 var(--font-ui), system-ui, sans-serif; box-shadow: 0 6px 18px rgba(15,35,64,.22); pointer-events: none; }
+.dg-burbuja i { color: rgba(255,255,255,.78); }
+.dg-punto { display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: #e0725a; vertical-align: 1px; animation: dg-late 1s ease-in-out infinite; }
+@keyframes dg-pulso { 0%, 100% { box-shadow: 0 0 0 0 rgba(138,60,42,.35); } 50% { box-shadow: 0 0 0 7px rgba(138,60,42,0); } }
+@keyframes dg-late { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .dg-mic[data-on="true"], .dg-punto { animation: none; } }
+@media print { .dg-mic, .dg-burbuja { display: none; } }

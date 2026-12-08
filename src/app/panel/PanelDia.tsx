@@ -145,7 +145,7 @@ export function Preguntale() {
       <Cab t="Pregúntale a tu cerebro" d="con tus resúmenes de Mi día · Gemini" />
       <form onSubmit={e => { e.preventDefault(); preguntar() }} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
         <MicBoton d={d} />
-        <input value={d.parcial ? juntar(q, d.parcial) : q} onChange={e => { setQ(e.target.value); setErr('') }} placeholder={d.escuchando ? 'Te escucho…' : '¿Qué hice esta semana en el ERP?'} aria-label="Tu pregunta"
+        <input data-dictado="propio" value={d.parcial ? juntar(q, d.parcial) : q} onChange={e => { setQ(e.target.value); setErr('') }} placeholder={d.escuchando ? 'Te escucho…' : '¿Qué hice esta semana en el ERP?'} aria-label="Tu pregunta"
           style={{ flex: 1, minWidth: 0, border: '1px solid rgba(15,35,64,0.14)', borderRadius: 10, padding: '10px 12px', fontSize: 14, outline: 'none', color: NAVY }} />
         <button disabled={cargando} style={{ border: 'none', borderRadius: 10, padding: '10px 16px', background: NAVY, color: '#fff', fontWeight: 700, fontSize: 13, cursor: 'pointer', opacity: cargando ? 0.6 : 1 }}>{cargando ? 'Pensando…' : 'Preguntar'}</button>
       </form>
