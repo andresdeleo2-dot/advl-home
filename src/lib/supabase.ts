@@ -127,6 +127,7 @@ export type EpicaTask = {
   featureId?: string                   // Feature al que pertenece dentro de su épica (opcional: puede no tener)
   iniciativaId?: string                // Iniciativa a la que pertenece dentro de su Feature (opcional). Requiere sql/epicas-21-tarea-iniciativa.sql
   responsable?: string                 // texto libre: yo, abogado, contador, nombre de la persona…
+  origen?: string                      // 'tablero:id' (p. ej. 'eugenia:h04') si la tarea viene de un tablero externo. Solo LECTURA: la escribe tablero_sync(), el cliente nunca
   personaId?: string                   // ligada a una persona del archivo "Mi Vida" (mismo Supabase, tabla personas) — ej. "regalo para mamá"
   personaNombre?: string               // nombre de esa persona AL LIGARLA (denormalizado, para mostrar el chip sin otro fetch)
   repeat?: EpicaRepeat                 // si existe, al completarla se reprograma en vez de terminarse

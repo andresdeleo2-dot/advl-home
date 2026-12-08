@@ -1,5 +1,6 @@
 'use client'
 
+import { InsigniaTablero } from './FichaTablero'
 import ActividadTarea from './ActividadTarea'
 import PersonaExpediente from '@/components/PersonaExpediente'
 import PushReminders from '@/components/PushReminders'
@@ -291,6 +292,7 @@ export function useFichaTarea(datos: EpicasDatos, acciones: AccionesTarea, ui: U
                       onBlur={ev => { ev.currentTarget.style.background = 'transparent'; ev.currentTarget.style.borderColor = 'transparent'; const v = ev.currentTarget.value.trim().replace(/\s*\n\s*/g, ' '); if (v && v !== t.t) setTaskTitle(ep, i, v); else ev.currentTarget.value = t.t }}
                       className="serif" style={{ display: 'block', width: '100%', boxSizing: 'border-box', resize: 'none', overflow: 'hidden', border: '1px solid transparent', borderRadius: 8, padding: '3px 7px', margin: '-3px -7px', fontWeight: 600, fontSize: 27, lineHeight: 1.15, color: '#10233F', background: 'transparent', outline: 'none', textDecoration: t.status === 'Terminada' ? 'line-through' : 'none' }} />
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 7 }}>
+                      <InsigniaTablero origen={t.origen} />
                       {t.createdAt && <span style={{ fontSize: 11, color: 'rgba(20,35,61,0.55)' }}>Creada · {cap(new Date(t.createdAt + 'T00:00:00').toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' }))}</span>}
                       {t.updatedAt && <span title={new Date(t.updatedAt).toLocaleString('es-MX', { dateStyle: 'long', timeStyle: 'short' })} style={{ fontSize: 11, color: 'rgba(20,35,61,0.55)' }}>· Último cambio {new Date(t.updatedAt).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</span>}
                       {t.status !== 'Terminada' && diasCon(t) >= 1 && <span style={{ fontSize: 11, fontWeight: 700, color: '#A87A2C' }}>🕐 llevas {diasCon(t)} {diasCon(t) === 1 ? 'día' : 'días'} en esto</span>}

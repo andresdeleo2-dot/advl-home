@@ -1,5 +1,6 @@
 'use client'
 
+import { InsigniaTablero } from './FichaTablero'
 import BreakButton from '@/components/BreakButton'
 import CapturaDia, { type CapturaNueva, type NotaCaptura } from './CapturaDia'
 import Link from 'next/link'
@@ -607,7 +608,7 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
           {pos === 0 && !orderTapMode && <div style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.2em', textTransform: 'uppercase', color: '#A87A2C', marginBottom: 3 }}>Empieza aquí</div>}
-          <div className="plan-title" onClick={() => { if (orderTapMode && orderList) orderTapToggle(key); else setTaskView({ eId: e.id, tid: t.id! }) }} title={orderTapMode && orderList ? 'Tócala en el orden que la harás' : 'Ver tarea'} style={{ fontSize: 15, fontWeight: 600, color: '#16365F', cursor: 'pointer', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.t}</div>
+          <div className="plan-title" onClick={() => { if (orderTapMode && orderList) orderTapToggle(key); else setTaskView({ eId: e.id, tid: t.id! }) }} title={orderTapMode && orderList ? 'Tócala en el orden que la harás' : 'Ver tarea'} style={{ fontSize: 15, fontWeight: 600, color: '#16365F', cursor: 'pointer', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.t}<InsigniaTablero origen={t.origen} /></div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 3 }}>
             <button onClick={() => setFeaturedId(e.id)} title={`Ver ${e.name}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, fontSize: 11, color: 'rgba(20,35,61,0.5)' }}>
               <span style={{ width: 8, height: 8, borderRadius: 99, background: e.color }} />{e.name}

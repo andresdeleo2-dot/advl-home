@@ -1,5 +1,6 @@
 'use client'
 
+import { InsigniaTablero } from './FichaTablero'
 import { ICONO_FECHA_CLAVE } from '@/lib/hitos'
 import { MarcaSinPaso } from './SiguientePaso'
 import { TIME_PRESETS, fmtCustom, parseEst, type SortSpec, sortRows, SORT_KEYS, fmtEst } from './orden'
@@ -748,7 +749,7 @@ export function useFilasTarea(datos: EpicasDatos, acciones: AccionesTarea, ficha
                   <td style={{ padding: '4px 6px', minWidth: 220 }}>
                     {edit
                       ? <input defaultValue={t.t} onBlur={ev => { const v = ev.target.value.trim(); if (v && v !== t.t) setTaskTitle(e, i, v) }} style={cellInp} />
-                      : <span style={{ fontSize: 13, fontWeight: 600, color: done ? 'rgba(20,35,61,0.5)' : '#16365F', textDecoration: done ? 'line-through' : 'none' }}>{t.t}</span>}
+                      : <span style={{ fontSize: 13, fontWeight: 600, color: done ? 'rgba(20,35,61,0.5)' : '#16365F', textDecoration: done ? 'line-through' : 'none' }}>{t.t}<InsigniaTablero origen={t.origen} /></span>}
                   </td>
                   {/* Épica */}
                   <td style={{ padding: '4px 6px', whiteSpace: 'nowrap' }}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'rgba(20,35,61,0.6)' }}><span style={{ width: 8, height: 8, borderRadius: 99, background: e.color }} />{e.name}</span></td>
@@ -956,7 +957,7 @@ export function useFilasTarea(datos: EpicasDatos, acciones: AccionesTarea, ficha
                 </button>
                 {useManualOrder && <span style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center', paddingRight: 4 }}>{orderNum(k, pos, orderTapMode && !done, false)}</span>}
                 <button onClick={() => { if (useManualOrder && orderTapMode) orderTapToggle(k); else setMdSel({ eId: e.id, tid: t.id! }) }} style={{ flex: 1, minWidth: 0, textAlign: 'left', cursor: 'pointer', border: 'none', background: 'transparent', padding: '8px 4px 8px 2px' }}>
-                  <div style={{ fontSize: 12.5, fontWeight: 600, color: done ? 'rgba(20,35,61,0.5)' : '#16365F', textDecoration: done ? 'line-through' : 'none', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.t}</div>
+                  <div style={{ fontSize: 12.5, fontWeight: 600, color: done ? 'rgba(20,35,61,0.5)' : '#16365F', textDecoration: done ? 'line-through' : 'none', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.t}<InsigniaTablero origen={t.origen} /></div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 3, flexWrap: 'wrap' }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10, color: 'rgba(20,35,61,0.55)' }}><span style={{ width: 6, height: 6, borderRadius: 99, background: e.color }} />{e.name}</span>
                     {t.featureId && (() => { const feat = (e.features || []).find(f => f.id === t.featureId); return feat ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10, fontWeight: 700, color: feat.color || '#5B6B86' }}><span style={{ width: 6, height: 6, borderRadius: 99, background: feat.color || '#5B6B86' }} />{feat.t}</span> : null })()}

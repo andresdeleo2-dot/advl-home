@@ -38,6 +38,7 @@ export type TareaRow = {
   waiting_task_id?: string | null
   waiting_since?: string | null
   updated_at?: string | null
+  origen?: string | null
   feature_id?: string | null
   persona_id?: string | null
   persona_nombre?: string | null
@@ -88,6 +89,7 @@ export function rowToTask(r: TareaRow): EpicaTask {
   if (r.blocked_by_task_id) t.blockedByTaskId = r.blocked_by_task_id
   if (r.iniciativa_id) t.iniciativaId = r.iniciativa_id
   if (r.responsable) t.responsable = r.responsable
+  if (r.origen) t.origen = r.origen
   return t
 }
 

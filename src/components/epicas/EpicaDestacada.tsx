@@ -14,6 +14,7 @@ import { sanitizeHtml } from '@/lib/sanitize'
 import { areaDe } from '@/lib/areas'
 import { siguienteDe } from '@/lib/dia'
 import AreaIcon from '../AreaIcon'
+import FichaTablero, { InsigniaTablero } from './FichaTablero'
 import { type CSSProperties, type MouseEvent as ReactMouseEvent, Fragment, type ReactNode, useState, useCallback, useRef } from 'react'
 import { type Epica, type EpicaMilestone, type EpicaLink, type Iniciativa, type ObjetivoUnit, type EpicaTask, type EpicaFeature } from '@/lib/supabase'
 import { type FaltaPaso, type CuandoPaso } from '@/lib/siguientePaso'
@@ -800,7 +801,7 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
           {rowUbicacion('row:' + t.id, featured, t._i, t)}
         </div>
         <div {...clickable(() => setTaskView({ eId: featured.id, tid: t.id! }), `Ver tarea: ${t.t}`)} title="Ver tarea" style={{ minWidth: 0, flex: 1, cursor: 'pointer' }}>
-          <div style={{ fontSize: 13, fontWeight: 600, color: done ? 'rgba(20,35,61,0.4)' : '#16365F', textDecoration: done ? 'line-through' : 'none' }}>{t.t}</div>
+          <div style={{ fontSize: 13, fontWeight: 600, color: done ? 'rgba(20,35,61,0.4)' : '#16365F', textDecoration: done ? 'line-through' : 'none' }}>{t.t}<InsigniaTablero origen={t.origen} /></div>
           {(subs.length > 0 || typeof t.progress === 'number') && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 9, marginTop: 4 }}>
               {subs.length > 0 && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 10.5, fontWeight: 700, color: subsDone === subs.length ? '#2E6E6E' : 'rgba(20,35,61,0.5)' }}>☑ {subsDone}/{subs.length} · {Math.round((subsDone / subs.length) * 100)}%</span>}
@@ -1057,6 +1058,8 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
                   </div>
                 )
               })()}
+
+              <FichaTablero epicaId={featured.id} />
 
               {/* SIGUIENTE PASO — la tarea que toca (la misma regla que «Tus épicas» de Mi día). */}
               {(() => {
