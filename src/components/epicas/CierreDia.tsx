@@ -2,10 +2,11 @@
 
 import { estMinOf } from './orden'
 import { planKey, applyPlanStatus } from './planDia'
-import { relLong, uid, todayISO, clone, normalize, mondayISO, ARCHIVED, prioFromDue, cap, addDays, dayNum } from './core'
+import { relLong, uid, todayISO, clone, normalize, mondayISO, ARCHIVED, prioFromDue, cap, addDays, dayNum, clickable } from './core'
+import { fondo, useFocoCapa, SeccionPlegable } from './Popups'
 import { subirCalificacion } from '@/lib/calificacionDia'
 import { type EpicaTask, type Epica, type EpicaRoutine, type EpicaProgressEntry } from '@/lib/supabase'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useState, useEffect } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
 import type { EpicasDatos } from './useEpicas'
 import type { AccionesTarea } from './useAccionesTarea'
@@ -53,6 +54,24 @@ export function useCierreDia(datos: EpicasDatos, acciones: AccionesTarea, filasT
   const { keyToTask, moveTasksTo, patchTasksByEpic, toggleRoutineWeekDay } = filasTarea
   const { arrastradas, celebrateClose, dayCloseOpen, dayClosed, dayNotes, dayScores, dcClose, dcCompare, dcEpic, dcSel, dcShowAll, dcSubsAll, focus, planItems, planPend, setDayCloseOpen, setDayClosed, setDayNotes, setDayScores, setDcClose, setDcCompare, setDcEpic, setDcSel, setDcShowAll, setDcSubsAll, setRoutineStat, setTaskView, today, viewDate } = ui
   const [dcPeek, setDcPeek] = useState<{ eId: string; tid: string } | null>(null)  // popup ligero de tarea DENTRO del cierre del día
+  // Al cerrarse el cierre del día no se queda abierto el vistazo de tarea para la próxima vez.
+  useEffect(() => { if (!dayCloseOpen) setDcPeek(null) }, [dayCloseOpen])
+  // Escape cierra SOLO la capa de más arriba (vistazo → detalle → pregunta de «¿mover las pendientes?»), y sólo después el cierre
+  // completo (que atiende el Escape global). En captura y con stopPropagation: si no, el Escape global cerraba todo de golpe.
+  useEffect(() => {
+    if (!dayCloseOpen) return
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Escape' || ev.defaultPrevented) return
+      if (dcPeek) setDcPeek(null)
+      else if (dcCompare) setDcCompare(false)
+      else if (dcClose) setDcClose(false)
+      else return
+      ev.preventDefault(); ev.stopPropagation()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [dayCloseOpen, dcPeek, dcCompare, dcClose, setDcClose, setDcCompare])
+  useFocoCapa(dayCloseOpen ? (dcCompare ? 'dc-detalle' : dcPeek ? 'dc-vistazo' : null) : null)
   const setDayNote = (day: string, text: string) => setDayNotes(prev => {
     const next = { ...prev }; if (text.trim()) next[day] = text; else delete next[day]
     try { localStorage.setItem('epicas.dayNotes.v1', JSON.stringify(next)) } catch { /* noop */ }
@@ -220,34 +239,32 @@ export function useCierreDia(datos: EpicasDatos, acciones: AccionesTarea, filasT
         const plannedMin = cmpRows.reduce((s, r) => s + r.est, 0) + (showGenCmp ? genSchedPlan : 0)
         const realTaskMin = cmpRows.reduce((s, r) => s + r.real, 0) + (showGenCmp ? otherMinDay : 0)
         const planPct = plannedMin > 0 ? Math.min(150, Math.round(realTaskMin / plannedMin * 100)) : 0
-        const secLbl = (txt: string, extra?: ReactNode) => (
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 6 }}>
-            <span style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.12em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.5)' }}>{txt}</span>
-            {extra}
-          </div>
-        )
         const box = (children: ReactNode) => <div style={{ borderRadius: 12, border: '1px solid rgba(15,35,64,0.09)', overflow: 'hidden' }}>{children}</div>
+        // 📅 Cambiar el día de una actividad (campo de fecha invisible encima del botón: en el celular abre el selector del sistema).
+        const fechaBtn = (e: Epica, tid: string, valor: string, planActual: string | undefined, nombre: string) => (
+          <label onClick={ev => ev.stopPropagation()} title="Cambiar el día de esta actividad" className="cd-fecha" style={{ position: 'relative', flexShrink: 0, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, borderRadius: 8, border: '1px solid rgba(15,35,64,0.14)', background: '#fff', fontSize: 13 }}>📅
+            <input type="date" defaultValue={valor} aria-label={`Cambiar el día de ${nombre}`} onChange={ev => { const d = ev.target.value; if (d && d !== planActual) moveOne(e, tid, d) }} style={{ position: 'absolute', inset: 0, opacity: 0, cursor: 'pointer', width: '100%', height: '100%', border: 'none', padding: 0 }} />
+          </label>
+        )
         // Fila de tarea con checkbox = Terminada (marcar/desmarcar), nombre (→ peek) y 📅 mover.
         const taskRow = (x: { e: Epica; t: EpicaTask; i: number }) => {
           const done = x.t.status === 'Terminada'; const mt = minToday(x.t)
           return (
-            <div key={planKey(x.e.id, x.t)} style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '7px 10px', borderBottom: '1px solid rgba(15,35,64,0.05)' }}>
-              <input type="checkbox" checked={done} onChange={() => setTaskStatus(x.e, x.i, done ? (x.t.planPrev || 'En curso') : 'Terminada')} title={done ? 'Reabrir' : 'Marcar terminada'} style={{ width: 16, height: 16, accentColor: x.e.color, cursor: 'pointer', flexShrink: 0 }} />
+            <div key={planKey(x.e.id, x.t)} className="cd-fila" style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '7px 10px', borderBottom: '1px solid rgba(15,35,64,0.05)' }}>
+              <input type="checkbox" className="cd-chk" checked={done} onChange={() => setTaskStatus(x.e, x.i, done ? (x.t.planPrev || 'En curso') : 'Terminada')} aria-label={`${done ? 'Reabrir' : 'Marcar terminada'}: ${x.t.t}`} title={done ? 'Reabrir' : 'Marcar terminada'} style={{ width: 16, height: 16, accentColor: x.e.color, cursor: 'pointer', flexShrink: 0 }} />
               <span style={{ width: 7, height: 7, borderRadius: 99, background: x.e.color, flexShrink: 0 }} />
-              <span onClick={() => setDcPeek({ eId: x.e.id, tid: x.t.id! })} title="Ver la actividad" style={{ flex: 1, minWidth: 0, fontSize: 13, color: done ? 'rgba(20,35,61,0.45)' : '#16365F', textDecoration: done ? 'line-through' : 'none', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer' }}>{x.t.t}</span>
+              <span {...clickable(() => setDcPeek({ eId: x.e.id, tid: x.t.id! }))} className="cd-click" title="Ver la actividad" style={{ flex: 1, minWidth: 0, fontSize: 13, color: done ? 'rgba(20,35,61,0.45)' : '#16365F', textDecoration: done ? 'line-through' : 'none', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer' }}>{x.t.t}</span>
               {mt > 0 && <span style={{ fontSize: 10.5, fontWeight: 700, color: '#2E6E6E', flexShrink: 0 }}>⏱ {hmm(mt)}</span>}
-              <label onClick={ev => ev.stopPropagation()} title="Cambiar el día de esta actividad" style={{ position: 'relative', flexShrink: 0, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, borderRadius: 8, border: '1px solid rgba(15,35,64,0.14)', background: '#fff', fontSize: 13 }}>📅
-                <input type="date" defaultValue={x.t.plan || refDay} aria-label="Cambiar día" onChange={e => { const d = e.target.value; if (d && d !== x.t.plan) moveOne(x.e, x.t.id!, d) }} style={{ position: 'absolute', inset: 0, opacity: 0, cursor: 'pointer', width: '100%', height: '100%', border: 'none', padding: 0 }} />
-              </label>
+              {!done && fechaBtn(x.e, x.t.id!, x.t.plan || refDay, x.t.plan, x.t.t)}
             </div>
           )
         }
         // Fila de rutina con checkbox = hecha ESE día (marcar/desmarcar).
         const routineRow = (x: { e: Epica; ri: number; r: EpicaRoutine; done: boolean; min: number }) => (
-          <div key={'r' + x.e.id + x.ri} style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '7px 10px', borderBottom: '1px solid rgba(15,35,64,0.05)' }}>
-            <input type="checkbox" checked={x.done} onChange={() => toggleRoutineWeekDay(x.e, x.ri, refMon, refDi)} title={x.done ? 'Desmarcar' : 'Marcar hecha'} style={{ width: 16, height: 16, accentColor: x.e.color, cursor: 'pointer', flexShrink: 0 }} />
+          <div key={'r' + x.e.id + x.ri} className="cd-fila" style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '7px 10px', borderBottom: '1px solid rgba(15,35,64,0.05)' }}>
+            <input type="checkbox" className="cd-chk" checked={x.done} onChange={() => toggleRoutineWeekDay(x.e, x.ri, refMon, refDi)} aria-label={`${x.done ? 'Desmarcar' : 'Marcar hecha'}: ${x.r.t}`} title={x.done ? 'Desmarcar' : 'Marcar hecha'} style={{ width: 16, height: 16, accentColor: x.e.color, cursor: 'pointer', flexShrink: 0 }} />
             <span style={{ width: 7, height: 7, borderRadius: 99, background: x.e.color, flexShrink: 0 }} />
-            <span onClick={() => setRoutineStat({ eId: x.e.id, ri: x.ri })} title="Ver la rutina" style={{ flex: 1, minWidth: 0, fontSize: 13, color: x.done ? 'rgba(20,35,61,0.5)' : '#16365F', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer' }}>{x.r.t}</span>
+            <span {...clickable(() => setRoutineStat({ eId: x.e.id, ri: x.ri }))} className="cd-click" title="Ver la rutina" style={{ flex: 1, minWidth: 0, fontSize: 13, color: x.done ? 'rgba(20,35,61,0.5)' : '#16365F', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer' }}>{x.r.t}</span>
             {x.min > 0 && <span style={{ fontSize: 10.5, fontWeight: 700, color: '#2E6E6E', flexShrink: 0 }}>⏱ {hmm(x.min)}</span>}
           </div>
         )
@@ -276,7 +293,7 @@ export function useCierreDia(datos: EpicasDatos, acciones: AccionesTarea, filasT
         // Mueve UNA tarea (por id) a `day` — también la sesión por día de refDay si existe.
         const moveOne = (e: Epica, tid: string, day: string) => {
           const fresh = epicsRef.current.find(x => x.id === e.id); if (!fresh) return
-          const tasks = clone(fresh.tasks); const t = tasks.find(x => x.id === tid); if (!t) return
+          const tasks = clone(fresh.tasks); const t = tasks.find(x => x.id === tid); if (!t || t.status === 'Terminada') return   // lo terminado no se reprograma (igual que moveSel)
           if (Array.isArray(t.dayPlans) && t.dayPlans.some(dp => dp.day === refDay)) { t.dayPlans = t.dayPlans.map(dp => dp.day === refDay ? { ...dp, day } : dp); if (t.plan === refDay || !t.plan) t.plan = day }
           else t.plan = day
           if (!t.priority) t.priority = prioFromDue(t.due)
@@ -285,19 +302,17 @@ export function useCierreDia(datos: EpicasDatos, acciones: AccionesTarea, filasT
         const selRow = (x: { e: Epica; t: EpicaTask; i: number }) => {
           const key = planKey(x.e.id, x.t); const sel = dcSel.has(key)
           return (
-            <div key={key} style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '7px 10px', borderBottom: '1px solid rgba(15,35,64,0.05)', background: sel ? 'rgba(46,90,158,0.06)' : 'transparent' }}>
-              <input type="checkbox" checked={sel} onChange={() => setDcSel(s => { const n = new Set(s); if (n.has(key)) n.delete(key); else n.add(key); return n })} title="Seleccionar para mover" style={{ width: 16, height: 16, accentColor: '#2E5A9E', cursor: 'pointer', flexShrink: 0 }} />
+            <div key={key} className="cd-fila" style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '7px 10px', borderBottom: '1px solid rgba(15,35,64,0.05)', background: sel ? 'rgba(46,90,158,0.06)' : 'transparent' }}>
+              <input type="checkbox" className="cd-chk" checked={sel} onChange={() => setDcSel(s => { const n = new Set(s); if (n.has(key)) n.delete(key); else n.add(key); return n })} aria-label={`Seleccionar para mover: ${x.t.t}`} title="Seleccionar para mover" style={{ width: 16, height: 16, accentColor: '#2E5A9E', cursor: 'pointer', flexShrink: 0 }} />
               <span style={{ width: 7, height: 7, borderRadius: 99, background: x.e.color, flexShrink: 0 }} />
-              <span onClick={() => setDcPeek({ eId: x.e.id, tid: x.t.id! })} title="Ver la actividad" style={{ flex: 1, minWidth: 0, fontSize: 13, color: '#16365F', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer' }}>{x.t.t}</span>
-              <label onClick={ev => ev.stopPropagation()} title="Cambiar el día de esta actividad" style={{ position: 'relative', flexShrink: 0, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, borderRadius: 8, border: '1px solid rgba(15,35,64,0.14)', background: '#fff', fontSize: 13 }}>📅
-                <input type="date" defaultValue={x.t.plan || refDay} aria-label="Cambiar día" onChange={e => { const d = e.target.value; if (d && d !== x.t.plan) moveOne(x.e, x.t.id!, d) }} style={{ position: 'absolute', inset: 0, opacity: 0, cursor: 'pointer', width: '100%', height: '100%', border: 'none', padding: 0 }} />
-              </label>
+              <span {...clickable(() => setDcPeek({ eId: x.e.id, tid: x.t.id! }))} className="cd-click" title="Ver la actividad" style={{ flex: 1, minWidth: 0, fontSize: 13, color: '#16365F', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer' }}>{x.t.t}</span>
+              {fechaBtn(x.e, x.t.id!, x.t.plan || refDay, x.t.plan, x.t.t)}
             </div>
           )
         }
         return (
           <>
-          <div onClick={() => setDayCloseOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 78, background: 'rgba(10,22,42,0.5)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '20px 16px', overflow: 'auto' }}>
+          <div {...fondo(() => setDayCloseOpen(false))} style={{ position: 'fixed', inset: 0, zIndex: 78, background: 'rgba(10,22,42,0.5)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '20px 16px', overflow: 'auto' }}>
             <div role="dialog" aria-modal="true" aria-label="Cierre del día" onClick={e => e.stopPropagation()} className="ep-modal" style={{ width: '100%', maxWidth: 1180, background: '#fff', borderRadius: 18, boxShadow: '0 40px 80px -30px rgba(8,18,36,.7)', overflow: 'hidden' }}>
               <div style={{ height: 4, background: 'linear-gradient(90deg,#3E8E8E,#C2933A)' }} />
               <div style={{ padding: '18px 22px 22px' }}>
@@ -317,7 +332,7 @@ export function useCierreDia(datos: EpicasDatos, acciones: AccionesTarea, filasT
                       ? (focus.breakTodayMin > 0 && <div style={{ marginTop: 3, fontSize: 12.5, color: '#2E6E5A', fontWeight: 700 }}>☕ {hmm(focus.breakTodayMin)} de break hoy</div>)
                       : (breakMinDay > 0 && <div style={{ marginTop: 3, fontSize: 12.5, color: '#2E6E5A', fontWeight: 700 }}>☕ {hmm(breakMinDay)} de break ese día</div>)}
                   </div>
-                  <button aria-label="Cerrar" onClick={() => setDayCloseOpen(false)} style={{ cursor: 'pointer', border: 'none', background: 'rgba(15,35,64,0.06)', borderRadius: 9, height: 32, width: 32, color: 'rgba(20,35,61,0.55)', fontSize: 16 }}>✕</button>
+                  <button type="button" className="cd-x" aria-label="Cerrar el cierre del día" onClick={() => setDayCloseOpen(false)} style={{ cursor: 'pointer', border: 'none', background: 'rgba(15,35,64,0.06)', borderRadius: 9, height: 32, width: 32, color: 'rgba(20,35,61,0.55)', fontSize: 16 }}>✕</button>
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 10 }}>
                   {stat('✓', fDone.length, 'terminadas', '#2E6E6E')}
@@ -327,9 +342,9 @@ export function useCierreDia(datos: EpicasDatos, acciones: AccionesTarea, filasT
                 {/* FILTRO POR ÉPICA: ver solo las tareas/rutinas de una épica ese día. */}
                 {dayEpics.length > 1 && (
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 12 }}>
-                    <button onClick={() => setDcEpic('todas')} style={{ cursor: 'pointer', borderRadius: 99, padding: '5px 12px', font: '700 11.5px var(--font-ui)', border: dcEpic === 'todas' ? 'none' : '1px solid rgba(15,35,64,0.14)', background: dcEpic === 'todas' ? '#16365F' : '#fff', color: dcEpic === 'todas' ? '#fff' : 'rgba(20,35,61,0.6)' }}>Todas</button>
+                    <button type="button" className="cd-btn" aria-pressed={dcEpic === 'todas'} onClick={() => setDcEpic('todas')} style={{ cursor: 'pointer', borderRadius: 99, padding: '5px 12px', font: '700 11.5px var(--font-ui)', border: dcEpic === 'todas' ? 'none' : '1px solid rgba(15,35,64,0.14)', background: dcEpic === 'todas' ? '#16365F' : '#fff', color: dcEpic === 'todas' ? '#fff' : 'rgba(20,35,61,0.6)' }}>Todas</button>
                     {dayEpics.map(e => (
-                      <button key={e.id} onClick={() => setDcEpic(e.id)} style={{ cursor: 'pointer', borderRadius: 99, padding: '5px 12px', font: '700 11.5px var(--font-ui)', border: dcEpic === e.id ? 'none' : '1px solid rgba(15,35,64,0.14)', background: dcEpic === e.id ? e.color : '#fff', color: dcEpic === e.id ? '#fff' : 'rgba(20,35,61,0.6)', display: 'inline-flex', alignItems: 'center', gap: 6 }}><span style={{ width: 7, height: 7, borderRadius: 99, background: dcEpic === e.id ? '#fff' : e.color }} />{e.name}</button>
+                      <button type="button" className="cd-btn" aria-pressed={dcEpic === e.id} key={e.id} onClick={() => setDcEpic(e.id)} style={{ cursor: 'pointer', borderRadius: 99, padding: '5px 12px', font: '700 11.5px var(--font-ui)', border: dcEpic === e.id ? 'none' : '1px solid rgba(15,35,64,0.14)', background: dcEpic === e.id ? e.color : '#fff', color: dcEpic === e.id ? '#fff' : 'rgba(20,35,61,0.6)', display: 'inline-flex', alignItems: 'center', gap: 6 }}><span style={{ width: 7, height: 7, borderRadius: 99, background: dcEpic === e.id ? '#fff' : e.color }} />{e.name}</button>
                     ))}
                   </div>
                 )}
@@ -337,76 +352,69 @@ export function useCierreDia(datos: EpicasDatos, acciones: AccionesTarea, filasT
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, marginTop: 18, alignItems: 'flex-start' }}>
                   <div style={{ flex: '1 1 360px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 16 }}>
                     {fRoutines.length > 0 && (
-                      <div>
-                        {secLbl('Rutinas del día', <span style={{ fontSize: 10.5, fontWeight: 700, color: '#2E6E6E' }}>{fRoutines.filter(r => r.done).length}/{fRoutines.length} hechas</span>)}
+                      <SeccionPlegable id="cierre.rutinas" nombre="Rutinas del día" titulo="Rutinas del día" extra={<span style={{ fontSize: 10.5, fontWeight: 700, color: '#2E6E6E' }}>{fRoutines.filter(r => r.done).length}/{fRoutines.length} hechas</span>}>
                         {box(fRoutines.map(routineRow))}
-                        <div style={{ marginTop: 5, fontSize: 10.5, color: 'rgba(20,35,61,0.45)' }}>Marca o desmarca lo que hiciste hoy.</div>
-                      </div>
+                        <div style={{ marginTop: 5, fontSize: 10.5, color: 'rgba(20,35,61,0.45)' }}>{refIsToday ? 'Marca o desmarca lo que hiciste hoy.' : 'Marca o desmarca lo que hiciste ese día.'}</div>
+                      </SeccionPlegable>
                     )}
                     {generalRowsF.length > 0 && (
-                      <div>
-                        {secLbl('General', <span style={{ fontSize: 10.5, fontWeight: 700, color: '#5B6B7A' }}>⏱ {hmm(generalRowsF.reduce((s, o) => s + o.min, 0))}</span>)}
+                      <SeccionPlegable id="cierre.general" nombre="General" titulo="General" extra={<span style={{ fontSize: 10.5, fontWeight: 700, color: '#5B6B7A' }}>⏱ {hmm(generalRowsF.reduce((s, o) => s + o.min, 0))}</span>}>
                         {box(generalRowsF.map((o, k) => (
-                          <div key={o.name + k} onClick={() => openOtherBlock(o.name)} title="Describir qué hiciste" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 11px', cursor: 'pointer', borderBottom: k < generalRowsF.length - 1 ? '1px solid rgba(15,35,64,0.05)' : 'none' }}>
+                          <div key={o.name + k} {...clickable(() => { void openOtherBlock(o.name) })} className="cd-click" title="Describir qué hiciste" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 11px', cursor: 'pointer', borderBottom: k < generalRowsF.length - 1 ? '1px solid rgba(15,35,64,0.05)' : 'none' }}>
                             <span style={{ width: 7, height: 7, borderRadius: 99, background: '#94A3B8', flexShrink: 0 }} />
                             <span style={{ flex: 1, minWidth: 0, fontSize: 13, color: '#16365F', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.name}</span>
                             <span style={{ fontSize: 10.5, fontWeight: 800, color: '#2E6E6E', flexShrink: 0 }}>⏱ {hmm(o.min)}</span>
                             <span style={{ fontSize: 15, color: 'rgba(20,35,61,0.3)', flexShrink: 0 }}>›</span>
                           </div>
                         )))}
-                        <div style={{ marginTop: 5, fontSize: 10.5, color: 'rgba(20,35,61,0.45)' }}>Clic para describir con subtareas/nota (tarea “General”).</div>
-                      </div>
+                        <div style={{ marginTop: 5, fontSize: 10.5, color: 'rgba(20,35,61,0.45)' }}>Toca una fila para anotar qué hiciste (se guarda en la tarea «General»).</div>
+                      </SeccionPlegable>
                     )}
-                    {fDone.length > 0 && (<div>{secLbl('✓ Terminadas')}{box(fDone.map(taskRow))}</div>)}
-                    {fOpen.length > 0 && (<div>{secLbl('◐ Avanzaste pero no cerraste')}{box(fOpen.map(taskRow))}</div>)}
+                    {fDone.length > 0 && (<SeccionPlegable id="cierre.terminadas" nombre="Terminadas" titulo="✓ Terminadas" extra={<span style={{ fontSize: 10.5, fontWeight: 700, color: '#2E6E6E' }}>{fDone.length}</span>}>{box(fDone.map(taskRow))}</SeccionPlegable>)}
+                    {fOpen.length > 0 && (<SeccionPlegable id="cierre.avanzaste" nombre="Avanzaste pero no cerraste" titulo="◐ Avanzaste pero no cerraste" extra={<span style={{ fontSize: 10.5, fontWeight: 700, color: '#A87A2C' }}>{fOpen.length}</span>}>{box(fOpen.map(taskRow))}</SeccionPlegable>)}
                     {schedNWF.length > 0 && (
-                      <div>
-                        {secLbl('📅 Agendaste pero no trabajaste', <span style={{ fontSize: 10.5, fontWeight: 700, color: '#B0522E' }}>{schedNWF.length}</span>)}
+                      <SeccionPlegable id="cierre.agendaste" nombre="Agendaste pero no trabajaste" titulo="📅 Agendaste pero no trabajaste" extra={<span style={{ fontSize: 10.5, fontWeight: 700, color: '#B0522E' }}>{schedNWF.length}</span>}>
                         {box(schedNWF.map(x => {
                           const ref = cmpTaskById.get(x.taskId)
                           return (
-                            <div key={'snw:' + x.taskId} style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '7px 10px', borderBottom: '1px solid rgba(15,35,64,0.05)' }}>
+                            <div key={'snw:' + x.taskId} className="cd-fila" style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '7px 10px', borderBottom: '1px solid rgba(15,35,64,0.05)' }}>
                               <span style={{ width: 7, height: 7, borderRadius: 99, background: ref?.e.color || '#B0522E', flexShrink: 0 }} />
-                              <span onClick={() => ref && setDcPeek({ eId: ref.e.id, tid: x.taskId })} title="Ver la tarea" style={{ flex: 1, minWidth: 0, fontSize: 13, color: '#16365F', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer' }}>{x.name}</span>
+                              <span {...clickable(() => { if (ref) setDcPeek({ eId: ref.e.id, tid: x.taskId }) })} className="cd-click" title="Ver la tarea" style={{ flex: 1, minWidth: 0, fontSize: 13, color: '#16365F', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer' }}>{x.name}</span>
                               <span title="Tiempo que agendaste y no trabajaste" style={{ fontSize: 10.5, fontWeight: 800, color: '#B0522E', flexShrink: 0 }}>⏱ {hmm(x.min)} sin trabajar</span>
-                              {ref && <label onClick={ev => ev.stopPropagation()} title="Mover a otro día" style={{ position: 'relative', flexShrink: 0, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, borderRadius: 8, border: '1px solid rgba(15,35,64,0.14)', background: '#fff', fontSize: 13 }}>📅
-                                <input type="date" defaultValue={ref.t.plan || refDay} aria-label="Cambiar día" onChange={e => { const d = e.target.value; if (d && d !== ref.t.plan) moveOne(ref.e, x.taskId, d) }} style={{ position: 'absolute', inset: 0, opacity: 0, cursor: 'pointer', width: '100%', height: '100%', border: 'none', padding: 0 }} />
-                              </label>}
+                              {ref && fechaBtn(ref.e, x.taskId, ref.t.plan || refDay, ref.t.plan, x.name)}
                             </div>
                           )
                         }))}
                         <div style={{ marginTop: 5, fontSize: 10.5, color: 'rgba(20,35,61,0.45)' }}>Las agendaste en el Planificador pero no les registraste tiempo.</div>
-                      </div>
+                      </SeccionPlegable>
                     )}
                     {fUntouched.length > 0 && (
-                      <div>
-                        {secLbl(refIsToday ? '○ No las tocaste hoy' : '○ Sin tocar', (
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                            <button onClick={() => setDcSel(s => s.size >= fUntouched.length ? new Set() : new Set(fUntouched.map(x => planKey(x.e.id, x.t))))} style={{ cursor: 'pointer', border: 'none', background: 'transparent', font: '700 11px var(--font-ui)', color: 'rgba(20,35,61,0.5)' }}>{dcSel.size >= fUntouched.length && fUntouched.length ? 'ninguna' : 'todas'}</button>
-                            {fUntouched.length > 8 && <button onClick={() => setDcShowAll(v => !v)} style={{ cursor: 'pointer', border: 'none', background: 'transparent', font: '700 11px var(--font-ui)', color: '#2E5A9E' }}>{dcShowAll ? 'ver menos ▴' : `ver todas (${fUntouched.length}) ▾`}</button>}
+                      <SeccionPlegable id="cierre.sintocar" nombre="Sin tocar" titulo={refIsToday ? '○ No las tocaste hoy' : '○ Sin tocar'} extra={<span style={{ fontSize: 10.5, fontWeight: 700, color: 'rgba(20,35,61,0.55)' }}>{fUntouched.length}</span>} extraAbierta={(
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                            <button type="button" className="cd-btn" onClick={() => setDcSel(s => s.size >= fUntouched.length ? new Set() : new Set(fUntouched.map(x => planKey(x.e.id, x.t))))} style={{ cursor: 'pointer', border: 'none', background: 'transparent', font: '700 11px var(--font-ui)', color: 'rgba(20,35,61,0.5)' }}>{dcSel.size >= fUntouched.length && fUntouched.length ? 'quitar selección' : 'elegir todas'}</button>
+                            {fUntouched.length > 8 && <button type="button" className="cd-btn" onClick={() => setDcShowAll(v => !v)} style={{ cursor: 'pointer', border: 'none', background: 'transparent', font: '700 11px var(--font-ui)', color: '#2E5A9E' }}>{dcShowAll ? 'ver menos ▴' : `ver todas (${fUntouched.length}) ▾`}</button>}
                           </div>
-                        ))}
+                        )}>
                         {dcSel.size > 0 && (
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '8px 10px', marginBottom: 8, borderRadius: 10, background: 'rgba(46,90,158,0.08)', border: '1px solid rgba(46,90,158,0.22)' }}>
-                            <span style={{ fontSize: 11.5, fontWeight: 800, color: '#2E5A9E' }}>{dcSel.size} seleccionadas</span>
+                            <span style={{ fontSize: 11.5, fontWeight: 800, color: '#2E5A9E' }}>{dcSel.size} {dcSel.size === 1 ? 'seleccionada' : 'seleccionadas'}</span>
                             <span style={{ fontSize: 10.5, color: 'rgba(20,35,61,0.5)' }}>mover a</span>
                             {Array.from({ length: 5 }, (_, k) => addDays(today, k + (refIsToday ? 1 : 0))).map(d => {
                               const lbl = d === today ? 'Hoy' : d === addDays(today, 1) ? 'Mañana' : cap(new Date(d + 'T00:00:00').toLocaleDateString('es-MX', { weekday: 'short' }).replace('.', '')) + ' ' + dayNum(d)
-                              return <button key={d} onClick={() => moveSel(d)} style={{ cursor: 'pointer', borderRadius: 8, padding: '5px 10px', font: '700 11px var(--font-ui)', border: '1px solid rgba(46,90,158,0.3)', background: '#fff', color: '#2E5A9E' }}>{lbl}</button>
+                              return <button type="button" className="cd-btn" key={d} onClick={() => moveSel(d)} style={{ cursor: 'pointer', borderRadius: 8, padding: '5px 10px', font: '700 11px var(--font-ui)', border: '1px solid rgba(46,90,158,0.3)', background: '#fff', color: '#2E5A9E' }}>{lbl}</button>
                             })}
-                            <button onClick={() => { const msgs: string[] = []; patchTasksByEpic(dcSelRefs(), t => { const m = applyTaskStatus(t, 'Terminada'); if (m) msgs.push(m) }); setDcSel(new Set()); if (msgs.length) showToast(msgs[msgs.length - 1]) }} style={{ cursor: 'pointer', borderRadius: 8, padding: '5px 10px', font: '700 11px var(--font-ui)', border: 'none', background: '#2E6E6E', color: '#fff' }}>✓ Terminar</button>
-                            <button onClick={() => setDcSel(new Set())} style={{ cursor: 'pointer', border: 'none', background: 'transparent', font: '600 11px var(--font-ui)', color: 'rgba(20,35,61,0.5)' }}>Limpiar</button>
+                            <button type="button" className="cd-btn" onClick={() => { const msgs: string[] = []; patchTasksByEpic(dcSelRefs(), t => { const m = applyTaskStatus(t, 'Terminada'); if (m) msgs.push(m) }); setDcSel(new Set()); if (msgs.length) showToast(msgs[msgs.length - 1]) }} style={{ cursor: 'pointer', borderRadius: 8, padding: '5px 10px', font: '700 11px var(--font-ui)', border: 'none', background: '#2E6E6E', color: '#fff' }}>✓ Terminar</button>
+                            <button type="button" className="cd-btn" onClick={() => setDcSel(new Set())} style={{ cursor: 'pointer', border: 'none', background: 'transparent', font: '600 11px var(--font-ui)', color: 'rgba(20,35,61,0.5)' }}>Limpiar</button>
                           </div>
                         )}
                         {box((dcShowAll ? fUntouched : fUntouched.slice(0, 8)).map(selRow))}
-                      </div>
+                      </SeccionPlegable>
                     )}
                     {fDone.length === 0 && fOpen.length === 0 && fUntouched.length === 0 && fRoutines.length === 0 && generalRowsF.length === 0 && <div style={{ fontSize: 13, color: 'rgba(20,35,61,0.5)', textAlign: 'center', padding: '10px 0' }}>Sin actividades este día.</div>}
                   </div>
                   <div style={{ flex: '1 1 280px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 16 }}>
                     {plannedMin > 0 && (
-                      <div>
-                        {secLbl('🎯 Planeado vs trabajado', <button onClick={() => setDcCompare(true)} style={{ cursor: 'pointer', border: 'none', background: 'transparent', font: '700 11px var(--font-ui)', color: '#2E5A9E' }}>ver detalle ▸</button>)}
+                      <SeccionPlegable id="cierre.planeado" nombre="Planeado vs trabajado" titulo="🎯 Planeado vs trabajado" extraAbierta={<button type="button" className="cd-btn" onClick={() => setDcCompare(true)} style={{ cursor: 'pointer', border: 'none', background: 'transparent', font: '700 11px var(--font-ui)', color: '#2E5A9E' }}>ver detalle ▸</button>}>
                         <div style={{ borderRadius: 12, border: '1px solid rgba(15,35,64,0.09)', padding: '12px 14px', background: '#FBFAF6' }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 8 }}>
                             <div><div className="serif" style={{ fontSize: 22, color: '#2E6E6E', lineHeight: 1 }}>{hmm(realTaskMin)}</div><div style={{ fontSize: 10, color: 'rgba(20,35,61,0.5)' }}>trabajado</div></div>
@@ -415,12 +423,11 @@ export function useCierreDia(datos: EpicasDatos, acciones: AccionesTarea, filasT
                           </div>
                           <div style={{ height: 8, borderRadius: 99, background: 'rgba(15,35,64,0.08)', overflow: 'hidden' }}><div style={{ width: `${Math.min(100, planPct)}%`, height: '100%', background: planPct >= 100 ? '#2E6E6E' : planPct >= 60 ? '#C2933A' : '#B0522E' }} /></div>
                           <div style={{ marginTop: 5, fontSize: 11, color: 'rgba(20,35,61,0.55)', fontWeight: 600 }}>{planPct}% de lo que agendaste{realTaskMin >= plannedMin ? ' · ✓ cumpliste' : ` · faltan ${hmm(Math.max(0, plannedMin - realTaskMin))}`}</div>
-                          <div style={{ marginTop: 3, fontSize: 10, color: 'rgba(20,35,61,0.4)' }}>Agendado = los bloques que pusiste en el Planificador de /tiempo.</div>
+                          <div style={{ marginTop: 3, fontSize: 10, color: 'rgba(20,35,61,0.4)' }}>Agendado = los bloques que pusiste en el Planificador de la página Tiempo.</div>
                         </div>
-                      </div>
+                      </SeccionPlegable>
                     )}
-                    <div>
-                      {secLbl('⏱ Tu día en tiempo', bdTotal > 0 ? <span style={{ fontSize: 10.5, fontWeight: 700, color: 'rgba(20,35,61,0.55)' }}>{hmm(bdTotal)}</span> : undefined)}
+                    <SeccionPlegable id="cierre.tiempo" nombre="Tu día en tiempo" titulo="⏱ Tu día en tiempo" extra={bdTotal > 0 ? <span style={{ fontSize: 10.5, fontWeight: 700, color: 'rgba(20,35,61,0.55)' }}>{hmm(bdTotal)}</span> : undefined}>
                       {breakdown.length > 0 ? (
                         <div style={{ borderRadius: 12, border: '1px solid rgba(15,35,64,0.09)', padding: '12px 13px', background: '#FBFAF6' }}>
                           {breakdown.map((b, k) => { const pct = bdTotal > 0 ? Math.round(b.min / bdTotal * 100) : 0; return (
@@ -433,53 +440,51 @@ export function useCierreDia(datos: EpicasDatos, acciones: AccionesTarea, filasT
                             </div>
                           )})}
                         </div>
-                      ) : <div style={{ fontSize: 12, color: 'rgba(20,35,61,0.45)', padding: '8px 2px' }}>Aún no hay tiempo registrado este día. Regístralo en /tiempo para ver el desglose.</div>}
-                    </div>
+                      ) : <div style={{ fontSize: 12, color: 'rgba(20,35,61,0.45)', padding: '8px 2px' }}>Aún no hay tiempo registrado este día. Regístralo en la página Tiempo para ver el desglose.</div>}
+                    </SeccionPlegable>
                     {doneSubs.length > 0 && (
-                      <div>
-                        {secLbl('✓ Subtareas que terminaste', <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><span style={{ fontSize: 10.5, fontWeight: 700, color: '#2E6E6E' }}>{doneSubs.length}</span>{doneSubs.length > 4 && <button onClick={() => setDcSubsAll(v => !v)} style={{ cursor: 'pointer', border: 'none', background: 'transparent', font: '700 11px var(--font-ui)', color: '#2E5A9E' }}>{dcSubsAll ? 'ver menos ▴' : 'ver todas ▾'}</button>}</div>)}
+                      <SeccionPlegable id="cierre.subtareas" nombre="Subtareas que terminaste" titulo="✓ Subtareas que terminaste" extra={<span style={{ fontSize: 10.5, fontWeight: 700, color: '#2E6E6E' }}>{doneSubs.length}</span>} extraAbierta={doneSubs.length > 4 ? <button type="button" className="cd-btn" onClick={() => setDcSubsAll(v => !v)} style={{ cursor: 'pointer', border: 'none', background: 'transparent', font: '700 11px var(--font-ui)', color: '#2E5A9E' }}>{dcSubsAll ? 'ver menos ▴' : 'ver todas ▾'}</button> : undefined}>
                         <div style={{ borderRadius: 12, border: '1px solid rgba(15,35,64,0.09)', overflow: 'hidden' }}>
                           {(dcSubsAll ? doneSubs : doneSubs.slice(0, 4)).map((s, k, arr) => (
-                            <div key={k} onClick={() => setDcPeek({ eId: s.eId, tid: s.tid })} title="Ver la actividad" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 11px', cursor: 'pointer', borderBottom: k < arr.length - 1 ? '1px solid rgba(15,35,64,0.05)' : 'none' }}>
+                            <div key={k} {...clickable(() => setDcPeek({ eId: s.eId, tid: s.tid }))} className="cd-click" title="Ver la actividad" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 11px', cursor: 'pointer', borderBottom: k < arr.length - 1 ? '1px solid rgba(15,35,64,0.05)' : 'none' }}>
                               <span style={{ color: '#2E6E6E', fontSize: 12, flexShrink: 0 }}>✓</span>
                               <span style={{ flex: 1, minWidth: 0, fontSize: 12.5, color: '#16365F', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.sub}<span style={{ color: 'rgba(20,35,61,0.4)' }}> · {s.task}</span></span>
                               <span style={{ width: 7, height: 7, borderRadius: 99, background: s.color, flexShrink: 0 }} />
                             </div>
                           ))}
                         </div>
-                      </div>
+                      </SeccionPlegable>
                     )}
                     {(() => { const sc = dayScores[refDay] ?? null; const scColor = sc == null ? '#94A3B8' : sc < 4 ? '#B0522E' : sc < 7 ? '#C2933A' : '#2E6E6E'; return (
-                      <div>
-                        {secLbl('⭐ Qué tan productivo fue', sc != null ? <button onClick={() => setDayScore(refDay, null)} style={{ cursor: 'pointer', border: 'none', background: 'transparent', font: '700 11px var(--font-ui)', color: 'rgba(20,35,61,0.45)' }}>quitar</button> : undefined)}
+                      <SeccionPlegable id="cierre.calificacion" nombre="Qué tan productivo fue" titulo="⭐ Qué tan productivo fue" extra={sc != null ? <span style={{ fontSize: 10.5, fontWeight: 700, color: scColor }}>{sc.toFixed(1)}/10</span> : undefined} extraAbierta={sc != null ? <button type="button" className="cd-btn" onClick={() => setDayScore(refDay, null)} style={{ cursor: 'pointer', border: 'none', background: 'transparent', font: '700 11px var(--font-ui)', color: 'rgba(20,35,61,0.45)' }}>quitar</button> : undefined}>
                         <div style={{ borderRadius: 12, border: '1px solid rgba(15,35,64,0.09)', padding: '12px 14px', background: '#FBFAF6' }}>
                           <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 8 }}>
                             <span className="serif" style={{ fontSize: 34, lineHeight: .9, fontWeight: 600, color: scColor }}>{sc == null ? '—' : sc.toFixed(1)}</span>
                             <span style={{ fontSize: 13, color: 'rgba(20,35,61,0.5)', fontWeight: 600 }}>/ 10</span>
                           </div>
-                          <input type="range" min={1} max={10} step={0.1} value={sc ?? 5} onChange={e => setDayScore(refDay, Number(e.target.value))} style={{ width: '100%', accentColor: scColor, cursor: 'pointer' }} />
+                          <input type="range" className="cd-rango" aria-label="Qué tan productivo fue el día, de 1 a 10" aria-valuetext={sc == null ? 'sin calificar' : `${sc.toFixed(1)} de 10`} min={1} max={10} step={0.1} value={sc ?? 5} onChange={e => setDayScore(refDay, Number(e.target.value))} style={{ width: '100%', accentColor: scColor, cursor: 'pointer' }} />
                           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9.5, color: 'rgba(20,35,61,0.4)', marginTop: 2 }}><span>1</span><span>5</span><span>10</span></div>
                         </div>
-                      </div>
+                      </SeccionPlegable>
                     ) })()}
-                    <div>
-                      {secLbl('✍️ Comentario del día')}
-                      <textarea value={dayNotes[refDay] || ''} onChange={e => setDayNote(refDay, e.target.value)} placeholder="¿Cómo te fue hoy? Lo importante, qué quedó pendiente, cómo te sentiste…"
+                    <SeccionPlegable id="cierre.comentario" nombre="Comentario del día" titulo="✍️ Comentario del día" extra={dayNotes[refDay] ? <span aria-hidden="true" style={{ fontSize: 10.5, fontWeight: 700, color: '#2E6E6E' }}>escrito</span> : undefined}>
+                      <textarea aria-label="Comentario del día" value={dayNotes[refDay] || ''} onChange={e => setDayNote(refDay, e.target.value)} placeholder="¿Cómo te fue hoy? Lo importante, qué quedó pendiente, cómo te sentiste…"
                         style={{ width: '100%', minHeight: 120, resize: 'vertical', boxSizing: 'border-box', border: '1px solid rgba(15,35,64,0.14)', borderRadius: 12, padding: '10px 12px', font: '400 13px/1.5 var(--font-ui)', color: '#16365F', background: '#FBFAF6', outline: 'none' }} />
-                    </div>
+                    </SeccionPlegable>
                   </div>
                 </div>
                 {/* ARRASTRE: pendientes de días anteriores que no cerraste. Reasígnalas de un toque. */}
                 {arrastradas.length > 0 && (
                   <div style={{ marginTop: 18, borderRadius: 12, background: 'rgba(176,82,46,0.05)', border: '1px solid rgba(176,82,46,0.25)', padding: '11px 13px' }}>
-                    <div style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.1em', textTransform: 'uppercase', color: '#B0522E', marginBottom: 8 }}>⏳ Arrastre de días anteriores · mover {arrastradas.length} a…</div>
+                    <SeccionPlegable id="cierre.arrastre" nombre="Arrastre de días anteriores" titulo={`⏳ Arrastre de días anteriores · mover ${arrastradas.length} a…`} estiloTitulo={{ letterSpacing: '.1em', color: '#B0522E' }} margen={8}>
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                       {Array.from({ length: 8 }, (_, k) => addDays(today, k)).map(d => {
                         const isTd = d === today
                         const lbl = isTd ? 'Hoy' : d === addDays(today, 1) ? 'Mañana' : cap(new Date(d + 'T00:00:00').toLocaleDateString('es-MX', { weekday: 'short' }).replace('.', '')) + ' ' + dayNum(d)
-                        return <button key={d} onClick={() => moveArrastradasTo(d)} style={{ cursor: 'pointer', borderRadius: 9, padding: '8px 12px', font: '700 12px var(--font-ui)', border: isTd ? 'none' : '1px solid rgba(176,82,46,0.3)', background: isTd ? 'linear-gradient(135deg,#c9713f,#B0522E)' : '#fff', color: isTd ? '#fff' : '#B0522E' }}>{lbl}</button>
+                        return <button type="button" className="cd-btn" key={d} onClick={() => moveArrastradasTo(d)} style={{ cursor: 'pointer', borderRadius: 9, padding: '8px 12px', font: '700 12px var(--font-ui)', border: isTd ? 'none' : '1px solid rgba(176,82,46,0.3)', background: isTd ? 'linear-gradient(135deg,#c9713f,#B0522E)' : '#fff', color: isTd ? '#fff' : '#B0522E' }}>{lbl}</button>
                       })}
                     </div>
+                    </SeccionPlegable>
                   </div>
                 )}
                 {/* FOOTER: botón para cerrar el día. Si hay pendientes, pregunta a qué día moverlas TODAS. */}
@@ -487,21 +492,21 @@ export function useCierreDia(datos: EpicasDatos, acciones: AccionesTarea, filasT
                   {!dcClose ? (
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
                       <span style={{ fontSize: 12.5, color: 'rgba(20,35,61,0.6)', fontWeight: 600 }}>{planPend.length > 0 ? `${planPend.length} ${planPend.length === 1 ? 'pendiente' : 'pendientes'} sin cerrar` : 'Cerraste todo ✦'}</span>
-                      <button onClick={() => { if (planPend.length > 0) setDcClose(true); else { markDayClosed(refDay, true, schedNW); celebrateClose(); setDayCloseOpen(false) } }} style={{ cursor: 'pointer', border: 'none', borderRadius: 11, padding: '11px 20px', font: '800 13.5px var(--font-ui)', background: 'linear-gradient(135deg,#3E8E8E,#2E6E6E)', color: '#fff', boxShadow: '0 8px 20px -8px rgba(46,110,110,.6)' }}>{dayClosed[refDay] ? '✓ Cerrar de nuevo' : '✓ Cerrar el día'}</button>
+                      <button type="button" onClick={() => { if (planPend.length > 0) setDcClose(true); else { markDayClosed(refDay, true, schedNW); celebrateClose(); setDayCloseOpen(false) } }} style={{ cursor: 'pointer', border: 'none', borderRadius: 11, padding: '11px 20px', font: '800 13.5px var(--font-ui)', background: 'linear-gradient(135deg,#3E8E8E,#2E6E6E)', color: '#fff', boxShadow: '0 8px 20px -8px rgba(46,110,110,.6)' }}>{dayClosed[refDay] ? '✓ Cerrar de nuevo' : '✓ Cerrar el día'}</button>
                     </div>
                   ) : (
                     <div>
-                      <div style={{ fontSize: 13, fontWeight: 700, color: '#10233F', marginBottom: 8 }}>¿Mover las {planPend.length} pendientes a otro día?</div>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: '#10233F', marginBottom: 8 }}>¿Mover {planPend.length === 1 ? 'la pendiente' : `las ${planPend.length} pendientes`} a otro día?</div>
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                         {Array.from({ length: 8 }, (_, k) => addDays(today, k + (refIsToday ? 1 : 0))).map(d => {
                           const first = d === addDays(today, refIsToday ? 1 : 0)
                           const lbl = d === today ? 'Hoy' : d === addDays(today, 1) ? 'Mañana' : cap(new Date(d + 'T00:00:00').toLocaleDateString('es-MX', { weekday: 'short' }).replace('.', '')) + ' ' + dayNum(d)
-                          return <button key={d} onClick={() => { moveTodayPendingTo(d); markDayClosed(refDay, true, schedNW); celebrateClose(); setDcClose(false) }} style={{ cursor: 'pointer', borderRadius: 9, padding: '8px 12px', font: '700 12px var(--font-ui)', border: first ? 'none' : '1px solid rgba(15,35,64,0.14)', background: first ? 'linear-gradient(135deg,#E7C56B,#C2933A)' : '#fff', color: first ? '#1B1305' : 'rgba(20,35,61,0.65)' }}>{lbl}</button>
+                          return <button type="button" className="cd-btn" key={d} onClick={() => { moveTodayPendingTo(d); markDayClosed(refDay, true, schedNW); celebrateClose(); setDcClose(false) }} style={{ cursor: 'pointer', borderRadius: 9, padding: '8px 12px', font: '700 12px var(--font-ui)', border: first ? 'none' : '1px solid rgba(15,35,64,0.14)', background: first ? 'linear-gradient(135deg,#E7C56B,#C2933A)' : '#fff', color: first ? '#1B1305' : 'rgba(20,35,61,0.65)' }}>{lbl}</button>
                         })}
                       </div>
-                      <div style={{ display: 'flex', gap: 16, marginTop: 12 }}>
-                        <button onClick={() => { markDayClosed(refDay, true, schedNW); celebrateClose(); setDcClose(false); setDayCloseOpen(false) }} style={{ cursor: 'pointer', border: 'none', background: 'transparent', font: '700 12.5px var(--font-ui)', color: '#2E6E6E', padding: 0 }}>No mover · solo cerrar</button>
-                        <button onClick={() => setDcClose(false)} style={{ cursor: 'pointer', border: 'none', background: 'transparent', font: '600 12.5px var(--font-ui)', color: 'rgba(20,35,61,0.5)', padding: 0 }}>Cancelar</button>
+                      <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+                        <button type="button" className="cd-btn" onClick={() => { markDayClosed(refDay, true, schedNW); celebrateClose(); setDcClose(false); setDayCloseOpen(false) }} style={{ cursor: 'pointer', border: 'none', background: 'transparent', font: '700 12.5px var(--font-ui)', color: '#2E6E6E', padding: 0 }}>No mover · solo cerrar</button>
+                        <button type="button" className="cd-btn" onClick={() => setDcClose(false)} style={{ cursor: 'pointer', border: 'none', background: 'transparent', font: '600 12.5px var(--font-ui)', color: 'rgba(20,35,61,0.5)', padding: 0 }}>Cancelar</button>
                       </div>
                     </div>
                   )}
@@ -519,8 +524,8 @@ export function useCierreDia(datos: EpicasDatos, acciones: AccionesTarea, filasT
             const minOf = (arr: EpicaProgressEntry[] | undefined, day?: string) => (arr || []).filter(x => !day || x.d === day).reduce((s, x) => s + (typeof (x as { min?: number }).min === 'number' ? (x as { min?: number }).min! : 0), 0)
             const mins = minOf(t.progressLog, refDay), total = minOf(t.progressLog)
             return (
-              <div onClick={() => setDcPeek(null)} style={{ position: 'fixed', inset: 0, zIndex: 79, background: 'rgba(10,22,42,0.55)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px 20px', overflow: 'auto' }}>
-                <div role="dialog" aria-modal="true" aria-label="Info de la actividad" onClick={ev => ev.stopPropagation()} className="ep-modal" style={{ width: '100%', maxWidth: 440, background: '#fff', borderRadius: 16, boxShadow: '0 40px 80px -30px rgba(8,18,36,.7)', overflow: 'hidden', maxHeight: 'calc(100dvh - 48px)', display: 'flex', flexDirection: 'column' }}>
+              <div {...fondo(() => setDcPeek(null))} style={{ position: 'fixed', inset: 0, zIndex: 79, background: 'rgba(10,22,42,0.55)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px 20px', overflow: 'auto' }}>
+                <div role="dialog" aria-modal="true" aria-label="Info de la actividad" data-capa="dc-vistazo" onClick={ev => ev.stopPropagation()} className="ep-modal" style={{ width: '100%', maxWidth: 440, background: '#fff', borderRadius: 16, boxShadow: '0 40px 80px -30px rgba(8,18,36,.7)', overflow: 'hidden', maxHeight: 'calc(100dvh - 48px)', display: 'flex', flexDirection: 'column' }}>
                   <div style={{ height: 4, background: e.color }} />
                   <div style={{ padding: '16px 18px', overflow: 'auto' }}>
                     <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 }}>
@@ -528,7 +533,7 @@ export function useCierreDia(datos: EpicasDatos, acciones: AccionesTarea, filasT
                         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'rgba(20,35,61,0.55)', marginBottom: 4 }}><span style={{ width: 8, height: 8, borderRadius: 99, background: e.color }} />{e.name}</div>
                         <div className="serif" style={{ fontWeight: 600, fontSize: 19, lineHeight: 1.15, color: '#10233F' }}>{t.t}</div>
                       </div>
-                      <button aria-label="Cerrar" onClick={() => setDcPeek(null)} style={{ cursor: 'pointer', border: 'none', background: 'rgba(15,35,64,0.06)', borderRadius: 9, height: 30, width: 30, color: 'rgba(20,35,61,0.55)', fontSize: 15, flexShrink: 0 }}>✕</button>
+                      <button type="button" className="cd-x" aria-label="Cerrar" onClick={() => setDcPeek(null)} style={{ cursor: 'pointer', border: 'none', background: 'rgba(15,35,64,0.06)', borderRadius: 9, height: 30, width: 30, color: 'rgba(20,35,61,0.55)', fontSize: 15, flexShrink: 0 }}>✕</button>
                     </div>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
                       <span style={{ fontSize: 10.5, fontWeight: 800, borderRadius: 99, padding: '3px 9px', background: 'rgba(15,35,64,0.06)', color: '#16365F' }}>{t.status}</span>
@@ -547,17 +552,17 @@ export function useCierreDia(datos: EpicasDatos, acciones: AccionesTarea, filasT
                       <div style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.1em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.5)', marginBottom: 6 }}>Subtareas{subs.length ? ` · ${subsDone}/${subs.length}` : ''}</div>
                       {subs.map((s, si) => (
                         <label key={s.id || si} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 2px', cursor: 'pointer' }}>
-                          <input type="checkbox" checked={!!s.done} onChange={() => toggleSubtask(e, i, si)} style={{ width: 15, height: 15, accentColor: e.color, cursor: 'pointer' }} />
+                          <input type="checkbox" className="cd-chk" checked={!!s.done} onChange={() => toggleSubtask(e, i, si)} style={{ width: 15, height: 15, accentColor: e.color, cursor: 'pointer' }} />
                           <span style={{ fontSize: 12.5, color: s.done ? 'rgba(20,35,61,0.4)' : '#16365F', textDecoration: s.done ? 'line-through' : 'none' }}>{s.t}</span>
                         </label>
                       ))}
-                      <input placeholder="+ agregar subtarea…" onKeyDown={ev => { if (ev.key === 'Enter') { const v = ev.currentTarget.value; if (v.trim()) { addSubtask(e, i, v); ev.currentTarget.value = '' } } }}
+                      <input enterKeyHint="done" aria-label="Agregar una subtarea (Enter para guardarla)" placeholder="+ agregar subtarea…  (Enter)" onKeyDown={ev => { if (ev.key === 'Enter') { const v = ev.currentTarget.value; if (v.trim()) { addSubtask(e, i, v); ev.currentTarget.value = '' } } }}
                         style={{ width: '100%', boxSizing: 'border-box', marginTop: 4, border: '1px dashed rgba(15,35,64,0.2)', borderRadius: 9, padding: '7px 10px', fontSize: 12.5, color: '#16365F', background: 'transparent', outline: 'none' }} />
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 16 }}>
-                      <button onClick={() => { setDcPeek(null); setTaskView({ eId: e.id, tid: t.id! }) }} style={{ flex: 1, cursor: 'pointer', border: 'none', borderRadius: 10, padding: '10px 12px', font: '700 12.5px var(--font-ui)', background: 'linear-gradient(135deg,#2E5A9E,#16365F)', color: '#fff' }}>Abrir completa</button>
-                      <button onClick={() => { setDcPeek(null); openTaskEdit(e.id, t.id!) }} style={{ cursor: 'pointer', border: '1px solid rgba(15,35,64,0.14)', borderRadius: 10, padding: '10px 12px', font: '700 12.5px var(--font-ui)', background: '#fff', color: '#16365F' }}>Editar</button>
-                      <label title="Cambiar el día de esta actividad" style={{ position: 'relative', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 40, height: 40, borderRadius: 10, border: '1px solid rgba(15,35,64,0.14)', background: '#fff', fontSize: 16, flexShrink: 0 }}>📅
+                      <button type="button" className="cd-btn" onClick={() => { setDcPeek(null); setTaskView({ eId: e.id, tid: t.id! }) }} style={{ flex: 1, cursor: 'pointer', border: 'none', borderRadius: 10, padding: '10px 12px', font: '700 12.5px var(--font-ui)', background: 'linear-gradient(135deg,#2E5A9E,#16365F)', color: '#fff' }}>Abrir completa</button>
+                      <button type="button" className="cd-btn" onClick={() => { setDcPeek(null); openTaskEdit(e.id, t.id!) }} style={{ cursor: 'pointer', border: '1px solid rgba(15,35,64,0.14)', borderRadius: 10, padding: '10px 12px', font: '700 12.5px var(--font-ui)', background: '#fff', color: '#16365F' }}>Editar</button>
+                      <label title="Cambiar el día de esta actividad" className="cd-fecha" style={{ position: 'relative', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 40, height: 40, borderRadius: 10, border: '1px solid rgba(15,35,64,0.14)', background: '#fff', fontSize: 16, flexShrink: 0 }}>📅
                         <input type="date" defaultValue={t.plan || refDay} aria-label="Cambiar día" onChange={ev => { const d = ev.target.value; if (d && d !== t.plan) { planTaskToDay(e, i, d, { toast: true }); setDcPeek(null) } }} style={{ position: 'absolute', inset: 0, opacity: 0, cursor: 'pointer', width: '100%', height: '100%', border: 'none', padding: 0 }} />
                       </label>
                     </div>
@@ -570,8 +575,8 @@ export function useCierreDia(datos: EpicasDatos, acciones: AccionesTarea, filasT
           {dcCompare && (() => {
             const over = cmpRows.filter(r => r.est > 0 && r.real > r.est * 1.1).length
             return (
-              <div onClick={() => setDcCompare(false)} style={{ position: 'fixed', inset: 0, zIndex: 82, background: 'rgba(10,22,42,0.55)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '30px 20px', overflow: 'auto' }}>
-                <div role="dialog" aria-modal="true" aria-label="Planeado vs trabajado" onClick={e => e.stopPropagation()} className="ep-modal" style={{ width: '100%', maxWidth: 560, background: '#fff', borderRadius: 16, boxShadow: '0 40px 80px -30px rgba(8,18,36,.7)', overflow: 'hidden' }}>
+              <div {...fondo(() => setDcCompare(false))} style={{ position: 'fixed', inset: 0, zIndex: 82, background: 'rgba(10,22,42,0.55)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '30px 20px', overflow: 'auto' }}>
+                <div role="dialog" aria-modal="true" aria-label="Planeado vs trabajado" data-capa="dc-detalle" onClick={e => e.stopPropagation()} className="ep-modal" style={{ width: '100%', maxWidth: 560, background: '#fff', borderRadius: 16, boxShadow: '0 40px 80px -30px rgba(8,18,36,.7)', overflow: 'hidden' }}>
                   <div style={{ height: 4, background: 'linear-gradient(90deg,#3E8E8E,#C2933A)' }} />
                   <div style={{ padding: '18px 20px 20px' }}>
                     <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, marginBottom: 14 }}>
@@ -579,9 +584,9 @@ export function useCierreDia(datos: EpicasDatos, acciones: AccionesTarea, filasT
                         <div style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.16em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.55)', marginBottom: 4 }}>Planeado vs trabajado</div>
                         <div className="serif" style={{ fontSize: 21, color: '#10233F', lineHeight: 1 }}>{cap(new Date(refDay + 'T00:00:00').toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' }))}</div>
                         <div style={{ marginTop: 6, fontSize: 12.5, color: 'rgba(20,35,61,0.6)' }}>Trabajaste <b style={{ color: '#2E6E6E' }}>{hmm(realTaskMin)}</b> de <b style={{ color: '#A87A2C' }}>{hmm(plannedMin)}</b> agendadas · <b>{planPct}%</b>{over > 0 ? ` · ${over} se pasaron` : ''}</div>
-                        <div style={{ marginTop: 3, fontSize: 10.5, color: 'rgba(20,35,61,0.4)' }}>“Agendado” = los bloques que pusiste en el Planificador de /tiempo.</div>
+                        <div style={{ marginTop: 3, fontSize: 10.5, color: 'rgba(20,35,61,0.4)' }}>«Agendado» = los bloques que pusiste en el Planificador de la página Tiempo.</div>
                       </div>
-                      <button aria-label="Cerrar" onClick={() => setDcCompare(false)} style={{ cursor: 'pointer', border: 'none', background: 'rgba(15,35,64,0.06)', borderRadius: 9, height: 30, width: 30, color: 'rgba(20,35,61,0.55)', fontSize: 15 }}>✕</button>
+                      <button type="button" className="cd-x" aria-label="Cerrar" onClick={() => setDcCompare(false)} style={{ cursor: 'pointer', border: 'none', background: 'rgba(15,35,64,0.06)', borderRadius: 9, height: 30, width: 30, color: 'rgba(20,35,61,0.55)', fontSize: 15 }}>✕</button>
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                       {(() => {

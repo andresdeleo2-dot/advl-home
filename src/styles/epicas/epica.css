@@ -1,0 +1,18 @@
+/* Épicas › Tarjeta de la épica (objetivos, features, iniciativas, rutinas).
+   Estilos propios de esta sección (clases .ep-* nuevas y sus ajustes de celular). Lo común sigue en globals.css. */
+
+/* Celular: botones tocables (40 px) y filas de tarea que no aprietan el título. */
+.ep-dest-btn:focus-visible, .ep-dest-ini:focus-visible, .ep-dest-dia:focus-visible, .ep-dest-mini:focus-visible, .ep-dest-link:focus-visible { outline: 2px solid #C2933A; outline-offset: 2px; }
+@media (max-width: 640px) {
+  .ep-dest-btn { min-height: 40px !important; display: inline-flex !important; align-items: center; justify-content: center; }
+  .ep-dest-link { min-height: 40px; display: inline-flex; align-items: center; }
+  .ep-dest-ini { min-height: 40px !important; min-width: 44px !important; top: 0 !important; }
+  .ep-dest-mini { height: 40px !important; width: 40px !important; }
+  .ep-dest-dia { width: 36px !important; height: 40px !important; }
+  /* La fila de tarea: título primero y a lo ancho; estado/feature/iniciativa y fechas debajo, en renglón. */
+  .ep-trow { flex-wrap: wrap !important; }
+  .ep-trow-tit { order: 1; flex: 1 1 100% !important; }
+  .ep-trow-ubic { order: 2; width: 100% !important; flex-direction: row !important; flex-wrap: wrap; }
+  .ep-trow-ubic > * { flex: 1 1 110px; min-width: 0; }
+  .ep-trow-fechas { order: 3; width: 100%; flex-direction: row !important; flex-wrap: wrap; justify-content: flex-start; align-items: center !important; gap: 8px !important; }
+}

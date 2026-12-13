@@ -1,0 +1,22 @@
+/* Épicas › Backlog.
+   Estilos propios de esta sección (clases .ep-* nuevas y sus ajustes de celular). Lo común sigue en globals.css. */
+
+#backlog .ep-bl-chk { width: 18px; height: 18px; accent-color: #10233F; }
+#backlog th:focus-visible, #backlog [data-card]:focus-visible { outline: 2px solid #C2933A; outline-offset: -2px; }
+#backlog .ep-bl-solo-m { display: none; }
+#backlog .ep-bl-mas { position: relative; }
+#backlog .ep-bl-mas::after { content: ''; position: absolute; inset: -8px; }
+
+@media (max-width: 640px) {
+  #backlog .ep-bl-vistas { order: 3; flex: 1 1 100%; }
+  #backlog .ep-bl-vistas button { flex: 1; min-height: 38px; }
+  #backlog .ep-bl-tabla { min-width: 0 !important; }
+  #backlog .ep-bl-oc { display: none !important; }
+  #backlog .ep-bl-tabla td:nth-child(2) { max-width: none !important; white-space: normal !important; }
+  #backlog .ep-bl-solo-m { display: flex !important; }
+  #backlog select, #backlog input:not([type=checkbox]), #backlog .ep-bl-tocable { min-height: 40px; font-size: 16px !important; }
+  #backlog .ep-bl-lote button { min-height: 40px; }
+  #backlog .ep-bl-lote { top: 58px !important; }
+  #backlog .ep-bl-asa { width: 44px !important; height: 44px !important; }
+  #backlog .ep-bl-mas { width: 40px !important; height: 40px !important; }
+}

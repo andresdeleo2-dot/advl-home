@@ -14,6 +14,7 @@ import { sanitizeHtml } from '@/lib/sanitize'
 import { areaDe } from '@/lib/areas'
 import { siguienteDe } from '@/lib/dia'
 import AreaIcon from '../AreaIcon'
+import { useAbierta, BotonPlegar } from './plegar'
 import FichaTablero, { InsigniaTablero } from './FichaTablero'
 import { type CSSProperties, type MouseEvent as ReactMouseEvent, Fragment, type ReactNode, useState, useCallback, useRef } from 'react'
 import { type Epica, type EpicaMilestone, type EpicaLink, type Iniciativa, type ObjetivoUnit, type EpicaTask, type EpicaFeature } from '@/lib/supabase'
@@ -99,8 +100,11 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
   const { commitQuickFeature, openTaskEdit, patchObjetivo, renderEstControl, revertYAvisa, setTaskDue, setTaskEstMin, setTaskFeature, setTaskIniciativa, setTaskPlan, setTaskStatus, setTaskTitle, setTaskUbicacion } = acciones
   const { addTaskInline, cycleDifficulty, openEdit, renderIniciativaFilterChipsInline, setPriorityVal, ubicacionDeFiltro } = filasTarea
   const { budgetOf, chipMenuRect, crearPrimerPaso, doneItems, doneMonths, editInline, editing, epicFeatureFilter, epicFilter, epicIniciativaFilter, epicObjFilter, epicSort, epicSortCmp, epicTab, faltaPasoMap, featQuickAdd, featQuickName, featureEditKey, featureOptions, featured, filteredActive, indexed, investedThisWeek, linkAltaPara, objOfTask, objSel, pasoRecien, pasoUltimo, passEpicChip, passEpicFilter, patchFeature, patchIniciativa, renderEditor, setChipMenuRect, setEpicBudgets, setEpicFeatureFilter, setEpicFilter, setEpicIniciativaFilter, setEpicObjFilter, setEpicSort, setEpicTab, setFeatQuickAdd, setFeatQuickName, setFeatureEditKey, setLinkAltaPara, setMilestonePick, setObjSel, setRoutineStat, setTaskView, setWaitEditKey, setWaitTaskPickerKey, sinPasoFeatured, sinPasoPorFeat, taskEdit, taskGroups, today } = ui
-  const [showDone, setShowDone] = useState(false)
-  const [showArchivedEpic, setShowArchivedEpic] = useState(false)   // ver archivadas dentro de la épica
+  const [showDone, alternarDone] = useAbierta('epicas.destacada.terminadas.abierta.v1', false)
+  const [showArchivedEpic, alternarArchivadas] = useAbierta('epicas.destacada.archivadas.abierta.v1', false)   // ver archivadas dentro de la épica
+  const [abTareas, alternarTareas] = useAbierta('epicas.destacada.tareas.abierta.v1')
+  const [abRutinas, alternarRutinas] = useAbierta('epicas.destacada.rutinas.abierta.v1')
+  const [abFuente, alternarFuente] = useAbierta('epicas.destacada.fuente.abierta.v1')
   const [routineWeek, setRoutineWeek] = useState<string>(() => mondayISO(todayISO())) // lunes de la semana de rutinas en vista
   const [tasksExpanded, setTasksExpanded] = useState(false)   // ver todas las tareas activas de la épica destacada
   const [ligasTodas, setLigasTodas] = useState(false)   // ver todas las ligas de la épica (se muestran 7)
@@ -784,7 +788,7 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
     const subsDone = subs.filter(s => s.done).length
     const dateLbl: CSSProperties = { font: '700 10px/1 var(--font-ui)', letterSpacing: '.06em', textTransform: 'uppercase', color: 'rgba(20,35,61,0.55)', width: 30, flexShrink: 0 }
     return (
-      <div key={t._i} data-epic-row style={{ display: 'flex', alignItems: 'flex-start', gap: 9, padding: '8px 0', borderBottom: '1px solid rgba(15,35,64,0.06)', background: dragging ? '#FFFDF8' : 'transparent', borderRadius: dragging ? 10 : 0, boxShadow: dragging ? '0 14px 26px -16px rgba(15,35,64,0.45)' : 'none', opacity: epicDrag && !dragging ? 0.6 : 1, transition: 'opacity .12s' }}>
+      <div key={t._i} data-epic-row className="ep-trow" style={{ display: 'flex', alignItems: 'flex-start', gap: 9, padding: '8px 0', borderBottom: '1px solid rgba(15,35,64,0.06)', background: dragging ? '#FFFDF8' : 'transparent', borderRadius: dragging ? 10 : 0, boxShadow: dragging ? '0 14px 26px -16px rgba(15,35,64,0.45)' : 'none', opacity: epicDrag && !dragging ? 0.6 : 1, transition: 'opacity .12s' }}>
         {/* Manija de arrastre — sólo en orden manual */}
         {epicSort === 'manual' && dragCtx && (
           <span onPointerDown={ev => onEpicGripDown(ev, t.id!)} onPointerMove={onEpicGripMove} onPointerUp={ev => onEpicGripUp(ev, dragCtx.ordered)} onPointerCancel={onEpicGripCancel}
@@ -794,13 +798,13 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
           </span>
         )}
         {/* Columna de ubicación: el estado arriba y, debajo, Feature e Iniciativa (cambiables sin abrir la tarea) */}
-        <div style={{ flexShrink: 0, marginTop: 1, width: 112, display: 'flex', flexDirection: 'column', gap: 5 }}>
+        <div className="ep-trow-ubic" style={{ flexShrink: 0, marginTop: 1, width: 112, display: 'flex', flexDirection: 'column', gap: 5 }}>
           <select value={t.status} onChange={e => setTaskStatus(featured, t._i, e.target.value)} title="Cambiar estado" style={{ width: '100%', cursor: 'pointer', border: `1px solid ${ts.c}44`, background: ts.bg, color: ts.c, borderRadius: 8, padding: '4px 6px', fontSize: 11, fontWeight: 700, outline: 'none' }}>
             {PICK_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
           </select>
           {rowUbicacion('row:' + t.id, featured, t._i, t)}
         </div>
-        <div {...clickable(() => setTaskView({ eId: featured.id, tid: t.id! }), `Ver tarea: ${t.t}`)} title="Ver tarea" style={{ minWidth: 0, flex: 1, cursor: 'pointer' }}>
+        <div {...clickable(() => setTaskView({ eId: featured.id, tid: t.id! }), `Ver tarea: ${t.t}`)} title="Ver tarea" className="ep-trow-tit" style={{ minWidth: 0, flex: 1, cursor: 'pointer' }}>
           <div style={{ fontSize: 13, fontWeight: 600, color: done ? 'rgba(20,35,61,0.4)' : '#16365F', textDecoration: done ? 'line-through' : 'none' }}>{t.t}<InsigniaTablero origen={t.origen} /></div>
           {(subs.length > 0 || typeof t.progress === 'number') && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 9, marginTop: 4 }}>
@@ -833,7 +837,7 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
         {done
           ? <span style={{ flexShrink: 0, fontSize: 11, fontWeight: 600, color: '#2E6E6E', marginTop: 2 }}>{(t.doneAt || t.due) ? '✓ ' + fmtDue(t.doneAt || t.due) : '✓'}</span>
           : (
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4, flexShrink: 0 }}>
+            <div className="ep-trow-fechas" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4, flexShrink: 0 }}>
               {/* Sin fecha, el campo es un botón discreto («+ Hacer»); con fecha (o al tocarlo) sale el selector. */}
               {(['plan', 'due'] as const).map(campo => {
                 const esPlan = campo === 'plan'
@@ -1028,8 +1032,8 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
                     <a href={u} target={linkTarget(u)} rel="noreferrer" title="Abrir el tablero principal de la épica" style={{ ...goldBtn, display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', fontSize: 11.5, borderRadius: 9, textDecoration: 'none' }}>Abrir tablero <ArrowIcon /></a>
                   )
                 })()}
-                <button onClick={() => openEdit(featured.id, true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer', border: '1px solid rgba(15,35,64,0.14)', background: '#fff', color: '#16365F', borderRadius: 9, padding: '6px 11px', fontSize: 11.5, fontWeight: 700 }}><PencilIcon /> Editar</button>
-                <button onClick={() => toggleArchive(featured)} title={featured.archived ? 'Regresarla a las épicas activas' : 'Sacarla de las épicas activas (no se borra)'} style={{ cursor: 'pointer', border: 'none', background: 'transparent', color: 'rgba(20,35,61,0.45)', padding: '6px 4px', fontSize: 11, fontWeight: 700 }}>{featured.archived ? 'Desarchivar' : 'Archivar'}</button>
+                <button onClick={() => openEdit(featured.id, true)} className="ep-dest-btn" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer', border: '1px solid rgba(15,35,64,0.14)', background: '#fff', color: '#16365F', borderRadius: 9, padding: '6px 11px', fontSize: 11.5, fontWeight: 700 }}><PencilIcon /> Editar</button>
+                <button onClick={() => toggleArchive(featured)} className="ep-dest-btn" title={featured.archived ? 'Regresarla a las épicas activas' : 'Sacarla de las épicas activas (no se borra)'} style={{ cursor: 'pointer', border: 'none', background: 'transparent', color: 'rgba(20,35,61,0.45)', padding: '6px 4px', fontSize: 11, fontWeight: 700 }}>{featured.archived ? 'Desarchivar' : 'Archivar'}</button>
               </div>
               <h1 className="serif ep-featured-title" style={{ fontWeight: 600, fontSize: 44, lineHeight: 1.02, margin: '0 0 12px', color: '#10233F' }}>{featured.name}</h1>
 
@@ -1087,8 +1091,8 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
                       </div>
                     </div>
                     <div style={{ display: 'flex', gap: 7, flexShrink: 0 }}>
-                      {sig.plan !== today && <button type="button" onClick={() => setTaskPlan(featured, fila._i, today)} title="Agendarla para hoy (aparece en tu enfoque)" style={{ cursor: 'pointer', border: 'none', borderRadius: 9, padding: '8px 13px', fontSize: 12, fontWeight: 800, color: '#1B1305', background: 'linear-gradient(135deg,#E7C56B,#C2933A)', fontFamily: 'inherit' }}>Hacer hoy</button>}
-                      <button type="button" onClick={abrir} style={{ cursor: 'pointer', border: '1px solid rgba(15,35,64,0.16)', background: '#fff', color: '#16365F', borderRadius: 9, padding: '8px 13px', fontSize: 12, fontWeight: 700, fontFamily: 'inherit' }}>Abrir</button>
+                      {sig.plan !== today && <button type="button" onClick={() => setTaskPlan(featured, fila._i, today)} title="Agendarla para hoy (aparece en tu enfoque)" className="ep-dest-btn" style={{ cursor: 'pointer', border: 'none', borderRadius: 9, padding: '8px 13px', fontSize: 12, fontWeight: 800, color: '#1B1305', background: 'linear-gradient(135deg,#E7C56B,#C2933A)', fontFamily: 'inherit' }}>Hacer hoy</button>}
+                      <button type="button" onClick={abrir} className="ep-dest-btn" style={{ cursor: 'pointer', border: '1px solid rgba(15,35,64,0.16)', background: '#fff', color: '#16365F', borderRadius: 9, padding: '8px 13px', fontSize: 12, fontWeight: 700, fontFamily: 'inherit' }}>Abrir</button>
                     </div>
                   </div>
                 )
@@ -1140,7 +1144,9 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
                         <span style={{ ...eb, whiteSpace: 'nowrap' }}>Esta semana</span>
                         <label title="Meta de horas por semana para esta épica" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10, fontWeight: 600, color: 'rgba(20,35,61,0.5)' }}>meta
-                          <input type="number" min={0} max={80} value={goalH || ''} placeholder="—" onChange={ev => setEpicBudget(featured.id, Math.max(0, Number(ev.target.value) || 0))} style={{ width: 40, border: '1px solid rgba(15,35,64,0.13)', borderRadius: 6, padding: '2px 4px', fontSize: 11, fontWeight: 700, color: '#16365F', outline: 'none', background: '#fff', textAlign: 'center' }} />h
+                          <input key={`${featured.id}:${goalH}`} type="number" inputMode="numeric" min={0} max={80} defaultValue={goalH || ''} placeholder="—" aria-label="Meta de horas por semana"
+                            onBlur={ev => { const n = Math.min(80, Math.max(0, Number(ev.target.value) || 0)); if (n !== goalH) setEpicBudget(featured.id, n) }}
+                            onKeyDown={ev => { if (ev.key === 'Enter') ev.currentTarget.blur(); if (ev.key === 'Escape') { ev.stopPropagation(); ev.currentTarget.value = goalH ? String(goalH) : ''; ev.currentTarget.blur() } }} style={{ width: 40, border: '1px solid rgba(15,35,64,0.13)', borderRadius: 6, padding: '2px 4px', fontSize: 11, fontWeight: 700, color: '#16365F', outline: 'none', background: '#fff', textAlign: 'center' }} />h
                         </label>
                       </div>
                       <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 10, marginTop: 8 }}>
@@ -1232,21 +1238,13 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
                     const fLinks = f.links || []
                     const nSinPaso = sinPasoPorFeat.get(f.id) || 0
                     return (
-                      <div key={f.id} style={{ borderRadius: 12, background: on ? hexA(fc, 0.1) : 'rgba(15,35,64,0.02)', border: on ? `1.5px solid ${fc}` : '1px solid rgba(15,35,64,0.08)', overflow: 'hidden' }}>
+                      <div key={f.id} style={{ borderRadius: 12, background: on ? hexA(fc, 0.1) : 'rgba(15,35,64,0.02)', border: on ? `1.5px solid ${fc}` : '1px solid rgba(15,35,64,0.08)', overflow: 'hidden', position: 'relative' }}>
                         <button type="button" onClick={pickFeature} title="Filtrar las tareas de abajo por este Feature"
                           style={{ width: '100%', textAlign: 'left', cursor: 'pointer', border: 'none', background: 'transparent', padding: '10px 12px 7px' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
                             <span style={{ height: 8, width: 8, borderRadius: 99, background: fc, flexShrink: 0 }} />
                             <span style={{ font: '700 11.5px var(--font-ui)', color: '#16365F', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.t}</span>
-                            {inis.length > 0 && (
-                              <span role="button" tabIndex={0} aria-expanded={iniOpen} title={iniOpen ? 'Ocultar iniciativas' : 'Ver iniciativas'}
-                                onClick={ev => { ev.stopPropagation(); setIniOpenFeatureId(iniOpen ? null : f.id) }}
-                                onKeyDown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.stopPropagation(); ev.preventDefault(); setIniOpenFeatureId(iniOpen ? null : f.id) } }}
-                                style={{ flexShrink: 0, cursor: 'pointer', fontSize: 9.5, fontWeight: 800, color: 'rgba(20,35,61,0.5)', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                                {inis.length}
-                                <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" style={{ transform: iniOpen ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }}><path d="m6 9 6 6 6-6" /></svg>
-                              </span>
-                            )}
+                            {inis.length > 0 && <span aria-hidden="true" style={{ flexShrink: 0, width: 30 }} />}
                           </div>
                           {mp?.hasMeta && (
                             <div style={{ height: 5, borderRadius: 99, background: 'rgba(15,35,64,0.08)', overflow: 'hidden', marginBottom: 6 }}>
@@ -1260,6 +1258,14 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
                             </span>
                           )}
                         </button>
+                        {inis.length > 0 && (
+                          <button type="button" aria-expanded={iniOpen} aria-label={`${iniOpen ? 'Ocultar' : 'Ver'} las ${inis.length} iniciativas de ${f.t}`} title={iniOpen ? 'Ocultar iniciativas' : 'Ver iniciativas'}
+                            onClick={() => setIniOpenFeatureId(iniOpen ? null : f.id)} className="ep-dest-ini"
+                            style={{ position: 'absolute', top: 3, right: 5, cursor: 'pointer', border: 'none', background: 'transparent', minHeight: 28, minWidth: 34, padding: '0 6px', fontSize: 10.5, fontWeight: 800, color: 'rgba(20,35,61,0.55)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 3, fontFamily: 'inherit' }}>
+                            {inis.length}
+                            <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" aria-hidden="true" style={{ transform: iniOpen ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }}><path d="m6 9 6 6 6-6" /></svg>
+                          </button>
+                        )}
                         {/* Fuera del <button>: un <a> no puede ir anidado dentro. El hueco alrededor de las pastillas también elige el feature (ellas cortan la propagación). */}
                         {(() => {
                           const irAFranja = () => setTimeout(() => document.getElementById('feature-links-strip')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 60)
@@ -1764,13 +1770,15 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <span className="ep-live" style={{ height: 8, width: 8, borderRadius: 99, background: '#3E8E8E' }} />
                     <span style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.16em', textTransform: 'uppercase', color: '#2E6E6E' }}>Fuente de datos</span>
-                    {featured.source_sync && <span style={{ marginLeft: 'auto', fontSize: 10.5, color: 'rgba(20,35,61,0.5)' }}>sync {featured.source_sync}</span>}
+                    <span style={{ flex: 1 }} />
+                    {featured.source_sync && <span style={{ fontSize: 10.5, color: 'rgba(20,35,61,0.5)' }}>sync {featured.source_sync}</span>}
+                    <BotonPlegar abierta={abFuente} onClick={() => alternarFuente()} nombre="Fuente de datos" />
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 9 }}>
+                  {abFuente && <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 9 }}>
                     <DbIcon stroke="#2E6E6E" />
                     <span style={{ fontFamily: 'ui-monospace,SFMono-Regular,Menlo,monospace', fontSize: 12.5, fontWeight: 600, color: '#16365F' }}>{featured.source_table}</span>
                     <span style={{ fontSize: 11, color: 'rgba(20,35,61,0.55)' }}>· {featured.links.length} conexiones</span>
-                  </div>
+                  </div>}
                 </div>
               )}
             </div>
@@ -1781,8 +1789,10 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
                 <span style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.2em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.55)' }}>Tareas</span>
                 <span style={{ fontSize: 11, color: 'rgba(20,35,61,0.55)' }}>{pendCount(featured)} activas · {fDone} terminadas</span>
                 <span style={{ flex: 1 }} />
-                <button onClick={() => openTaskEdit(featured.id, null, ubicacionDeFiltro(featured.id, epicFeatureFilter, epicIniciativaFilter))} style={{ cursor: 'pointer', border: '1px solid rgba(194,147,58,0.35)', background: 'rgba(194,147,58,0.10)', color: '#A87A2C', borderRadius: 8, padding: '5px 10px', fontSize: 11, fontWeight: 700 }}>+ Tarea</button>
+                <button onClick={() => openTaskEdit(featured.id, null, ubicacionDeFiltro(featured.id, epicFeatureFilter, epicIniciativaFilter))} className="ep-dest-btn" style={{ cursor: 'pointer', border: '1px solid rgba(194,147,58,0.35)', background: 'rgba(194,147,58,0.10)', color: '#A87A2C', borderRadius: 8, padding: '5px 10px', fontSize: 11, fontWeight: 700 }}>+ Tarea</button>
+                <BotonPlegar abierta={abTareas} onClick={() => alternarTareas()} nombre="Tareas" controla="epica-tareas-cuerpo" />
               </div>
+              {abTareas && (<div id="epica-tareas-cuerpo">
 
               {pendCount(featured) > 0 && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 11, flexWrap: 'wrap' }}>
@@ -1928,12 +1938,13 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
                     <span style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.2em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.55)' }}>Rutinas</span>
                     <span style={{ flex: 1 }} />
                     <div style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
-                      <button onClick={() => setRoutineWeek(w => addDays(w, -7))} aria-label="Semana anterior" title="Semana anterior" style={weekArrow}>‹</button>
+                      <button onClick={() => setRoutineWeek(w => addDays(w, -7))} aria-label="Semana anterior" title="Semana anterior" className="ep-dest-mini" style={weekArrow}>‹</button>
                       <button onClick={() => setRoutineWeek(curMon)} title={isCurWeek ? 'Semana actual' : 'Volver a esta semana'} style={{ cursor: 'pointer', borderRadius: 99, padding: '4px 10px', font: '700 10.5px var(--font-ui)', whiteSpace: 'nowrap', border: isCurWeek ? '1px solid rgba(194,147,58,0.5)' : '1px solid rgba(15,35,64,0.12)', background: isCurWeek ? 'rgba(194,147,58,0.10)' : '#fff', color: isCurWeek ? '#A87A2C' : 'rgba(20,35,61,0.6)' }}>{isCurWeek ? 'Esta semana' : weekRangeLabel(routineWeek)}</button>
-                      <button onClick={() => setRoutineWeek(w => addDays(w, 7))} aria-label="Semana siguiente" title="Semana siguiente" style={weekArrow}>›</button>
+                      <button onClick={() => setRoutineWeek(w => addDays(w, 7))} aria-label="Semana siguiente" title="Semana siguiente" className="ep-dest-mini" style={weekArrow}>›</button>
                     </div>
+                    <BotonPlegar abierta={abRutinas} onClick={() => alternarRutinas()} nombre="Rutinas" />
                   </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                  {abRutinas && <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
                     {featured.routines.map((r, ri) => {
                       const wk = getRoutineWeek(r, routineWeek)
                       const n = wk.filter(Boolean).length
@@ -1946,7 +1957,7 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
                           </button>
                           <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
                             {wk.map((on, di) => (
-                              <button key={di} onClick={() => toggleRoutineDay(featured, ri, di)} aria-pressed={on} title={`${DAYNAMES[di]} ${dayNum(addDays(routineWeek, di))}`}
+                              <button key={di} onClick={() => toggleRoutineDay(featured, ri, di)} aria-pressed={on} aria-label={`${r.t}: ${DAYNAMES[di]} ${dayNum(addDays(routineWeek, di))}`} title={`${DAYNAMES[di]} ${dayNum(addDays(routineWeek, di))}`} className="ep-dest-dia"
                                 style={{ width: 28, height: 28, borderRadius: 8, cursor: 'pointer', padding: 0, border: di === todayIdx ? '1.5px solid rgba(194,147,58,0.8)' : '1px solid transparent', background: on ? featured.color : 'rgba(15,35,64,0.06)', color: on ? '#fff' : 'rgba(20,35,61,0.45)', font: '700 10.5px/1 var(--font-ui)' }}>{DAYS[di]}</button>
                             ))}
                           </div>
@@ -1954,7 +1965,7 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
                         </div>
                       )
                     })}
-                  </div>
+                  </div>}
                 </div>
                 )
               })()}
@@ -1962,12 +1973,12 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
               {/* TERMINADAS — colapsable, por mes */}
               {doneItems.length > 0 && (
                 <div style={{ marginTop: 6 }}>
-                  <button onClick={() => setShowDone(v => !v)} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', border: '1px solid rgba(15,35,64,0.08)', background: '#fff', borderRadius: 10, padding: '9px 12px', fontSize: 10.5, fontWeight: 800, letterSpacing: '.06em', color: '#2E6E6E', textTransform: 'uppercase' }}>
+                  <div style={{ width: '100%', boxSizing: 'border-box', display: 'flex', alignItems: 'center', gap: 8, border: '1px solid rgba(15,35,64,0.08)', background: '#fff', borderRadius: 10, padding: '9px 12px', fontSize: 10.5, fontWeight: 800, letterSpacing: '.06em', color: '#2E6E6E', textTransform: 'uppercase' }}>
                     <span style={{ height: 7, width: 7, borderRadius: 99, background: '#2E6E6E' }} />
                     Terminadas <span style={{ color: 'rgba(20,35,61,0.55)' }}>{doneItems.length}</span>
                     <span style={{ flex: 1 }} />
-                    <span style={{ fontSize: 12, color: 'rgba(20,35,61,0.55)', transform: showDone ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }}>▾</span>
-                  </button>
+                    <BotonPlegar abierta={showDone} onClick={() => alternarDone()} nombre="Terminadas" />
+                  </div>
                   {showDone && (
                     <div style={{ marginTop: 8 }}>
                       {doneMonths.map(mg => (
@@ -1986,12 +1997,12 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
               {/* ARCHIVADAS — colapsable: las tareas archivadas de esta épica siguen visibles aquí */}
               {archivedItems.length > 0 && (
                 <div style={{ marginTop: 6 }}>
-                  <button onClick={() => setShowArchivedEpic(v => !v)} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', border: '1px solid rgba(15,35,64,0.08)', background: '#fff', borderRadius: 10, padding: '9px 12px', fontSize: 10.5, fontWeight: 800, letterSpacing: '.06em', color: 'rgba(20,35,61,0.55)', textTransform: 'uppercase' }}>
+                  <div style={{ width: '100%', boxSizing: 'border-box', display: 'flex', alignItems: 'center', gap: 8, border: '1px solid rgba(15,35,64,0.08)', background: '#fff', borderRadius: 10, padding: '9px 12px', fontSize: 10.5, fontWeight: 800, letterSpacing: '.06em', color: 'rgba(20,35,61,0.55)', textTransform: 'uppercase' }}>
                     <span style={{ height: 7, width: 7, borderRadius: 99, background: 'rgba(20,35,61,0.4)' }} />
                     🗄 Archivadas <span style={{ color: 'rgba(20,35,61,0.5)' }}>{archivedItems.length}</span>
                     <span style={{ flex: 1 }} />
-                    <span style={{ fontSize: 12, color: 'rgba(20,35,61,0.55)', transform: showArchivedEpic ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }}>▾</span>
-                  </button>
+                    <BotonPlegar abierta={showArchivedEpic} onClick={() => alternarArchivadas()} nombre="Archivadas" />
+                  </div>
                   {showArchivedEpic && (
                     <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column' }}>
                       {archivedItems.map(t => renderTaskRow(t))}
@@ -1999,6 +2010,7 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
                   )}
                 </div>
               )}
+              </div>)}
             </div>
           </div>
           )}

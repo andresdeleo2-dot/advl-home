@@ -4,6 +4,7 @@ import { useEffect, useState, type CSSProperties, type FormEvent, type KeyboardE
 import type { EpicaLink } from '@/lib/supabase'
 import { getFaviconUrl } from '@/lib/utils'
 import { MAX_FEATURE_LINKS } from '@/lib/features'
+import { useAbierta, BotonPlegar } from './plegar'
 import { LINK_TYPES, hexA, isObsidianUrl, linkTarget, obsidianNota, obsidianPista, safeUrl, typeColor } from './core'
 
 /* Links por Feature (dashboards, hojas, carpetas…): pastillas compactas para las tarjetas y
@@ -308,9 +309,10 @@ export function FeatureLinksStrip({ featureName, color, links, onAdd, onEdit, on
 }) {
   const [editMode, setEditMode] = useState(false)
   const [form, setForm] = useState<FormState>(null)
+  const [abierta, alternar] = useAbierta('epicas.featurelinks.abierta.v1')
   const n = links.length
   useEffect(() => { if (n === 0) setEditMode(false) }, [n])
-  useEffect(() => { if (abrirAlta) { setEditMode(false); setForm({ mode: 'add' }); onAltaAbierta?.() } }, [abrirAlta, onAltaAbierta])
+  useEffect(() => { if (abrirAlta) { alternar(true); setEditMode(false); setForm({ mode: 'add' }); onAltaAbierta?.() } }, [abrirAlta, onAltaAbierta, alternar])
   const editIdx = form?.mode === 'edit' ? links.findIndex(x => sameLink(x, form.link)) : -1
   useEffect(() => { if (form?.mode === 'edit' && editIdx < 0) setForm(null) }, [form, editIdx])
   const full = n >= MAX_FEATURE_LINKS
@@ -330,8 +332,9 @@ export function FeatureLinksStrip({ featureName, color, links, onAdd, onEdit, on
           <span style={{ flex: 1, minWidth: 0, font: '700 9.5px/1.2 var(--font-ui)', letterSpacing: '.12em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.5)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             Links · <span style={{ color: NAVY2 }}>{featureName}</span>
           </span>
+          <BotonPlegar abierta={abierta} onClick={() => alternar()} nombre="Links del feature" />
         </div>
-        {form ? <div className="fl-cards" style={{ display: 'flex' }}>{addForm}</div> : (
+        {!abierta ? null : form ? <div className="fl-cards" style={{ display: 'flex' }}>{addForm}</div> : (
           <button type="button" className="fl-add" onClick={() => setForm({ mode: 'add' })}
             style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 8, maxWidth: '100%', minHeight: 44, padding: '9px 15px', borderRadius: 10, border: '1.5px dashed rgba(194,147,58,0.6)', background: 'rgba(194,147,58,0.07)', color: GOLD_D, font: '700 12.5px/1.2 var(--font-ui)' }}>
             <span aria-hidden style={{ fontSize: 15, lineHeight: 1 }}>🔗</span>
@@ -355,8 +358,9 @@ export function FeatureLinksStrip({ featureName, color, links, onAdd, onEdit, on
           style={{ cursor: 'pointer', flexShrink: 0, border: 'none', background: editMode ? 'rgba(194,147,58,0.12)' : 'transparent', borderRadius: 8, padding: '5px 9px', font: '700 11.5px/1 var(--font-ui)', color: editMode ? NAVY2 : GOLD_D }}>
           {editMode ? 'Listo' : 'Editar'}
         </button>
+        <BotonPlegar abierta={abierta} onClick={() => alternar()} nombre="Links del feature" />
       </div>
-      <div className={`fl-cards${editMode ? ' fl-cards--edit' : ''}`} style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+      {abierta && <div className={`fl-cards${editMode ? ' fl-cards--edit' : ''}`} style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
         {links.map((l, i) => i === editIdx
           ? <LinkForm key={`edit-${l.url}`} initial={l} taken={urlsExcept(i)} onCancel={() => setForm(null)}
               onSubmit={next => { onEdit(l, next); setForm(null) }} />
@@ -369,7 +373,7 @@ export function FeatureLinksStrip({ featureName, color, links, onAdd, onEdit, on
             <span aria-hidden style={{ fontSize: 15, lineHeight: 1 }}>+</span> Agregar link
           </button>
         )}
-      </div>
+      </div>}
     </section>
   )
 }

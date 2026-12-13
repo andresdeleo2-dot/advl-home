@@ -2,7 +2,7 @@
 
 import { type Dif, type PersonaOpt, ARCHIVED, clone, loadPrefs, Prefs, PREFS_KEY, PLAN_MODES, todayISO } from './core'
 import { readWaitSince } from '@/lib/waiting'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Dispatch, RefObject, SetStateAction } from 'react'
 import type { EpicasDatos } from './useEpicas'
 import type { SortSpec } from './orden'
@@ -102,7 +102,11 @@ export function useEfectosCarga(datos: EpicasDatos, ui: UiEfectosCarga) {
     if (eId && tid) {
       setTaskView({ eId, tid })
       setFeaturedId(eId)
-      window.history.replaceState(null, '', window.location.pathname)
+      // Sólo se quita la tarea (para que recargar no la vuelva a abrir); vista, día y épica se quedan
+      // para que el efecto de la URL de abajo los respete. Antes se borraba todo el query string.
+      p.delete('t')
+      const qs = p.toString()
+      window.history.replaceState(null, '', window.location.pathname + (qs ? `?${qs}` : ''))
     }
   }, [])
   useEffect(() => { setWaitSince(readWaitSince()) }, [])   // carga "esperando desde" tras montar (evita desajuste de hidratación)
@@ -149,7 +153,10 @@ export function useEfectosCarga(datos: EpicasDatos, ui: UiEfectosCarga) {
   useEffect(() => { try { const v = localStorage.getItem('epicas.board.orden.v1'); if (v === 'roadmap' || v === 'prioridad') setBoardSort(v) } catch { /* noop */ } }, [])
   // Preferencias de vista: se aplican DESPUÉS de montar (leer localStorage en el
   // initializer de useState provocaría un desajuste de hidratación con el SSR).
-  const prefsReady = useRef(false)
+  // Estado (no ref): así el guardado corre hasta el SIGUIENTE pintado, ya con lo leído. Con un ref, el guardado
+  // corría en el mismo montaje con los valores por omisión y pisaba lo guardado (en desarrollo, con el doble
+  // montaje de React, las preferencias se perdían de verdad).
+  const [prefsReady, setPrefsReady] = useState(false)
   useEffect(() => {
     if (ficha) return   // sin preferencias de vista: ni se leen ni se guardan (prefsReady queda en false)
     const p = loadPrefs()
@@ -170,10 +177,10 @@ export function useEfectosCarga(datos: EpicasDatos, ui: UiEfectosCarga) {
     // La épica destacada se restaura tal cual: loadEpics conserva el valor previo
     // si el id sigue existiendo, y si no cae en la primera de la lista.
     if (p.featuredId) setFeaturedId(p.featuredId)
-    prefsReady.current = true
+    setPrefsReady(true)
   }, [])
   useEffect(() => {
-    if (!prefsReady.current) return
+    if (!prefsReady) return
     const prefs: Prefs = {
       sortBy, compact, showRowKpi, estadoFilter, catFilter, planSort, planFilter, planMode,
       weekEpica, weekDif, routinesOpen, boardHideDone, dayView, boardView, epicView, dayCapacity,
@@ -184,8 +191,11 @@ export function useEfectosCarga(datos: EpicasDatos, ui: UiEfectosCarga) {
   }, [sortBy, compact, showRowKpi, estadoFilter, catFilter, planSort, planFilter, planMode,
       weekEpica, weekDif, routinesOpen, boardHideDone, dayView, boardView, epicView, dayCapacity,
       epicSort, epicFilter, backlogOpen, backlogSort, backlogDone, backlogView,
-      backlogFEpica, backlogFStatus, backlogFPrio, featuredId, vistaOpen])
-  const urlReady = useRef(false)
+      backlogFEpica, backlogFStatus, backlogFPrio, featuredId, vistaOpen, prefsReady])
+  // Igual que prefsReady: la URL se reescribe hasta el pintado que ya trae lo leído de ella. Con un ref, en el
+  // mismo montaje se escribía la dirección con los valores por omisión (otra épica, sin ?ep=); con el doble
+  // montaje de React esa dirección pisada se volvía a leer y la liga a una épica abría otra.
+  const [urlReady, setUrlReady] = useState(false)
   useEffect(() => {
     if (ficha) return   // la URL es del Roadmap: este componente no la lee ni la reescribe (urlReady queda en false)
     const applyFromUrl = () => {
@@ -226,12 +236,12 @@ export function useEfectosCarga(datos: EpicasDatos, ui: UiEfectosCarga) {
       }
     }
     applyFromUrl()
-    urlReady.current = true
+    setUrlReady(true)
     window.addEventListener('popstate', applyFromUrl)
     return () => window.removeEventListener('popstate', applyFromUrl)
   }, [])
   useEffect(() => {
-    if (!urlReady.current) return
+    if (!urlReady) return
     const q = new URLSearchParams()
     q.set('v', planMode)
     q.set('d', viewDate)
@@ -250,7 +260,7 @@ export function useEfectosCarga(datos: EpicasDatos, ui: UiEfectosCarga) {
     }
     const next = `${window.location.pathname}?${q.toString()}`
     if (next !== window.location.pathname + window.location.search) window.history.replaceState(null, '', next)
-  }, [planMode, viewDate, featuredId, planFilter, weekEpica, weekDif, epicTab, objSel])
+  }, [planMode, viewDate, featuredId, planFilter, weekEpica, weekDif, epicTab, objSel, urlReady])
   // El día se recalcula solo: una pestaña abierta pasada la medianoche seguía
   // mostrando "Hoy" del día anterior y no recalculaba las arrastradas.
   useEffect(() => {

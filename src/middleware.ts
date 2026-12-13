@@ -8,6 +8,14 @@ const CUENTAS_CON_ACCESO = ['andresdeleo2@gmail.com', 'andres@a-dvl.com']
 
 // Protege toda la página y la API con Supabase Auth (mismo patrón que dashboard-finanzas).
 export async function middleware(request: NextRequest) {
+  // Vista de solo lectura (SOLO_LECTURA=1; nunca en producción): para ver la app en la Mac con los datos
+  // reales sin poder cambiarlos. Se rechaza todo lo que no sea leer, y los avisos push (que salen con GET).
+  if (process.env.SOLO_LECTURA === '1' && process.env.NODE_ENV !== 'production') {
+    const soloLee = ['GET', 'HEAD', 'OPTIONS'].includes(request.method)
+    if (!soloLee || request.nextUrl.pathname.startsWith('/api/push/')) {
+      return NextResponse.json({ ok: false, error: 'solo lectura' }, { status: 403 })
+    }
+  }
   // Cron de recordatorios push: lo llama Vercel Cron (o un cron externo) SIN sesión de usuario, así
   // que se autentica con CRON_SECRET en vez de con Supabase Auth. Tiene que resolverse ANTES del
   // gate de abajo — si no, cualquier petición sin cookie de sesión cae en el 401 de "no autorizado"

@@ -1,0 +1,25 @@
+/* Épicas › Tus frentes, elegir épica, todas las épicas, índice y encabezado.
+   Estilos propios de esta sección (clases .ep-* nuevas y sus ajustes de celular). Lo común sigue en globals.css. */
+
+/* Celular: botones y chips de esta parte, tocables con el dedo (40 px o más). */
+@media (max-width: 640px) {
+  .ep-tap { min-height: 40px !important; }
+  .ep-tap.ep-tap-ancho { min-width: 40px; }
+  input.ep-tap[type="date"] { min-height: 40px !important; }
+  /* Encabezado: el segundo renglón (Widgets, Especiales, Bóveda, Buscar) cabe en uno solo en vez de partirse en dos. */
+  header.band .hdr-fila2 { gap: 5px !important; flex-wrap: nowrap !important; }
+  header.band .hdr-fila2 > * { min-width: 0; }
+  header.band .hdr-fila2 button { padding-left: 7px !important; padding-right: 7px !important; gap: 5px !important; min-height: 40px; font-size: 11.5px !important; }
+  header.band .hdr-fila2 button svg:last-child:not(:first-child) { display: none; }
+  /* «Tus frentes»: el título y los botones en un solo renglón. */
+  .ep-frentes-cab { flex-wrap: nowrap !important; align-items: flex-start !important; }
+  /* El botón de plegar de Accesos rápidos y el de las secciones, con zona tocable de 40 px sin cambiar cómo se ven. */
+  .favstrip-wrap .ep-plegar, .ep-plegar { min-width: 40px; min-height: 40px; }
+  /* «Todas las épicas»: el botón de plegar arriba a la derecha del título (si no, quedaba solo en su propio renglón). */
+  .ep-todas-cab { position: relative; padding-right: 48px; }
+  .ep-todas-plegar { position: absolute; top: -13px; right: 0; }
+}
+/* Foco visible en lo de esta parte (teclado). */
+.ep-frente:focus-visible, .ep-frente-mini:focus-visible, .ep-plegar:focus-visible, .favstrip-wrap button:focus-visible, th[tabindex="0"]:focus-visible {
+  outline: 2px solid #C2933A; outline-offset: 2px;
+}

@@ -1,0 +1,26 @@
+/* Épicas › Ajuste, Semana, 3 semanas y Resumen.
+   Estilos propios de esta sección (clases .ep-* nuevas y sus ajustes de celular). Lo común sigue en globals.css. */
+
+/* Foco visible en los botones de las vistas de semana */
+.ep-aj-chip button:focus-visible, .ep-sem-col button:focus-visible, .ep-tocar:focus-visible { outline: 2px solid #A87A2C; outline-offset: 1px; }
+
+@media (max-width: 700px) {
+  /* Zona de toque de 40 px sin agrandar el botón: un área invisible alrededor */
+  .ep-tocar { position: relative !important; }
+  .ep-tocar::after { content: ''; position: absolute; inset: -12px; }
+
+  /* Ajuste: cada día es un bloque apilado (nombre arriba, tareas abajo) y las tareas caben en el ancho */
+  .ep-aj-lane { flex-direction: column !important; gap: 0 !important; }
+  .ep-aj-dia { flex: none !important; width: auto !important; flex-direction: row !important; flex-wrap: wrap; align-items: center; gap: 8px !important; border-right: none !important; border-bottom: 1px solid rgba(15,35,64,0.06); padding: 9px 12px !important; }
+  .ep-aj-cuerpo { padding: 9px 10px !important; flex-direction: column; align-items: stretch !important; }
+  .ep-aj-chip, .ep-aj-chip-in { max-width: 100% !important; width: 100%; box-sizing: border-box; }
+  .ep-aj-chip-in { min-width: 0; }
+  .ep-aj-tit { flex: 1 1 auto; max-width: none !important; }
+  .ep-sem-nota { display: none; }
+
+  /* Semana: columnas de casi todo el ancho que se deslizan; las tarjetas ya no bloquean el deslizar con el dedo
+     (en el celular se reprograma con el botón 📅) */
+  .ep-sem-tablero { scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+  .ep-sem-col { flex: 0 0 82vw !important; max-width: 82vw !important; scroll-snap-align: start; }
+  .ep-sem-tablero [style*="touch-action: none"], .ep-aj-lane [style*="touch-action: none"], .ep-aj-chip [style*="touch-action: none"] { touch-action: pan-x pan-y !important; }
+}

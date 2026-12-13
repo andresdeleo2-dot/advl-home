@@ -15,22 +15,32 @@ const PARTES = [
 
 export default function IndiceEpicas({ epica }: { epica?: { name: string; color: string } | null }) {
   const [activa, setActiva] = useState<string>(PARTES[0].id)
+  // Partes que hoy existen en la página (el Backlog, por ejemplo, no está en todas las vistas): un botón sin destino no se muestra.
+  const [presentes, setPresentes] = useState<string>(PARTES.map(p => p.id).join())
   useEffect(() => {
     let raf = 0
     const medir = () => {
       raf = 0
       let cur: string = PARTES[0].id
+      let ultima: string = PARTES[0].id
+      const hay: string[] = []
       for (const p of PARTES) {
         const el = document.getElementById(p.id)
-        if (el && el.getBoundingClientRect().top <= 160) cur = p.id
+        if (!el) continue
+        hay.push(p.id); ultima = p.id
+        if (el.getBoundingClientRect().top <= 160) cur = p.id
       }
+      // Al final de la página, la última parte (corta) nunca llega arriba: se marca igual.
+      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 6) cur = ultima
       setActiva(cur)
+      setPresentes(hay.join())
     }
     const alMover = () => { if (!raf) raf = requestAnimationFrame(medir) }
     medir()
     window.addEventListener('scroll', alMover, { passive: true })
     window.addEventListener('resize', alMover)
-    return () => { window.removeEventListener('scroll', alMover); window.removeEventListener('resize', alMover); if (raf) cancelAnimationFrame(raf) }
+    const reloj = window.setInterval(alMover, 1500)   // la página cambia sin desplazarse (carga, vistas, secciones plegadas)
+    return () => { window.clearInterval(reloj); window.removeEventListener('scroll', alMover); window.removeEventListener('resize', alMover); if (raf) cancelAnimationFrame(raf) }
   }, [])
   // Sólo mueve la pastilla (scrollLeft), nunca la página.
   const caja = useRef<HTMLElement>(null)
@@ -43,7 +53,7 @@ export default function IndiceEpicas({ epica }: { epica?: { name: string; color:
   const ir = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   return (
     <nav ref={caja} aria-label="Partes de la página" className="ep-indice">
-      {PARTES.map(p => {
+      {PARTES.filter(p => presentes.split(',').includes(p.id)).map(p => {
         const on = activa === p.id
         const esEpica = p.id === 'epica-destacada'
         if (esEpica && !epica) return null

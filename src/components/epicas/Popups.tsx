@@ -6,8 +6,9 @@ import { norm, daysUntil, dueTone, fmtDue, dateLabel, relShort, ARCHIVED, taskSt
 import { planKey } from './planDia'
 import { sanitizeHtml } from '@/lib/sanitize'
 import { type Epica, type EpicaTask, type EpicaMilestone, type EpicaFeature } from '@/lib/supabase'
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect, useId, type ReactNode, type MouseEvent as ReactMouseEvent } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
+import { useAbierta, BotonPlegar } from './plegar'
 import type { EpicasDatos } from './useEpicas'
 import type { AccionesTarea } from './useAccionesTarea'
 import type { useFilasTarea } from './FilasTarea'
@@ -15,6 +16,64 @@ import type { useFocoEpicas } from './useFocoEpicas'
 /* ─── Popups de Épicas: elegir épica, mover tareas, objetivo, día del burndown, vistazo, triage, objetivos, diario y rutina (paso 4.8 del plan) ───
    Salió de EpicasDashboard.tsx el 2026-12-03 tal cual (paso 4 de docs/plan-partir-epicas.md).
    Recibe datos, acciones, filasTarea y el estado de pantalla que lee o cambia (ui); el estado que sólo usa esta pieza vive aquí. */
+
+/* ─── Piezas comunes de las hojas y popups (Cierre del día, Revisión semanal y los de aquí) ─── */
+
+let bajoEnFondo = false
+/** Props del fondo oscuro de un popup. Cierra sólo si el clic EMPEZÓ y TERMINÓ en el fondo: antes, seleccionar texto
+ *  en un campo y soltar el ratón fuera de la hoja la cerraba. */
+export const fondo = (cerrar: () => void) => ({
+  onMouseDown: (e: ReactMouseEvent) => { bajoEnFondo = e.target === e.currentTarget },
+  onClick: (e: ReactMouseEvent) => { const ok = bajoEnFondo && e.target === e.currentTarget; bajoEnFondo = false; if (ok) cerrar() },
+})
+
+const FOCALES = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'
+/** Una capa que se abre ENCIMA de otra hoja (vistazo de tarea, detalle): el foco entra al abrir, Tab no se sale de ella
+ *  y, al cerrar, el foco regresa a donde estaba. `clave` = valor de su `data-capa`; null = cerrada. */
+export function useFocoCapa(clave: string | null) {
+  useEffect(() => {
+    if (!clave) return
+    const panel = document.querySelector<HTMLElement>(`[data-capa="${clave}"]`)
+    if (!panel) return
+    const previo = document.activeElement as HTMLElement | null
+    const focales = () => Array.from(panel.querySelectorAll<HTMLElement>(FOCALES)).filter(el => el.offsetParent !== null)
+    focales()[0]?.focus({ preventScroll: true })
+    const onTab = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Tab') return
+      const f = focales(); if (!f.length) return
+      const a = f[0], z = f[f.length - 1]
+      if (ev.shiftKey && document.activeElement === a) { ev.preventDefault(); z.focus({ preventScroll: true }) }
+      else if (!ev.shiftKey && document.activeElement === z) { ev.preventDefault(); a.focus({ preventScroll: true }) }
+    }
+    panel.addEventListener('keydown', onTab)
+    return () => {
+      panel.removeEventListener('keydown', onTab)
+      if (previo && previo !== document.body && document.contains(previo)) previo.focus({ preventScroll: true })
+    }
+  }, [clave])
+}
+
+/** Sección con título de una hoja: lleva arriba a la derecha el botón de plegar (igual que las de la página) y el navegador
+ *  recuerda cómo quedó (`epicas.<id>.abierta.v1`). `extra` se ve siempre (conteos); `extraAbierta` sólo con la sección abierta (acciones). */
+export function SeccionPlegable({ id, nombre, titulo, extra, extraAbierta, children, estiloTitulo, margen = 6 }: {
+  id: string; nombre: string; titulo: ReactNode; extra?: ReactNode; extraAbierta?: ReactNode; children: ReactNode
+  estiloTitulo?: React.CSSProperties; margen?: number
+}) {
+  const [abierta, alternar] = useAbierta(`epicas.${id}.abierta.v1`)
+  const cuerpo = useId()
+  return (
+    <div>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: abierta ? margen : 0 }}>
+        <span style={{ font: '700 10px/1.2 var(--font-ui)', letterSpacing: '.12em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.5)', minWidth: 0, ...estiloTitulo }}>{titulo}</span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+          {extra}{abierta && extraAbierta}
+          <BotonPlegar abierta={abierta} onClick={() => alternar()} nombre={nombre} controla={cuerpo} />
+        </span>
+      </div>
+      {abierta && <div id={cuerpo}>{children}</div>}
+    </div>
+  )
+}
 
 export type UiPopups = {
   activeEpics: Epica[]
@@ -85,7 +144,7 @@ export function usePopups(datos: EpicasDatos, acciones: AccionesTarea, filasTare
       const on = inPlan(x); const dt = dueTone(x.t.due, false)
       const otherDay = !!x.t.plan && x.t.plan !== viewDate
       return (
-        <button key={planKey(x.e.id, x.t)} onClick={ev => { if (ev.detail > 1) return; on ? removeFromPlan(x.e, x.i, false) : planTaskToDay(x.e, x.i, viewDate) }} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 11, textAlign: 'left', padding: '10px 11px', borderRadius: 10, cursor: 'pointer', border: on ? '1px solid rgba(194,147,58,0.35)' : '1px solid transparent', background: on ? 'rgba(194,147,58,0.08)' : 'transparent', borderLeft: on ? '2px solid #C2933A' : '2px solid transparent' }}>
+        <button type="button" className="cd-fila" aria-pressed={on} key={planKey(x.e.id, x.t)} onClick={ev => { if (ev.detail > 1) return; on ? removeFromPlan(x.e, x.i, false) : planTaskToDay(x.e, x.i, viewDate) }} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 11, textAlign: 'left', padding: '10px 11px', borderRadius: 10, cursor: 'pointer', border: on ? '1px solid rgba(194,147,58,0.35)' : '1px solid transparent', background: on ? 'rgba(194,147,58,0.08)' : 'transparent', borderLeft: on ? '2px solid #C2933A' : '2px solid transparent' }}>
           <span style={{ flexShrink: 0, height: 20, width: 20, borderRadius: 99, border: on ? 'none' : '1.5px solid rgba(15,35,64,0.25)', background: on ? '#C2933A' : '#fff', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{on && <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M20 6 9 17l-5-5" /></svg>}</span>
           <span style={{ flex: 1, minWidth: 0 }}>
             <span style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#16365F', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{x.t.t}</span>
@@ -100,7 +159,7 @@ export function usePopups(datos: EpicasDatos, acciones: AccionesTarea, filasTare
       )
     }
     return (
-      <div onClick={() => setPickerOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 75, background: 'rgba(10,22,42,0.5)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '40px 20px', overflow: 'auto' }}>
+      <div {...fondo(() => setPickerOpen(false))} style={{ position: 'fixed', inset: 0, zIndex: 75, background: 'rgba(10,22,42,0.5)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '40px 20px', overflow: 'auto' }}>
         <div role="dialog" aria-modal="true" aria-label="Buscar tarea" onClick={e => e.stopPropagation()} className="ep-modal" style={{ width: '100%', maxWidth: 520, background: '#fff', borderRadius: 18, boxShadow: '0 40px 80px -30px rgba(8,18,36,.7)', overflow: 'hidden' }}>
           <div style={{ height: 4, background: 'linear-gradient(90deg,#E7C56B,#C2933A)' }} />
           <div style={{ padding: '18px 22px 12px' }}>
@@ -111,15 +170,15 @@ export function usePopups(datos: EpicasDatos, acciones: AccionesTarea, filasTare
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <span style={{ fontSize: 11.5, fontWeight: 700, color: '#A87A2C', whiteSpace: 'nowrap' }}>{planTotal} en el plan</span>
-                <button aria-label="Cerrar buscador" onClick={() => setPickerOpen(false)} style={{ cursor: 'pointer', border: 'none', background: 'rgba(15,35,64,0.06)', borderRadius: 9, height: 32, width: 32, color: 'rgba(20,35,61,0.55)', fontSize: 16 }}>✕</button>
+                <button type="button" className="cd-x" aria-label="Cerrar buscador" onClick={() => setPickerOpen(false)} style={{ cursor: 'pointer', border: 'none', background: 'rgba(15,35,64,0.06)', borderRadius: 9, height: 32, width: 32, color: 'rgba(20,35,61,0.55)', fontSize: 16 }}>✕</button>
               </div>
             </div>
-            <input autoFocus value={pickerQ} onChange={e => setPickerQ(e.target.value)} placeholder="Buscar tarea o épica…" style={{ width: '100%', boxSizing: 'border-box', marginTop: 12, border: '1px solid rgba(15,35,64,0.15)', borderRadius: 10, padding: '10px 12px', fontSize: 16, color: '#14233D', background: '#fff', outline: 'none' }} />
+            <input autoFocus aria-label="Buscar tarea o épica" value={pickerQ} onChange={e => setPickerQ(e.target.value)} placeholder="Buscar tarea o épica…" style={{ width: '100%', boxSizing: 'border-box', marginTop: 12, border: '1px solid rgba(15,35,64,0.15)', borderRadius: 10, padding: '10px 12px', fontSize: 16, color: '#14233D', background: '#fff', outline: 'none' }} />
             <div style={{ display: 'flex', gap: 7, overflowX: 'auto', paddingBottom: 2, marginTop: 10 }}>
-              <button onClick={() => setPickerEpica('todas')} style={{ flexShrink: 0, cursor: 'pointer', borderRadius: 99, padding: '6px 11px', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap', border: pickerEpica === 'todas' ? '1px solid #10233F' : '1px solid rgba(15,35,64,0.12)', background: pickerEpica === 'todas' ? '#10233F' : '#fff', color: pickerEpica === 'todas' ? '#fff' : 'rgba(20,35,61,0.6)' }}>Todas</button>
+              <button type="button" className="cd-btn" aria-pressed={pickerEpica === 'todas'} onClick={() => setPickerEpica('todas')} style={{ flexShrink: 0, cursor: 'pointer', borderRadius: 99, padding: '6px 11px', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap', border: pickerEpica === 'todas' ? '1px solid #10233F' : '1px solid rgba(15,35,64,0.12)', background: pickerEpica === 'todas' ? '#10233F' : '#fff', color: pickerEpica === 'todas' ? '#fff' : 'rgba(20,35,61,0.6)' }}>Todas</button>
               {activeEpics.map(e => {
                 const on = pickerEpica === e.id
-                return <button key={e.id} onClick={() => setPickerEpica(e.id)} style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', borderRadius: 99, padding: '6px 11px', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap', border: on ? '1px solid #10233F' : '1px solid rgba(15,35,64,0.12)', background: on ? '#10233F' : '#fff', color: on ? '#fff' : 'rgba(20,35,61,0.6)' }}><span style={{ width: 8, height: 8, borderRadius: 99, background: e.color }} />{e.name}</button>
+                return <button type="button" className="cd-btn" aria-pressed={on} key={e.id} onClick={() => setPickerEpica(e.id)} style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', borderRadius: 99, padding: '6px 11px', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap', border: on ? '1px solid #10233F' : '1px solid rgba(15,35,64,0.12)', background: on ? '#10233F' : '#fff', color: on ? '#fff' : 'rgba(20,35,61,0.6)' }}><span style={{ width: 8, height: 8, borderRadius: 99, background: e.color }} />{e.name}</button>
               })}
             </div>
           </div>
@@ -145,7 +204,7 @@ export function usePopups(datos: EpicasDatos, acciones: AccionesTarea, filasTare
           </div>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 20px', borderTop: '1px solid rgba(15,35,64,0.08)' }}>
             <span style={{ fontSize: 12, color: 'rgba(20,35,61,0.5)' }}>{planTotal} en el plan</span>
-            <button onClick={() => setPickerOpen(false)} style={{ ...goldBtn, padding: '10px 20px' }}>Listo</button>
+            <button type="button" onClick={() => setPickerOpen(false)} style={{ ...goldBtn, padding: '10px 20px' }}>Listo</button>
           </div>
         </div>
       </div>
@@ -156,7 +215,7 @@ export function usePopups(datos: EpicasDatos, acciones: AccionesTarea, filasTare
         const found = findTask(movePick.eId, movePick.tid)
         const cur = found?.t.plan || viewDate
         return (
-          <div onClick={() => setMovePick(null)} style={{ position: 'fixed', inset: 0, zIndex: 78, background: 'rgba(10,22,42,0.35)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px 20px' }}>
+          <div {...fondo(() => setMovePick(null))} style={{ position: 'fixed', inset: 0, zIndex: 78, background: 'rgba(10,22,42,0.35)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px 20px' }}>
             <div data-pop onClick={e => e.stopPropagation()}>
               {renderMonthPopover(cur, iso => { if (found) planTaskToDay(found.e, found.i, iso, { toast: true }); setMovePick(null) })}
             </div>
@@ -172,7 +231,7 @@ export function usePopups(datos: EpicasDatos, acciones: AccionesTarea, filasTare
         const ligadas = new Set(m.taskIds || [])
         const otros = (id: string) => e.kpis.some(o => o.id !== m.id && (o.taskIds || []).includes(id))
         return (
-          <div onClick={() => setMilestonePick(null)} style={{ position: 'fixed', inset: 0, zIndex: 77, background: 'rgba(10,22,42,0.5)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '36px 20px', overflow: 'auto' }}>
+          <div {...fondo(() => setMilestonePick(null))} style={{ position: 'fixed', inset: 0, zIndex: 77, background: 'rgba(10,22,42,0.5)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '36px 20px', overflow: 'auto' }}>
             <div role="dialog" aria-modal="true" aria-label="Ligar tareas al objetivo" onClick={ev => ev.stopPropagation()} className="ep-modal" style={{ width: '100%', maxWidth: 520, background: '#fff', borderRadius: 18, boxShadow: '0 40px 80px -30px rgba(8,18,36,.7)', overflow: 'hidden' }}>
               <div style={{ height: 4, background: e.color }} />
               <div style={{ padding: '18px 24px 22px' }}>
@@ -181,7 +240,7 @@ export function usePopups(datos: EpicasDatos, acciones: AccionesTarea, filasTare
                     <div style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.18em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.5)', marginBottom: 5 }}>Tareas del objetivo</div>
                     <div className="serif" style={{ fontWeight: 600, fontSize: 22, lineHeight: 1.05, color: '#10233F' }}>{m.t}</div>
                   </div>
-                  <button aria-label="Cerrar" onClick={() => setMilestonePick(null)} style={{ flexShrink: 0, cursor: 'pointer', border: 'none', background: 'rgba(15,35,64,0.06)', borderRadius: 9, height: 32, width: 32, color: 'rgba(20,35,61,0.55)', fontSize: 16 }}>✕</button>
+                  <button type="button" className="cd-x" aria-label="Cerrar" onClick={() => setMilestonePick(null)} style={{ flexShrink: 0, cursor: 'pointer', border: 'none', background: 'rgba(15,35,64,0.06)', borderRadius: 9, height: 32, width: 32, color: 'rgba(20,35,61,0.55)', fontSize: 16 }}>✕</button>
                 </div>
                 <div style={{ fontSize: 12, color: 'rgba(20,35,61,0.55)', marginBottom: 12 }}>
                   Marca las tareas que cuentan para este objetivo. Si además lo pones en “medir con tareas cerradas”, el avance saldrá de estas.
@@ -191,7 +250,7 @@ export function usePopups(datos: EpicasDatos, acciones: AccionesTarea, filasTare
                     const on = ligadas.has(t.id!)
                     const enOtro = !on && otros(t.id!)
                     return (
-                      <label key={t.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 2px', borderBottom: '1px solid rgba(15,35,64,0.05)', cursor: 'pointer', opacity: enOtro ? 0.55 : 1 }}>
+                      <label key={t.id} className="cd-fila" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 2px', borderBottom: '1px solid rgba(15,35,64,0.05)', cursor: 'pointer', opacity: enOtro ? 0.55 : 1 }}>
                         <input type="checkbox" checked={on} onChange={() => setTaskMilestone(e, t.id!, on ? null : m.id)} style={{ cursor: 'pointer' }} />
                         <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, color: t.status === 'Terminada' ? 'rgba(20,35,61,0.5)' : '#16365F', textDecoration: t.status === 'Terminada' ? 'line-through' : 'none', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.t}</span>
                         <span style={{ flexShrink: 0, font: '700 10px var(--font-ui)', color: taskStyle(t.status).c, background: taskStyle(t.status).bg, borderRadius: 99, padding: '2px 8px' }}>{taskStyle(t.status).label}</span>
@@ -225,7 +284,7 @@ export function usePopups(datos: EpicasDatos, acciones: AccionesTarea, filasTare
         const fila = (x: R, done: boolean) => {
           const nota = (x.t.progressLog || []).find(l => l.d === d)?.note
           return (
-            <div key={planKey(x.e.id, x.t)} {...clickable(() => { setResumenDay(null); setTaskView({ eId: x.e.id, tid: x.t.id! }) }, `Ver ${x.t.t}`)}
+            <div key={planKey(x.e.id, x.t)} {...clickable(() => { setResumenDay(null); setTaskView({ eId: x.e.id, tid: x.t.id! }) }, `Ver ${x.t.t}`)} className="cd-click"
               style={{ display: 'flex', alignItems: 'flex-start', gap: 9, padding: '8px 0', borderBottom: '1px solid rgba(15,35,64,0.05)', cursor: 'pointer' }}>
               <span style={{ flexShrink: 0, marginTop: 2, height: 16, width: 16, borderRadius: 99, background: done ? '#2E6E6E' : 'rgba(194,147,58,0.16)', color: done ? '#fff' : '#A87A2C', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10 }}>
                 {done ? <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M20 6 9 17l-5-5" /></svg> : '✎'}
@@ -243,7 +302,7 @@ export function usePopups(datos: EpicasDatos, acciones: AccionesTarea, filasTare
           )
         }
         return (
-          <div onClick={() => setResumenDay(null)} style={{ position: 'fixed', inset: 0, zIndex: 74, background: 'rgba(10,22,42,0.5)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '32px 20px', overflow: 'auto' }}>
+          <div {...fondo(() => setResumenDay(null))} style={{ position: 'fixed', inset: 0, zIndex: 74, background: 'rgba(10,22,42,0.5)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '32px 20px', overflow: 'auto' }}>
             <div role="dialog" aria-modal="true" aria-label="Detalle del día" onClick={ev => ev.stopPropagation()} className="ep-modal" style={{ width: '100%', maxWidth: 520, background: '#fff', borderRadius: 18, boxShadow: '0 40px 80px -30px rgba(8,18,36,.7)', overflow: 'hidden' }}>
               <div style={{ height: 4, background: 'linear-gradient(90deg,#10233F,#C2933A)' }} />
               <div style={{ padding: '18px 24px 22px' }}>
@@ -252,26 +311,27 @@ export function usePopups(datos: EpicasDatos, acciones: AccionesTarea, filasTare
                     <div style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.2em', textTransform: 'uppercase', color: '#A87A2C', marginBottom: 5 }}>{d === today ? 'Hoy' : relLong(d)}</div>
                     <div className="serif" style={{ fontWeight: 600, fontSize: 24, lineHeight: 1.05, color: '#10233F' }}>{dateLabel(d)}</div>
                   </div>
-                  <button aria-label="Cerrar" onClick={() => setResumenDay(null)} style={{ flexShrink: 0, cursor: 'pointer', border: 'none', background: 'rgba(15,35,64,0.06)', borderRadius: 9, height: 32, width: 32, color: 'rgba(20,35,61,0.55)', fontSize: 16 }}>✕</button>
+                  <button type="button" className="cd-x" aria-label="Cerrar" onClick={() => setResumenDay(null)} style={{ flexShrink: 0, cursor: 'pointer', border: 'none', background: 'rgba(15,35,64,0.06)', borderRadius: 9, height: 32, width: 32, color: 'rgba(20,35,61,0.55)', fontSize: 16 }}>✕</button>
                 </div>
                 {cerradas.length === 0 && avances.length === 0 && rutinasHechas.length === 0 && (
                   <div style={{ fontSize: 13, color: 'rgba(20,35,61,0.5)', padding: '8px 0' }}>No hay actividad registrada este día.</div>
                 )}
                 {cerradas.length > 0 && (
                   <div style={{ marginBottom: 14 }}>
-                    <div style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.14em', textTransform: 'uppercase', color: '#2E6E6E', marginBottom: 6 }}>Cerradas · {cerradas.length}</div>
-                    {cerradas.map(x => fila(x, true))}
+                    <SeccionPlegable id="detalledia.cerradas" nombre="Cerradas" titulo={`Cerradas · ${cerradas.length}`} estiloTitulo={{ color: '#2E6E6E', letterSpacing: '.14em' }}>
+                      {cerradas.map(x => fila(x, true))}
+                    </SeccionPlegable>
                   </div>
                 )}
                 {avances.length > 0 && (
                   <div style={{ marginBottom: 14 }}>
-                    <div style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.14em', textTransform: 'uppercase', color: '#A87A2C', marginBottom: 6 }}>Con avance · {avances.length}</div>
-                    {avances.map(x => fila(x, false))}
+                    <SeccionPlegable id="detalledia.avances" nombre="Con avance" titulo={`Con avance · ${avances.length}`} estiloTitulo={{ color: '#A87A2C', letterSpacing: '.14em' }}>
+                      {avances.map(x => fila(x, false))}
+                    </SeccionPlegable>
                   </div>
                 )}
                 {rutinasHechas.length > 0 && (
-                  <div>
-                    <div style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.14em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.5)', marginBottom: 6 }}>Rutinas cumplidas · {rutinasHechas.length}</div>
+                  <SeccionPlegable id="detalledia.rutinas" nombre="Rutinas cumplidas" titulo={`Rutinas cumplidas · ${rutinasHechas.length}`} estiloTitulo={{ letterSpacing: '.14em' }}>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                       {rutinasHechas.map(({ e, r, ri }) => (
                         <span key={e.id + ':' + ri} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, borderRadius: 99, padding: '4px 10px', background: 'rgba(62,142,142,0.10)', border: '1px solid rgba(62,142,142,0.28)' }}>
@@ -280,7 +340,7 @@ export function usePopups(datos: EpicasDatos, acciones: AccionesTarea, filasTare
                         </span>
                       ))}
                     </div>
-                  </div>
+                  </SeccionPlegable>
                 )}
               </div>
             </div>
@@ -294,7 +354,7 @@ export function usePopups(datos: EpicasDatos, acciones: AccionesTarea, filasTare
         if (!e) return null
         const pct = pctOf(e), pend = pendCount(e)
         return (
-          <div onClick={() => setEpicPeek(null)} style={{ position: 'fixed', inset: 0, zIndex: 76, background: 'rgba(10,22,42,0.5)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '40px 20px', overflow: 'auto' }}>
+          <div {...fondo(() => setEpicPeek(null))} style={{ position: 'fixed', inset: 0, zIndex: 76, background: 'rgba(10,22,42,0.5)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '40px 20px', overflow: 'auto' }}>
             <div role="dialog" aria-modal="true" aria-label={`Épica ${e.name}`} onClick={ev => ev.stopPropagation()} className="ep-modal" style={{ width: '100%', maxWidth: 480, background: '#fff', borderRadius: 18, boxShadow: '0 40px 80px -30px rgba(8,18,36,.7)', overflow: 'hidden' }}>
               <div style={{ height: 4, background: e.color }} />
               <div style={{ padding: '18px 24px 22px' }}>
@@ -307,7 +367,7 @@ export function usePopups(datos: EpicasDatos, acciones: AccionesTarea, filasTare
                       <span style={{ fontSize: 11.5, color: 'rgba(20,35,61,0.55)' }}>{pend > 0 ? `${pend} activas` : 'Al corriente'}</span>
                     </div>
                   </div>
-                  <button aria-label="Cerrar" onClick={() => setEpicPeek(null)} style={{ flexShrink: 0, cursor: 'pointer', border: 'none', background: 'rgba(15,35,64,0.06)', borderRadius: 9, height: 32, width: 32, color: 'rgba(20,35,61,0.55)', fontSize: 16 }}>✕</button>
+                  <button type="button" className="cd-x" aria-label="Cerrar" onClick={() => setEpicPeek(null)} style={{ flexShrink: 0, cursor: 'pointer', border: 'none', background: 'rgba(15,35,64,0.06)', borderRadius: 9, height: 32, width: 32, color: 'rgba(20,35,61,0.55)', fontSize: 16 }}>✕</button>
                 </div>
 
                 <div style={{ margin: '16px 0 6px', display: 'flex', justifyContent: 'space-between', fontSize: 11.5 }}>
@@ -320,7 +380,7 @@ export function usePopups(datos: EpicasDatos, acciones: AccionesTarea, filasTare
 
                 {e.kpis.length > 0 && (
                   <div style={{ marginTop: 16 }}>
-                    <div style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.14em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.5)', marginBottom: 8 }}>Objetivos</div>
+                    <SeccionPlegable id="vistazoepica.objetivos" nombre="Objetivos" titulo="Objetivos" estiloTitulo={{ letterSpacing: '.14em' }} margen={8}>
                     {e.kpis.map((k, i) => {
                       const mp = milestoneProgress(k, e); const hecho = milestoneDone(k, e)
                       return (
@@ -338,12 +398,13 @@ export function usePopups(datos: EpicasDatos, acciones: AccionesTarea, filasTare
                         </div>
                       )
                     })}
+                    </SeccionPlegable>
                   </div>
                 )}
 
                 <div style={{ display: 'flex', gap: 8, marginTop: 18, flexWrap: 'wrap' }}>
-                  <button onClick={() => { setEpicPeek(null); setFeaturedId(e.id); setPlanMode('dia') }} style={{ border: '1px solid rgba(15,35,64,0.14)', background: '#fff', color: '#16365F', borderRadius: 10, padding: '9px 15px', font: '700 12.5px var(--font-ui)', cursor: 'pointer' }}>Ver épica</button>
-                  <button onClick={() => { setEpicPeek(null); openEdit(e.id) }} style={{ ...goldBtn, padding: '9px 16px', font: '700 12.5px var(--font-ui)' }}>Editar épica</button>
+                  <button type="button" className="cd-btn" onClick={() => { setEpicPeek(null); setFeaturedId(e.id); setPlanMode('dia') }} style={{ border: '1px solid rgba(15,35,64,0.14)', background: '#fff', color: '#16365F', borderRadius: 10, padding: '9px 15px', font: '700 12.5px var(--font-ui)', cursor: 'pointer' }}>Ver épica</button>
+                  <button type="button" className="cd-btn" onClick={() => { setEpicPeek(null); openEdit(e.id) }} style={{ ...goldBtn, padding: '9px 16px', font: '700 12.5px var(--font-ui)' }}>Editar épica</button>
                 </div>
               </div>
             </div>
@@ -354,7 +415,7 @@ export function usePopups(datos: EpicasDatos, acciones: AccionesTarea, filasTare
   const renderTriage = () => (<>
       {triageOpen && (() => {
         return (
-          <div onClick={() => setTriageOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 78, background: 'rgba(10,22,42,0.5)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '40px 20px', overflow: 'auto' }}>
+          <div {...fondo(() => setTriageOpen(false))} style={{ position: 'fixed', inset: 0, zIndex: 78, background: 'rgba(10,22,42,0.5)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '40px 20px', overflow: 'auto' }}>
             <div role="dialog" aria-modal="true" aria-label="Tareas sin fecha" onClick={e => e.stopPropagation()} className="ep-modal" style={{ width: '100%', maxWidth: 560, background: '#fff', borderRadius: 18, boxShadow: '0 40px 80px -30px rgba(8,18,36,.7)', overflow: 'hidden', display: 'flex', flexDirection: 'column', maxHeight: 'calc(100dvh - 80px)' }}>
               <div style={{ height: 4, background: 'linear-gradient(90deg,#8b8379,#C2933A)' }} />
               <div style={{ padding: '18px 22px 12px', display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 }}>
@@ -362,19 +423,19 @@ export function usePopups(datos: EpicasDatos, acciones: AccionesTarea, filasTare
                   <div style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.2em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.55)', marginBottom: 5 }}>📥 Sin fecha</div>
                   <div className="serif" style={{ fontWeight: 600, fontSize: 22, lineHeight: 1, color: '#10233F' }}>Ponles un día antes de que se pudran</div>
                 </div>
-                <button aria-label="Cerrar" onClick={() => setTriageOpen(false)} style={{ cursor: 'pointer', border: 'none', background: 'rgba(15,35,64,0.06)', borderRadius: 9, height: 32, width: 32, color: 'rgba(20,35,61,0.55)', fontSize: 16 }}>✕</button>
+                <button type="button" className="cd-x" aria-label="Cerrar" onClick={() => setTriageOpen(false)} style={{ cursor: 'pointer', border: 'none', background: 'rgba(15,35,64,0.06)', borderRadius: 9, height: 32, width: 32, color: 'rgba(20,35,61,0.55)', fontSize: 16 }}>✕</button>
               </div>
               <div style={{ overflowY: 'auto', padding: '0 22px 20px' }}>
                 {sinFechaTasks.map(({ e, t, i }) => { const dc = diasCon(t); const ps = prioStyle(t.priority)
                   return (
                     <div key={planKey(e.id, t)} style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '9px 4px', borderBottom: '1px solid rgba(15,35,64,0.05)' }}>
                       <span style={{ flexShrink: 0, width: 3, height: 28, borderRadius: 99, background: ps.accent }} />
-                      <div onClick={() => { setTriageOpen(false); setTaskView({ eId: e.id, tid: t.id! }) }} style={{ flex: 1, minWidth: 0, cursor: 'pointer' }}>
+                      <div {...clickable(() => { setTriageOpen(false); setTaskView({ eId: e.id, tid: t.id! }) })} className="cd-click" style={{ flex: 1, minWidth: 0, cursor: 'pointer' }}>
                         <div style={{ fontSize: 13.5, fontWeight: 600, color: '#16365F', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.t}</div>
                         <div style={{ fontSize: 10.5, color: 'rgba(20,35,61,0.5)', marginTop: 2 }}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><span style={{ width: 6, height: 6, borderRadius: 99, background: e.color }} />{e.name}</span>{dc >= 1 ? ` · creada hace ${dc}d` : ''}</div>
                       </div>
-                      <button onClick={() => planTaskToDay(e, i, today)} style={{ flexShrink: 0, cursor: 'pointer', border: '1px solid rgba(194,147,58,0.4)', background: 'rgba(194,147,58,0.10)', color: '#A87A2C', borderRadius: 8, padding: '5px 10px', font: '700 11px var(--font-ui)' }}>Hoy</button>
-                      <button onClick={() => planTaskToDay(e, i, addDays(today, 1))} style={{ flexShrink: 0, cursor: 'pointer', border: '1px solid rgba(15,35,64,0.14)', background: '#fff', color: 'rgba(20,35,61,0.6)', borderRadius: 8, padding: '5px 10px', font: '700 11px var(--font-ui)' }}>Mañana</button>
+                      <button type="button" className="cd-btn" onClick={() => planTaskToDay(e, i, today)} style={{ flexShrink: 0, cursor: 'pointer', border: '1px solid rgba(194,147,58,0.4)', background: 'rgba(194,147,58,0.10)', color: '#A87A2C', borderRadius: 8, padding: '5px 10px', font: '700 11px var(--font-ui)' }}>Hoy</button>
+                      <button type="button" className="cd-btn" onClick={() => planTaskToDay(e, i, addDays(today, 1))} style={{ flexShrink: 0, cursor: 'pointer', border: '1px solid rgba(15,35,64,0.14)', background: '#fff', color: 'rgba(20,35,61,0.6)', borderRadius: 8, padding: '5px 10px', font: '700 11px var(--font-ui)' }}>Mañana</button>
                     </div>
                   )
                 })}
@@ -389,7 +450,7 @@ export function usePopups(datos: EpicasDatos, acciones: AccionesTarea, filasTare
       {objsOpen && (() => {
         const riskTag = (o: typeof objetivosAll[number]) => o.days != null && o.days < 0 ? { t: `venció hace ${-o.days}d`, c: '#B0522E', bg: 'rgba(176,82,46,0.1)' } : o.days != null && o.days <= 14 ? { t: `en ${o.days}d`, c: '#A87A2C', bg: 'rgba(194,147,58,0.12)' } : o.days != null ? { t: fmtDue(o.k.due!), c: 'rgba(20,35,61,0.55)', bg: 'rgba(15,35,64,0.05)' } : { t: 'sin fecha', c: 'rgba(20,35,61,0.45)', bg: 'rgba(15,35,64,0.04)' }
         return (
-          <div onClick={() => setObjsOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 78, background: 'rgba(10,22,42,0.5)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '40px 20px', overflow: 'auto' }}>
+          <div {...fondo(() => setObjsOpen(false))} style={{ position: 'fixed', inset: 0, zIndex: 78, background: 'rgba(10,22,42,0.5)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '40px 20px', overflow: 'auto' }}>
             <div role="dialog" aria-modal="true" aria-label="Objetivos en riesgo" onClick={e => e.stopPropagation()} className="ep-modal" style={{ width: '100%', maxWidth: 560, background: '#fff', borderRadius: 18, boxShadow: '0 40px 80px -30px rgba(8,18,36,.7)', overflow: 'hidden', display: 'flex', flexDirection: 'column', maxHeight: 'calc(100dvh - 80px)' }}>
               <div style={{ height: 4, background: 'linear-gradient(90deg,#B0522E,#C2933A)' }} />
               <div style={{ padding: '18px 22px 12px', display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 }}>
@@ -397,12 +458,12 @@ export function usePopups(datos: EpicasDatos, acciones: AccionesTarea, filasTare
                   <div style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.2em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.55)', marginBottom: 5 }}>🎯 Objetivos</div>
                   <div className="serif" style={{ fontWeight: 600, fontSize: 22, lineHeight: 1, color: '#10233F' }}>Ordenados por riesgo</div>
                 </div>
-                <button aria-label="Cerrar" onClick={() => setObjsOpen(false)} style={{ cursor: 'pointer', border: 'none', background: 'rgba(15,35,64,0.06)', borderRadius: 9, height: 32, width: 32, color: 'rgba(20,35,61,0.55)', fontSize: 16 }}>✕</button>
+                <button type="button" className="cd-x" aria-label="Cerrar" onClick={() => setObjsOpen(false)} style={{ cursor: 'pointer', border: 'none', background: 'rgba(15,35,64,0.06)', borderRadius: 9, height: 32, width: 32, color: 'rgba(20,35,61,0.55)', fontSize: 16 }}>✕</button>
               </div>
               <div style={{ overflowY: 'auto', padding: '0 22px 20px' }}>
                 {objetivosAll.map((o, i) => { const rt = riskTag(o)
                   return (
-                    <div key={i} onClick={() => { setObjsOpen(false); setFeaturedId(o.e.id) }} style={{ display: 'flex', gap: 10, padding: '10px 4px', cursor: 'pointer', borderBottom: '1px solid rgba(15,35,64,0.05)' }}>
+                    <div key={i} {...clickable(() => { setObjsOpen(false); setFeaturedId(o.e.id) })} className="cd-click" style={{ display: 'flex', gap: 10, padding: '10px 4px', cursor: 'pointer', borderBottom: '1px solid rgba(15,35,64,0.05)' }}>
                       <span style={{ flexShrink: 0, width: 8, height: 8, borderRadius: 99, background: o.e.color, marginTop: 5 }} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -431,7 +492,7 @@ export function usePopups(datos: EpicasDatos, acciones: AccionesTarea, filasTare
         const fmtDay = (day: string) => { const dd = daysSinceISO(day); return dd === 0 ? 'Hoy' : dd === 1 ? 'Ayer' : cap(new Date(day + 'T00:00:00').toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' })) }
         let lastDay = ''
         return (
-          <div onClick={() => setDiaryOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 78, background: 'rgba(10,22,42,0.5)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '40px 20px', overflow: 'auto' }}>
+          <div {...fondo(() => setDiaryOpen(false))} style={{ position: 'fixed', inset: 0, zIndex: 78, background: 'rgba(10,22,42,0.5)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '40px 20px', overflow: 'auto' }}>
             <div role="dialog" aria-modal="true" aria-label="Diario de trabajo" onClick={e => e.stopPropagation()} className="ep-modal" style={{ width: '100%', maxWidth: 560, background: '#fff', borderRadius: 18, boxShadow: '0 40px 80px -30px rgba(8,18,36,.7)', overflow: 'hidden', display: 'flex', flexDirection: 'column', maxHeight: 'calc(100dvh - 80px)' }}>
               <div style={{ height: 4, background: 'linear-gradient(90deg,#C2933A,#3E8E8E)' }} />
               <div style={{ padding: '18px 22px 10px' }}>
@@ -440,23 +501,23 @@ export function usePopups(datos: EpicasDatos, acciones: AccionesTarea, filasTare
                     <div style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.2em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.55)', marginBottom: 5 }}>📖 Diario de trabajo</div>
                     <div className="serif" style={{ fontWeight: 600, fontSize: 22, lineHeight: 1, color: '#10233F' }}>Tus notas y comentarios</div>
                   </div>
-                  <button aria-label="Cerrar" onClick={() => setDiaryOpen(false)} style={{ cursor: 'pointer', border: 'none', background: 'rgba(15,35,64,0.06)', borderRadius: 9, height: 32, width: 32, color: 'rgba(20,35,61,0.55)', fontSize: 16 }}>✕</button>
+                  <button type="button" className="cd-x" aria-label="Cerrar" onClick={() => setDiaryOpen(false)} style={{ cursor: 'pointer', border: 'none', background: 'rgba(15,35,64,0.06)', borderRadius: 9, height: 32, width: 32, color: 'rgba(20,35,61,0.55)', fontSize: 16 }}>✕</button>
                 </div>
                 {eps.length > 1 && (
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    <button onClick={() => setDiaryEpica('todas')} style={{ cursor: 'pointer', borderRadius: 99, padding: '4px 11px', fontSize: 11, fontWeight: 700, border: diaryEpica === 'todas' ? '1px solid #10233F' : '1px solid rgba(15,35,64,0.12)', background: diaryEpica === 'todas' ? '#10233F' : '#fff', color: diaryEpica === 'todas' ? '#fff' : 'rgba(20,35,61,0.55)' }}>Todas</button>
-                    {eps.map(ep => { const on = diaryEpica === ep.id; return <button key={ep.id} onClick={() => setDiaryEpica(on ? 'todas' : ep.id)} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer', borderRadius: 99, padding: '4px 10px', fontSize: 11, fontWeight: 700, border: on ? `1.5px solid ${ep.color}` : '1px solid rgba(15,35,64,0.12)', background: on ? hexA(ep.color, 0.12) : '#fff', color: on ? ep.color : 'rgba(20,35,61,0.6)' }}><span style={{ width: 7, height: 7, borderRadius: 99, background: ep.color }} />{ep.name}</button> })}
+                    <button type="button" className="cd-btn" aria-pressed={diaryEpica === 'todas'} onClick={() => setDiaryEpica('todas')} style={{ cursor: 'pointer', borderRadius: 99, padding: '4px 11px', fontSize: 11, fontWeight: 700, border: diaryEpica === 'todas' ? '1px solid #10233F' : '1px solid rgba(15,35,64,0.12)', background: diaryEpica === 'todas' ? '#10233F' : '#fff', color: diaryEpica === 'todas' ? '#fff' : 'rgba(20,35,61,0.55)' }}>Todas</button>
+                    {eps.map(ep => { const on = diaryEpica === ep.id; return <button type="button" className="cd-btn" aria-pressed={on} key={ep.id} onClick={() => setDiaryEpica(on ? 'todas' : ep.id)} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer', borderRadius: 99, padding: '4px 10px', fontSize: 11, fontWeight: 700, border: on ? `1.5px solid ${ep.color}` : '1px solid rgba(15,35,64,0.12)', background: on ? hexA(ep.color, 0.12) : '#fff', color: on ? ep.color : 'rgba(20,35,61,0.6)' }}><span style={{ width: 7, height: 7, borderRadius: 99, background: ep.color }} />{ep.name}</button> })}
                   </div>
                 )}
               </div>
               <div style={{ overflowY: 'auto', padding: '0 22px 20px' }}>
-                {rows.length === 0 && <div style={{ padding: '24px 4px', textAlign: 'center', fontSize: 13, color: 'rgba(20,35,61,0.5)' }}>Aún no hay notas ni comentarios. Escríbelos al avanzar en una tarea o desde el Modo foco.</div>}
+                {rows.length === 0 && <div style={{ padding: '24px 4px', textAlign: 'center', fontSize: 13, color: 'rgba(20,35,61,0.5)' }}>Aún no hay notas ni comentarios. Aparecen aquí cuando anotas un avance o dejas un comentario en una tarea.</div>}
                 {rows.map((d, i) => {
                   const showDay = d.day !== lastDay; lastDay = d.day
                   return (
                     <div key={i}>
                       {showDay && <div style={{ font: '800 10px/1 var(--font-ui)', letterSpacing: '.06em', textTransform: 'uppercase', color: '#A87A2C', margin: '14px 0 6px' }}>{fmtDay(d.day)}</div>}
-                      <div onClick={() => { setDiaryOpen(false); setTaskView({ eId: d.eId, tid: d.tid }) }} style={{ display: 'flex', gap: 9, padding: '8px 4px', cursor: 'pointer', borderBottom: '1px solid rgba(15,35,64,0.05)' }}>
+                      <div {...clickable(() => { setDiaryOpen(false); setTaskView({ eId: d.eId, tid: d.tid }) })} className="cd-click" style={{ display: 'flex', gap: 9, padding: '8px 4px', cursor: 'pointer', borderBottom: '1px solid rgba(15,35,64,0.05)' }}>
                         <span style={{ flexShrink: 0, width: 7, height: 7, borderRadius: 99, background: d.color, marginTop: 5 }} />
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ fontSize: 13.5, color: '#14233D', lineHeight: 1.5 }} dangerouslySetInnerHTML={{ __html: sanitizeHtml(d.text) }} />
@@ -498,7 +559,7 @@ export function usePopups(datos: EpicasDatos, acciones: AccionesTarea, filasTare
           </div>
         )
         return (
-          <div onClick={() => setRoutineStat(null)} style={{ position: 'fixed', inset: 0, zIndex: 78, background: 'rgba(10,22,42,0.5)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '40px 20px', overflow: 'auto' }}>
+          <div {...fondo(() => setRoutineStat(null))} style={{ position: 'fixed', inset: 0, zIndex: 78, background: 'rgba(10,22,42,0.5)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '40px 20px', overflow: 'auto' }}>
             <div role="dialog" aria-modal="true" aria-label="Estadísticas de la rutina" onClick={e => e.stopPropagation()} className="ep-modal" style={{ width: '100%', maxWidth: 460, background: '#fff', borderRadius: 18, boxShadow: '0 40px 80px -30px rgba(8,18,36,.7)', overflow: 'hidden' }}>
               <div style={{ height: 4, background: ep.color }} />
               <div style={{ padding: '18px 22px 22px' }}>
@@ -509,7 +570,7 @@ export function usePopups(datos: EpicasDatos, acciones: AccionesTarea, filasTare
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 6, fontSize: 12, color: 'rgba(20,35,61,0.55)' }}><span style={{ width: 8, height: 8, borderRadius: 99, background: ep.color }} />{ep.name}</div>
                     {streak > 0 && <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 8, borderRadius: 99, padding: '4px 11px', background: streak >= 7 ? 'rgba(176,82,46,0.12)' : 'rgba(194,147,58,0.14)', border: `1px solid ${streak >= 7 ? 'rgba(176,82,46,0.35)' : 'rgba(194,147,58,0.35)'}`, font: '800 12px var(--font-ui)', color: streak >= 7 ? '#B0522E' : '#A87A2C' }}>🔥 Racha: {streak} {streak === 1 ? 'día' : 'días'}</div>}
                   </div>
-                  <button aria-label="Cerrar estadísticas" onClick={() => setRoutineStat(null)} style={{ cursor: 'pointer', border: 'none', background: 'rgba(15,35,64,0.06)', borderRadius: 9, height: 32, width: 32, color: 'rgba(20,35,61,0.55)', fontSize: 16 }}>✕</button>
+                  <button type="button" className="cd-x" aria-label="Cerrar estadísticas" onClick={() => setRoutineStat(null)} style={{ cursor: 'pointer', border: 'none', background: 'rgba(15,35,64,0.06)', borderRadius: 9, height: 32, width: 32, color: 'rgba(20,35,61,0.55)', fontSize: 16 }}>✕</button>
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 10 }}>
                   {tile('Esta semana', `${s.week}/7`, undefined, true)}
@@ -534,7 +595,7 @@ export function usePopups(datos: EpicasDatos, acciones: AccionesTarea, filasTare
                 </div>
                 {s.recent.length > 0 && (
                   <div style={{ marginTop: 18 }}>
-                    <div style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.14em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.55)', marginBottom: 10 }}>Últimas semanas</div>
+                    <SeccionPlegable id="rutina.semanas" nombre="Últimas semanas" titulo="Últimas semanas" estiloTitulo={{ letterSpacing: '.14em', color: 'rgba(15,35,64,0.55)' }} margen={10}>
                     <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, height: 72 }}>
                       {[...s.recent].reverse().map(w => {
                         const h = 8 + (w.count / 7) * 56
@@ -547,11 +608,12 @@ export function usePopups(datos: EpicasDatos, acciones: AccionesTarea, filasTare
                         )
                       })}
                     </div>
+                    </SeccionPlegable>
                   </div>
                 )}
                 {/* Heatmap tipo GitHub: últimas 10 semanas × L-D */}
                 <div style={{ marginTop: 18 }}>
-                  <div style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.14em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.55)', marginBottom: 10 }}>Mapa de constancia</div>
+                  <SeccionPlegable id="rutina.constancia" nombre="Mapa de constancia" titulo="Mapa de constancia" estiloTitulo={{ letterSpacing: '.14em', color: 'rgba(15,35,64,0.55)' }} margen={10}>
                   <div style={{ display: 'flex', gap: 3 }}>
                     {heatWeeks.map(mon => (
                       <div key={mon} style={{ display: 'flex', flexDirection: 'column', gap: 3, flex: 1 }}>
@@ -570,6 +632,7 @@ export function usePopups(datos: EpicasDatos, acciones: AccionesTarea, filasTare
                     <span style={{ width: 11, height: 11, borderRadius: 3, background: ep.color }} />
                     <span>más · 10 semanas</span>
                   </div>
+                  </SeccionPlegable>
                 </div>
               </div>
             </div>

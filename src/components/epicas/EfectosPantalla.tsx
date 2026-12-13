@@ -166,6 +166,12 @@ export function useEfectosPantalla(datos: EpicasDatos, acciones: AccionesTarea, 
     panel.addEventListener('keydown', onTab)
     return () => panel.removeEventListener('keydown', onTab)
   }, [anyModal])
+  // Cómo estaba el borrador de la épica al abrir el editor (para que el Escape global no tire cambios sin preguntar).
+  const editBase = useRef<{ id: string | null; json: string } | null>(null)
+  useEffect(() => {
+    if (!editing) { editBase.current = null; return }
+    if (!editBase.current || editBase.current.id !== editing.id) editBase.current = { id: editing.id, json: JSON.stringify(editing) }
+  }, [editing])
   // B abre "Agregar al plan" (⌘K es sólo de la búsqueda global); Escape cierra el overlay más superficial
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -187,10 +193,9 @@ export function useEfectosPantalla(datos: EpicasDatos, acciones: AccionesTarea, 
         if (movePick) { setMovePick(null); return }
         if (pickerOpen) { setPickerOpen(false); return }
         if (routineStat) { setRoutineStat(null); return }
-        if (diaryOpen) { setDiaryOpen(false); return }
-        if (objsOpen) { setObjsOpen(false); return }
-        if (triageOpen) { setTriageOpen(false); return }
-        if (dayCloseOpen) { setDayCloseOpen(false); return }
+        // La ficha y su editor se pintan ENCIMA de Diario, Objetivos, Triage y el Cierre del día (capas 82-95
+        // contra 74-82): «Abrir completa» desde el vistazo del cierre, o abrir una tarea desde esos paneles, la pone
+        // arriba. Por eso van antes que ellos; si no, el primer Escape cerraba el panel de atrás y la ficha seguía.
         // El editor completo SÍ cierra con Escape, pero pasando por closeTaskEdit() — igual que la X,
         // el fondo o "Cancelar" — para que si hay cambios sin guardar se cacheen como borrador
         // ("Borrador restaurado ↩" la próxima vez). Antes hacía setTaskEdit(null) directo: Escape,
@@ -202,9 +207,18 @@ export function useEfectosPantalla(datos: EpicasDatos, acciones: AccionesTarea, 
         // destacada) — así que van ANTES del check de epicTab: si no, un Escape cerraba Objetivos
         // por debajo mientras el overlay que el usuario está viendo se quedaba abierto encima.
         if (taskView) { setTaskView(null); return }
+        if (diaryOpen) { setDiaryOpen(false); return }
+        if (objsOpen) { setObjsOpen(false); return }
+        if (triageOpen) { setTriageOpen(false); return }
+        if (dayCloseOpen) { setDayCloseOpen(false); return }
         // Después del vistazo/editor: "Abrir" de la revisión semanal los pone ENCIMA de ella.
         if (weekCloseOpen) { setWeekCloseOpen(false); return }
-        if (editing) { setEditing(null); setEditMode(null); return }
+        // El editor de la épica atiende su propio Escape (pregunta si hay cambios). Si el foco quedó fuera de él,
+        // aquí se pregunta igual: antes este atajo tiraba lo escrito sin avisar.
+        if (editing) {
+          if (editBase.current && editBase.current.json !== JSON.stringify(editing) && !window.confirm('Tienes cambios sin guardar en la épica. ¿Descartarlos?')) return
+          setEditing(null); setEditMode(null); return
+        }
         // La vista Objetivos SÍ cierra con Escape (a diferencia de arriba): sus inputs de adentro
         // (título, "+ Objetivo"/"+ Iniciativa"/"+ Tarea") ya cortan la propagación en su propio
         // Escape, así que si este handler global llega a enterarse es porque no había nada más

@@ -1,0 +1,39 @@
+/* Épicas › Ficha y editor de tarea.
+   Estilos propios de esta sección (clases .ep-* nuevas y sus ajustes de celular). Lo común sigue en globals.css. */
+
+/* ── Celular ── */
+@media (max-width: 700px) {
+  /* La barra de abajo (z 90) tapaba el pie de la ficha y del editor (z 82): sus capas pasan por encima. */
+  .ep-capa { z-index: 100 !important; }
+  .ep-capa-2 { z-index: 101 !important; }
+  .ep-capa-3 { z-index: 102 !important; }
+  .ep-capa-4 { z-index: 103 !important; }
+
+  /* Título más chico para que la ficha no se coma la pantalla antes de mostrar nada. */
+  .ep-ficha-titulo { font-size: 22px !important; line-height: 1.18 !important; }
+
+  /* Pie de la ficha: los botones en una rejilla de dos, a lo ancho y fáciles de tocar. */
+  .ep-ficha-pie { display: grid !important; grid-template-columns: 1fr 1fr; gap: 8px !important; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)) !important; }
+  .ep-ficha-pie > span { display: none !important; }
+  .ep-ficha-pie > button { justify-content: center; min-height: 44px; padding-left: 10px !important; padding-right: 10px !important; }
+  /* En el editor «Eliminar» queda solo a la izquierda y Guardar es el botón principal. */
+  .ep-editor-pie > button:last-child { grid-column: 1 / -1; }
+
+  /* Botones tocables (40 px) dentro de la ficha y el editor; las casillas pequeñas se quedan como están. */
+  .ep-ficha-chica button:not([style*="height: 22px"]):not([style*="height: 18px"]):not([style*="height: 24px"]),
+  .ep-ficha-grande button:not([style*="height: 22px"]):not([style*="height: 18px"]):not([style*="height: 24px"]),
+  .ep-task-modal button:not([style*="height: 22px"]):not([style*="height: 18px"]):not([style*="height: 24px"]) { min-height: 40px; }
+  .ep-ficha-chica button[aria-label], .ep-ficha-grande button[aria-label], .ep-task-modal button[aria-label] { min-width: 40px; }
+}
+
+/* Foco visible con teclado en lo que se toca dentro de la ficha. */
+.ep-ficha-chica button:focus-visible, .ep-ficha-grande button:focus-visible, .ep-task-modal button:focus-visible,
+.ep-ficha-chica select:focus-visible, .ep-ficha-grande select:focus-visible, .ep-task-modal select:focus-visible {
+  outline: 2px solid #C2933A; outline-offset: 2px;
+}
+
+@media (max-width: 700px) {
+  /* Elegir épica en el editor: una sola fila que se desliza, no un bloque de cuatro filas arriba. */
+  .ep-editor-epicas { flex-wrap: nowrap !important; overflow-x: auto !important; overflow-y: hidden !important; max-height: none !important; padding-bottom: 4px !important; -webkit-overflow-scrolling: touch; }
+  .ep-editor-epicas > button { flex-shrink: 0; }
+}

@@ -25,10 +25,10 @@ const SP_CSS = `
 @media (hover:hover){.sp-tap:hover{border-color:rgba(194,147,58,.75)!important;background:rgba(194,147,58,.12)!important}}
 .sp-tap:focus-visible{outline:2px solid #C2933A;outline-offset:2px}
 @media (max-width:640px){
-  .sp-tap{min-height:36px!important}
+  .sp-tap{min-height:40px!important}
   .sp-btns{width:100%}
-  .sp-btns>.sp-btn{flex:1 1 0;min-height:36px!important}
-  .sp-input{font-size:16px!important;min-height:38px}
+  .sp-btns>.sp-btn{flex:1 1 0;min-height:40px!important}
+  .sp-input{font-size:16px!important;min-height:40px}
 }
 `
 

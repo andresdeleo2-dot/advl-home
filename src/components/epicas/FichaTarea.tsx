@@ -15,7 +15,8 @@ import { inpSmall, lbl, inpBig, delBtn } from './estilos'
 import { isAutoNote, fmtLogDate } from '@/lib/tareas'
 import { markWaitSince, readWaitSince, WAIT_REASONS_SIMPLE, waitAgeLabel, waitAgeDays } from '@/lib/waiting'
 import { sanitizeHtml } from '@/lib/sanitize'
-import { type CSSProperties, type ReactNode } from 'react'
+import { useEffect, type CSSProperties, type ReactNode } from 'react'
+import { useAbierta, BotonPlegar } from './plegar'
 import { type Epica, type EpicaSubtask, type EpicaTask, type EpicaTaskLink, type EpicaRepeat, type EpicaDayPlan } from '@/lib/supabase'
 import type { Dispatch, RefObject, SetStateAction } from 'react'
 import type { Persona, Vida } from '@/lib/persona-card'
@@ -82,7 +83,26 @@ export type UiFicha = {
 export function useFichaTarea(datos: EpicasDatos, acciones: AccionesTarea, ui: UiFicha) {
   const { blockedByReady, dayPlansReady, epics, epicsRef, estMinReady, featuresReady, iniciativaIdReady, loadEpics, patchEpic, personaReady, resumenReady, showToast, waitingReady } = datos
   const { addComment, addDayPlan, addProgressDay, addSubtask, applyComplete, diasCon, editComment, effWaitingSince, findTask, findTaskById, maxPlanOrderFor, moveSubtask, moveTaskToEpica, mutateDayPlans, openPersona, openTaskEdit, persistDrafts, planTaskToDay, removeComment, removeDayPlan, removeProgressDay, removeSubtask, renderEstControl, renderFeatureChips, setDayPlanField, setDifficulty, setFichaTam, setPriority, setProgressDate, setProgressNote, setProgressPct, setTaskBlockedBy, setTaskDoneAt, setTaskDue, setTaskEstMin, setTaskFeature, setTaskFeatureMilestone, setTaskIniciativa, setTaskLinks, setTaskMilestone, setTaskNote, setTaskPersona, setTaskPlan, setTaskProgress, setTaskRemind, setTaskRepeat, setTaskResponsable, setTaskResumen, setTaskStatus, setTaskTitle, setTaskWaiting, splitIntoNDays, toggleDayPlanDone, toggleSubtask, waitingUpdates } = acciones
-  const { activeEpics, draftCacheRef, editOpenSnapshotRef, editingComment, fichaTam, focus, logExpanded, logPop, newComment, newSubtask, personaDetail, personaLoading, personas, setBacklogSel, setEditingComment, setEstCustomId, setFeaturedId, setLogExpanded, setLogPop, setMdSel, setNewComment, setNewSubtask, setPersonaDetail, setPlanSel, setSubPop, setSubSort, setTaskDraft, setTaskEdit, setTaskEditTarget, setTaskLinksOpen, setTaskView, setViewDate, setWaitSince, subNoteTimer, subPop, subSort, taskDraft, taskEdit, taskEditTarget, taskLinksOpen, taskNoteTimers, taskView, today, viewDate } = ui
+  const { activeEpics, draftCacheRef, editOpenSnapshotRef, editingComment, fichaTam, focus, logExpanded, logPop, newComment, newSubtask, personaDetail, personaLoading, personas, setBacklogSel, setEditingComment, setEstCustomId, setFeaturedId, setLogExpanded, setLogPop, setMdSel, setNewComment, setNewSubtask, setPersonaDetail, setPlanSel, setSubPop, setSubSort, setTaskDraft, setTaskEdit, setTaskEditTarget, setTaskView, setViewDate, setWaitSince, subNoteTimer, subPop, subSort, taskDraft, taskEdit, taskEditTarget, taskNoteTimers, taskView, today, viewDate } = ui
+  // «Enlaces de la épica» se pliega con el botón de la casa y el navegador recuerda cómo lo dejaste (antes se reabría
+  // en cada tarea).
+  const [enlacesAbiertos, alternarEnlaces] = useAbierta('epicas.ficha.enlaces.abierta.v1')
+  // Escape: primero cierra lo más superficial de la ficha (avance del día, ficha de persona) y, si lo que
+  // tiene el foco es un campo que guarda al salir (título, resumen, nota de subtarea…), lo suelta para que
+  // guarde ANTES de que Escape cierre la ficha: sin esto, lo recién escrito se perdía al cerrar con Escape.
+  useEffect(() => {
+    const onEsc = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Escape' || ev.defaultPrevented) return
+      const a = document.activeElement as HTMLElement | null
+      // Sólo dentro de la ficha y sus popups (no en otros diálogos: ahí soltar el campo antes de su propio
+      // Escape guardaría lo que el Escape quería cancelar).
+      if (a && a.closest?.('[aria-label="Detalle de la tarea"], [aria-label="Subtarea"], [aria-label="Avance del día"]') && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)) a.blur()
+      if (logPop != null) { ev.preventDefault(); setLogPop(null); return }
+      if (personaDetail) { ev.preventDefault(); setPersonaDetail(null) }
+    }
+    document.addEventListener('keydown', onEsc, true)
+    return () => document.removeEventListener('keydown', onEsc, true)
+  }, [logPop, personaDetail, setLogPop, setPersonaDetail])
   /** Edita campos de una subtarea por su id (título, %, nota, links, done). */
   const patchSubtask = (e: Epica, ti: number, sid: string, patch: Partial<EpicaSubtask>) => {
     const fresh = epicsRef.current.find(x => x.id === e.id) || e   // evita pisar cambios concurrentes (debounce)
@@ -110,6 +130,11 @@ export function useFichaTarea(datos: EpicasDatos, acciones: AccionesTarea, ui: U
         else delete draftCacheRef.current[key]
       }
       persistDrafts()
+    } else if (cur && !cur.tid && !(opts && opts.discard === true)) {
+      // Tarea NUEVA: no hay borrador que recuperar después, así que un clic fuera o un Escape
+      // perdían en silencio lo escrito. Si ya hay algo, se pregunta antes de tirarlo.
+      const hayAlgo = !!((taskDraft.t || '').trim() || (taskDraft.resumen || '').trim() || (taskDraft.note || '').replace(/<[^>]*>/g, '').trim() || (taskDraft.subtasks || []).some(x => (x.t || '').trim()))
+      if (hayAlgo && !window.confirm('¿Descartar la tarea nueva? Lo que escribiste no se guardará.')) return
     }
     setTaskEdit(null)
   }
@@ -144,7 +169,12 @@ export function useFichaTarea(datos: EpicasDatos, acciones: AccionesTarea, ui: U
     if (t.id && (orig.status === 'Esperando') !== (t.status === 'Esperando')) { markWaitSince(t.id, t.status === 'Esperando', todayISO()); setWaitSince(readWaitSince()) }
     // Resumen (sólo si la columna existe): se toma del borrador; '' limpia el campo (→ null).
     if (resumenReady.current) t.resumen = (taskDraft.resumen || '').trim()
-    if (!t.t) { closeTaskEdit(); return }
+    if (!t.t) {
+      // Sin título no se puede guardar, pero tampoco se cierra: antes «Guardar» tiraba todo lo demás.
+      showToast('Ponle un título a la tarea para guardarla', true)
+      document.getElementById('ep-editor-titulo')?.focus()
+      return
+    }
     // Prioridad, dificultad y día del plan editados desde el modal
     if (taskDraft.priority) t.priority = taskDraft.priority; else delete t.priority
     if (taskDraft.difficulty) t.difficulty = taskDraft.difficulty; else delete t.difficulty
@@ -167,7 +197,7 @@ export function useFichaTarea(datos: EpicasDatos, acciones: AccionesTarea, ui: U
     // Subtareas: sólo reescribe desde el borrador si el editor las tocó; si no, conserva las frescas
     // (con lo que hayas marcado en el Modo foco). PRESERVA id/progress/note/links de cada subtarea.
     if (draftChanged('subtasks')) {
-      const subs = (taskDraft.subtasks || []).map(s => ({ ...s, t: (s.t || '').trim(), done: !!s.done })).filter(s => s.t)
+      const subs = (taskDraft.subtasks || []).map(s => ({ ...s, id: s.id || uid(), t: (s.t || '').trim(), done: !!s.done })).filter(s => s.t)
       if (subs.length) t.subtasks = subs; else delete t.subtasks
     }   // else: t.subtasks ya viene de orig (fresco)
     // Avance: igual, sólo si el editor lo cambió.
@@ -225,7 +255,7 @@ export function useFichaTarea(datos: EpicasDatos, acciones: AccionesTarea, ui: U
     const found = findTask(taskEdit.epicId, taskEdit.tid)
     if (!found) { closeTaskEdit({ discard: true }); return }
     const { e, t, i: idx } = found
-    if (!window.confirm(`¿Eliminar "${t.t}"? No se puede deshacer.`)) return
+    if (!window.confirm(`¿Eliminar "${t.t}"? Tendrás unos segundos para deshacerlo.`)) return
     const snap = clone(e.tasks)
     const tasks = snap.filter((_, i) => i !== idx)
     patchEpic(e.id, { tasks })
@@ -267,7 +297,7 @@ export function useFichaTarea(datos: EpicasDatos, acciones: AccionesTarea, ui: U
             nombreTarea={id => findTaskById(id)?.t.t} />
         )
     const card = (
-            <div role="dialog" aria-modal="true" aria-label="Detalle de la tarea" onClick={e => e.stopPropagation()} className={opts.docked ? 'ep-modal' : grande ? 'ep-modal ep-ficha-grande' : 'ep-ficha-chica'} style={opts.docked ? { width: '100%', maxWidth: 'none', height: '100%', background: '#fff', borderRadius: 14, border: '1px solid rgba(15,35,64,0.10)', overflow: 'hidden', display: 'flex', flexDirection: 'column' }
+            <div role="dialog" aria-modal="true" aria-label="Detalle de la tarea" onClick={e => e.stopPropagation()} className={opts.docked ? 'ep-modal ep-acoplada' : grande ? 'ep-modal ep-ficha-grande' : 'ep-ficha-chica'} style={opts.docked ? { width: '100%', maxWidth: 'none', height: '100%', background: '#fff', borderRadius: 14, border: '1px solid rgba(15,35,64,0.10)', overflow: 'hidden', display: 'flex', flexDirection: 'column' }
               : grande ? { width: '100%', maxWidth: 1320, height: 'calc(100dvh - 40px)', background: '#fff', borderRadius: 18, boxShadow: '0 40px 80px -30px rgba(8,18,36,.7)', overflow: 'hidden', display: 'flex', flexDirection: 'column' }
               : { width: '100%', maxWidth: 560, height: '100dvh', background: '#fff', borderRadius: '18px 0 0 18px', boxShadow: '-30px 0 60px -30px rgba(8,18,36,.55)', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
               <div style={{ height: 4, background: ep.color, flexShrink: 0 }} />
@@ -290,7 +320,7 @@ export function useFichaTarea(datos: EpicasDatos, acciones: AccionesTarea, ui: U
                       onKeyDown={ev => { if (ev.key === 'Enter') { ev.preventDefault(); ev.currentTarget.blur() } }}
                       onFocus={ev => { ev.currentTarget.style.background = '#fff'; ev.currentTarget.style.borderColor = 'rgba(15,35,64,0.18)' }}
                       onBlur={ev => { ev.currentTarget.style.background = 'transparent'; ev.currentTarget.style.borderColor = 'transparent'; const v = ev.currentTarget.value.trim().replace(/\s*\n\s*/g, ' '); if (v && v !== t.t) setTaskTitle(ep, i, v); else ev.currentTarget.value = t.t }}
-                      className="serif" style={{ display: 'block', width: '100%', boxSizing: 'border-box', resize: 'none', overflow: 'hidden', border: '1px solid transparent', borderRadius: 8, padding: '3px 7px', margin: '-3px -7px', fontWeight: 600, fontSize: 27, lineHeight: 1.15, color: '#10233F', background: 'transparent', outline: 'none', textDecoration: t.status === 'Terminada' ? 'line-through' : 'none' }} />
+                      className="serif ep-ficha-titulo" style={{ display: 'block', width: '100%', boxSizing: 'border-box', resize: 'none', overflow: 'hidden', border: '1px solid transparent', borderRadius: 8, padding: '3px 7px', margin: '-3px -7px', fontWeight: 600, fontSize: 27, lineHeight: 1.15, color: '#10233F', background: 'transparent', outline: 'none', textDecoration: t.status === 'Terminada' ? 'line-through' : 'none' }} />
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 7 }}>
                       <InsigniaTablero origen={t.origen} />
                       {t.createdAt && <span style={{ fontSize: 11, color: 'rgba(20,35,61,0.55)' }}>Creada · {cap(new Date(t.createdAt + 'T00:00:00').toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' }))}</span>}
@@ -338,15 +368,15 @@ export function useFichaTarea(datos: EpicasDatos, acciones: AccionesTarea, ui: U
                   if (links.length === 0) return null
                   return (
                     <div style={{ marginBottom: 16, borderRadius: 12, border: '1px solid rgba(15,35,64,0.10)', overflow: 'hidden' }}>
-                      <button onClick={() => setTaskLinksOpen(o => !o)} aria-expanded={taskLinksOpen}
-                        style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', border: 'none', background: '#FBFAF6', padding: '10px 12px' }}>
+                      <div onClick={() => alternarEnlaces()}
+                        style={{ width: '100%', boxSizing: 'border-box', display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', background: '#FBFAF6', padding: '6px 8px 6px 12px' }}>
                         <span style={{ width: 7, height: 7, borderRadius: 99, background: ep.color, flexShrink: 0 }} />
                         <span style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.12em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.6)' }}>Enlaces de {ep.name}</span>
                         <span style={{ fontSize: 10.5, fontWeight: 800, color: 'rgba(20,35,61,0.45)' }}>{links.length}</span>
                         <span style={{ flex: 1 }} />
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" style={{ color: 'rgba(20,35,61,0.45)', transform: taskLinksOpen ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }}><path d="m6 9 6 6 6-6" /></svg>
-                      </button>
-                      {taskLinksOpen && (
+                        <span onClick={ev => ev.stopPropagation()} style={{ display: 'inline-flex' }}><BotonPlegar abierta={enlacesAbiertos} onClick={() => alternarEnlaces()} nombre="los enlaces de la épica" /></span>
+                      </div>
+                      {enlacesAbiertos && (
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: '10px 12px', borderTop: '1px solid rgba(15,35,64,0.08)' }}>
                           {links.map((l, li) => {
                             const c = typeColor(l.type)
@@ -632,7 +662,7 @@ export function useFichaTarea(datos: EpicasDatos, acciones: AccionesTarea, ui: U
                         const dlt = deltas[entry.d]
                         const userNote = isAutoNote(entry.note) ? '' : (entry.note || '')
                         return (
-                          <div onClick={() => setLogPop(null)} style={{ position: 'fixed', inset: 0, zIndex: 92, background: 'rgba(10,22,42,0.5)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '40px 20px', overflow: 'auto' }}>
+                          <div className="ep-capa ep-capa-3" onClick={() => setLogPop(null)} style={{ position: 'fixed', inset: 0, zIndex: 92, background: 'rgba(10,22,42,0.5)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '40px 20px', overflow: 'auto' }}>
                             <div role="dialog" aria-modal="true" aria-label="Avance del día" onClick={ev => ev.stopPropagation()} className="ep-modal" style={{ width: '100%', maxWidth: 460, background: '#fff', borderRadius: 18, boxShadow: '0 40px 80px -30px rgba(8,18,36,.7)', overflow: 'hidden' }}>
                               <div style={{ height: 4, background: ep.color }} />
                               <div style={{ padding: '18px 22px 22px' }}>
@@ -924,7 +954,7 @@ export function useFichaTarea(datos: EpicasDatos, acciones: AccionesTarea, ui: U
                 )}
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '13px 26px', borderTop: '1px solid rgba(15,35,64,0.08)', flexWrap: 'wrap', flexShrink: 0, background: '#fff' }}>
+                <div className="ep-ficha-pie" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '13px 26px', borderTop: '1px solid rgba(15,35,64,0.08)', flexWrap: 'wrap', flexShrink: 0, background: '#fff' }}>
                   <span style={{ fontSize: 11, color: 'rgba(20,35,61,0.5)' }}>Todo se guarda solo ✓</span>
                   <span style={{ flex: 1 }} />
                   {/* Comenzar ahora: arranca el cronómetro ligado a esta tarea AQUÍ (widget de foco).
@@ -957,7 +987,7 @@ export function useFichaTarea(datos: EpicasDatos, acciones: AccionesTarea, ui: U
             </div>
     )
     return opts.docked ? card : (
-      <div onClick={opts.onClose} style={{ position: 'fixed', inset: 0, zIndex: 82, background: grande ? 'rgba(10,22,42,0.5)' : 'rgba(10,22,42,0.28)', backdropFilter: grande ? 'blur(3px)' : 'none', display: 'flex', alignItems: 'center', justifyContent: grande ? 'center' : 'flex-end', padding: grande ? '20px' : 0, overflow: 'auto' }}>
+      <div className="ep-capa" onClick={opts.onClose} style={{ position: 'fixed', inset: 0, zIndex: 82, background: grande ? 'rgba(10,22,42,0.5)' : 'rgba(10,22,42,0.28)', backdropFilter: grande ? 'blur(3px)' : 'none', display: 'flex', alignItems: 'center', justifyContent: grande ? 'center' : 'flex-end', padding: grande ? '20px' : 0, overflow: 'auto' }}>
         {card}
       </div>
     )
@@ -976,7 +1006,7 @@ export function useFichaTarea(datos: EpicasDatos, acciones: AccionesTarea, ui: U
         const links = s.links || []
         const setLink = (li: number, k: 'label' | 'url', v: string) => patch({ links: links.map((l, j) => j === li ? { ...l, [k]: v } : l) })
         return (
-          <div onClick={() => setSubPop(null)} style={{ position: 'fixed', inset: 0, zIndex: 84, background: 'rgba(10,22,42,0.5)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '40px 20px', overflow: 'auto' }}>
+          <div className="ep-capa ep-capa-2" onClick={() => setSubPop(null)} style={{ position: 'fixed', inset: 0, zIndex: 84, background: 'rgba(10,22,42,0.5)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '40px 20px', overflow: 'auto' }}>
             <div role="dialog" aria-modal="true" aria-label="Subtarea" onClick={ev => ev.stopPropagation()} className="ep-modal" style={{ width: '100%', maxWidth: 480, background: '#fff', borderRadius: 18, boxShadow: '0 40px 80px -30px rgba(8,18,36,.7)', overflow: 'hidden' }}>
               <div style={{ height: 4, background: s.done ? '#2E6E6E' : ep.color }} />
               <div style={{ padding: '18px 22px 22px' }}>
@@ -1069,12 +1099,12 @@ export function useFichaTarea(datos: EpicasDatos, acciones: AccionesTarea, ui: U
 
       {/* Ficha de persona (ida y vuelta: tarea → persona, y aquí de vuelta persona → sus tareas ligadas) */}
       {personaLoading && !personaDetail && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 95, background: 'rgba(10,22,42,0.55)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <div className="ep-capa ep-capa-4" style={{ position: 'fixed', inset: 0, zIndex: 95, background: 'rgba(10,22,42,0.55)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <div style={{ color: '#F3EFE6', font: '700 13px var(--font-ui)' }}>Cargando ficha…</div>
         </div>
       )}
       {personaDetail && (
-        <div onClick={() => setPersonaDetail(null)} style={{ position: 'fixed', inset: 0, zIndex: 95, background: 'rgba(10,22,42,0.6)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '20px 14px', overflow: 'auto' }}>
+        <div className="ep-capa ep-capa-4" onClick={() => setPersonaDetail(null)} style={{ position: 'fixed', inset: 0, zIndex: 95, background: 'rgba(10,22,42,0.6)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '20px 14px', overflow: 'auto' }}>
           <div onClick={ev => ev.stopPropagation()} style={{ width: '100%', maxWidth: 960 }}>
             {(() => {
               const linked = activeEpics.flatMap(e => (e.tasks || []).filter(x => x.personaId === personaDetail.persona.id).map(x => ({ e, x })))
@@ -1107,7 +1137,7 @@ export function useFichaTarea(datos: EpicasDatos, acciones: AccionesTarea, ui: U
         const willMove = !isNew && !!target && !!ep && target.id !== ep.id
         const dt = dueTone(taskDraft.due, taskDraft.status === 'Terminada')
         return (
-          <div onClick={() => closeTaskEdit()} style={{ position: 'fixed', inset: 0, zIndex: 82, background: 'rgba(10,22,42,0.5)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px', overflow: 'auto' }}>
+          <div className="ep-capa" onClick={() => closeTaskEdit()} style={{ position: 'fixed', inset: 0, zIndex: 82, background: 'rgba(10,22,42,0.5)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px', overflow: 'auto' }}>
             <div role="dialog" aria-modal="true" aria-label="Editar tarea" onClick={e => e.stopPropagation()} className="ep-modal ep-task-modal" style={{ width: '100%', maxWidth: 1160, background: '#fff', borderRadius: 18, boxShadow: '0 40px 80px -30px rgba(8,18,36,.7)', overflow: 'hidden', display: 'flex', flexDirection: 'column', maxHeight: 'calc(100dvh - 32px)' }}>
               <div style={{ height: 4, background: target?.color || ep?.color || '#2E5A9E', flexShrink: 0 }} />
               <div className="ep-modal-head" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, padding: '16px 26px 12px', borderBottom: '1px solid rgba(15,35,64,0.08)', flexShrink: 0 }}>
@@ -1119,7 +1149,7 @@ export function useFichaTarea(datos: EpicasDatos, acciones: AccionesTarea, ui: U
                       ? (
                         <div>
                           {/* Elegir épica con chips de un clic (color de cada épica), en vez del dropdown */}
-                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, maxHeight: 118, overflowY: 'auto', padding: 1 }}>
+                          <div className="ep-editor-epicas" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, maxHeight: 118, overflowY: 'auto', padding: 1 }}>
                             {activeEpics.map(x => {
                               const on = x.id === taskEditTarget
                               return (
@@ -1148,10 +1178,20 @@ export function useFichaTarea(datos: EpicasDatos, acciones: AccionesTarea, ui: U
 
                 <div className="ep-modal-body" style={{ padding: '14px 26px 8px', overflowY: 'auto', flex: 1 }}>
 
+                {/* Lo primero: qué es la tarea (título y resumen), antes de dónde vive. */}
+                <label style={{ ...lbl, marginTop: 0 }}>Tarea</label>
+                <input id="ep-editor-titulo" autoFocus={isNew || (typeof window !== 'undefined' && window.innerWidth > 700)} value={taskDraft.t} onChange={e => setTaskDraft(d => ({ ...d, t: e.target.value }))} placeholder="¿Qué hay que hacer?" style={inpBig} />
+
+                <label style={lbl}>Resumen</label>
+                {resumenReady.current
+                  ? <textarea value={taskDraft.resumen || ''} onChange={e => setTaskDraft(d => ({ ...d, resumen: e.target.value }))} rows={3} placeholder="¿Qué es esta actividad y qué quieres lograr?" style={{ ...inpSmall, width: '100%', resize: 'vertical', fontFamily: 'inherit', lineHeight: 1.5 }} />
+                  : <div style={{ ...inpSmall, width: '100%', color: 'rgba(20,35,61,0.5)', fontSize: 12 }}>Corre <code>sql/tareas-resumen.sql</code> en Supabase para activar este campo.</div>}
+
+
                 {/* Feature — justo debajo de la épica (arriba), para que Épica→Feature se sienta
                     una sola decisión: cambia la épica de arriba y esto muestra SUS features. */}
                 {target && (
-                  <div style={{ marginBottom: 16 }}>
+                  <div style={{ margin: '18px 0 16px' }}>
                     <label style={lbl}>Feature</label>
                     {renderFeatureChips(target.id, taskDraft.featureId, id => setTaskDraft(d => ({ ...d, featureId: id || undefined, ...(d.iniciativaId && !iniEsDelFeature(target, id, d.iniciativaId) ? { iniciativaId: undefined } : {}) })))}
                   </div>
@@ -1220,15 +1260,15 @@ export function useFichaTarea(datos: EpicasDatos, acciones: AccionesTarea, ui: U
                   if (links.length === 0) return null
                   return (
                     <div style={{ marginBottom: 16, borderRadius: 12, border: '1px solid rgba(15,35,64,0.10)', overflow: 'hidden' }}>
-                      <button onClick={() => setTaskLinksOpen(o => !o)} aria-expanded={taskLinksOpen}
-                        style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', border: 'none', background: '#FBFAF6', padding: '10px 12px' }}>
+                      <div onClick={() => alternarEnlaces()}
+                        style={{ width: '100%', boxSizing: 'border-box', display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', background: '#FBFAF6', padding: '6px 8px 6px 12px' }}>
                         <span style={{ width: 7, height: 7, borderRadius: 99, background: target?.color, flexShrink: 0 }} />
                         <span style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.12em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.6)' }}>Enlaces de {target?.name}</span>
                         <span style={{ fontSize: 10.5, fontWeight: 800, color: 'rgba(20,35,61,0.45)' }}>{links.length}</span>
                         <span style={{ flex: 1 }} />
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" style={{ color: 'rgba(20,35,61,0.45)', transform: taskLinksOpen ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }}><path d="m6 9 6 6 6-6" /></svg>
-                      </button>
-                      {taskLinksOpen && (
+                        <span onClick={ev => ev.stopPropagation()} style={{ display: 'inline-flex' }}><BotonPlegar abierta={enlacesAbiertos} onClick={() => alternarEnlaces()} nombre="los enlaces de la épica" /></span>
+                      </div>
+                      {enlacesAbiertos && (
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: '10px 12px', borderTop: '1px solid rgba(15,35,64,0.08)' }}>
                           {links.map((l, li) => {
                             const c = typeColor(l.type)
@@ -1245,14 +1285,6 @@ export function useFichaTarea(datos: EpicasDatos, acciones: AccionesTarea, ui: U
                     </div>
                   )
                 })()}
-
-                <label style={lbl}>Tarea</label>
-                <input autoFocus value={taskDraft.t} onChange={e => setTaskDraft(d => ({ ...d, t: e.target.value }))} placeholder="¿Qué hay que hacer?" style={inpBig} />
-
-                <label style={lbl}>Resumen</label>
-                {resumenReady.current
-                  ? <textarea value={taskDraft.resumen || ''} onChange={e => setTaskDraft(d => ({ ...d, resumen: e.target.value }))} rows={3} placeholder="¿Qué es esta actividad y qué quieres lograr?" style={{ ...inpSmall, width: '100%', resize: 'vertical', fontFamily: 'inherit', lineHeight: 1.5 }} />
-                  : <div style={{ ...inpSmall, width: '100%', color: 'rgba(20,35,61,0.5)', fontSize: 12 }}>Corre <code>sql/tareas-resumen.sql</code> en Supabase para activar este campo.</div>}
 
                 <div className="td-grid" style={{ marginTop: 4 }}>
                 <div className="td-col">
@@ -1547,7 +1579,7 @@ export function useFichaTarea(datos: EpicasDatos, acciones: AccionesTarea, ui: U
                 {(() => { const st = taskDraft.subtasks || []; const done = st.filter(s => s.done).length; return (
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                     <label style={lbl}>Subtareas{st.length > 0 && <span style={{ marginLeft: 7, color: '#2E6E6E', fontWeight: 800 }}>{done}/{st.length} · {Math.round((done / st.length) * 100)}%</span>}</label>
-                    <button onClick={() => setTaskDraft(d => ({ ...d, subtasks: [...(d.subtasks || []), { t: '', done: false }] }))} style={{ cursor: 'pointer', border: '1px solid rgba(194,147,58,0.35)', background: 'rgba(194,147,58,0.10)', color: '#A87A2C', borderRadius: 8, padding: '5px 10px', fontSize: 11, fontWeight: 700, marginTop: 16 }}>+ Subtarea</button>
+                    <button onClick={() => setTaskDraft(d => ({ ...d, subtasks: [...(d.subtasks || []), { id: uid(), t: '', done: false }] }))} style={{ cursor: 'pointer', border: '1px solid rgba(194,147,58,0.35)', background: 'rgba(194,147,58,0.10)', color: '#A87A2C', borderRadius: 8, padding: '5px 10px', fontSize: 11, fontWeight: 700, marginTop: 16 }}>+ Subtarea</button>
                   </div>
                 ) })()}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -1576,7 +1608,7 @@ export function useFichaTarea(datos: EpicasDatos, acciones: AccionesTarea, ui: U
                 })()}
                 </div>
 
-                <div style={{ display: 'flex', gap: 10, padding: '13px 26px', borderTop: '1px solid rgba(15,35,64,0.08)', flexShrink: 0, background: '#fff', flexWrap: 'wrap' }}>
+                <div className="ep-ficha-pie ep-editor-pie" style={{ display: 'flex', gap: 10, padding: '13px 26px', borderTop: '1px solid rgba(15,35,64,0.08)', flexShrink: 0, background: '#fff', flexWrap: 'wrap' }}>
                   {!isNew && <button onClick={deleteTask} style={{ cursor: 'pointer', border: '1px solid rgba(176,82,46,0.3)', background: 'rgba(176,82,46,0.08)', color: '#B0522E', borderRadius: 10, padding: '11px 14px', fontSize: 12.5, fontWeight: 700 }}>Eliminar</button>}
                   <span style={{ flex: 1 }} />
                   <button onClick={() => closeTaskEdit()} style={{ cursor: 'pointer', border: '1px solid rgba(15,35,64,0.14)', background: '#fff', borderRadius: 10, padding: '11px 16px', fontSize: 12.5, fontWeight: 700, color: 'rgba(20,35,61,0.6)' }}>Cancelar</button>

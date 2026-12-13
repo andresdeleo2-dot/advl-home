@@ -5,7 +5,8 @@ import { UNIT_OPTS } from './estilos'
 import { epicLastActivity, relocateDayPlan, applyPlanStatus, lastProgressDay } from './planDia'
 import { todayISO, fmtDue, addDays, clone, ARCHIVED, prioFromDue, dateLabel, milestoneDone, pendCount, mondayISO, hexA, weekRangeLabel, PRIO_RANK, Prio, norm } from './core'
 import { type Epica, type Iniciativa, type EpicaTask, type EpicaMilestone, type EpicaFeature } from '@/lib/supabase'
-import { type ReactNode, useMemo } from 'react'
+import { useMemo } from 'react'
+import { SeccionPlegable } from './Popups'
 import type { Dispatch, SetStateAction } from 'react'
 import type { FaltaPaso, CuandoPaso } from '@/lib/siguientePaso'
 import type { EpicasDatos } from './useEpicas'
@@ -258,12 +259,6 @@ export function useCierreSemana(datos: EpicasDatos, acciones: AccionesTarea, ui:
         const hmw = (m: number) => { m = Math.round(m); const h = Math.floor(m / 60), r = m % 60; return h ? (r ? `${h}h ${r}m` : `${h}h`) : `${r}m` }
         const sc = weekScores[mon] ?? null
         const scColor = sc == null ? '#94A3B8' : sc < 4 ? '#B0522E' : sc < 7 ? '#C2933A' : '#2E6E6E'
-        const lbl = (txt: string, extra?: ReactNode) => (
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, margin: '16px 0 6px' }}>
-            <span style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.12em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.5)' }}>{txt}</span>
-            {extra}
-          </div>
-        )
         const enSem = mon === mondayISO(today) ? 'esta semana' : 'esa semana'
         // Paso 1 de la revisión: el resumen que antes era el modal "Cerrar la semana" (mover el
         // arrastre vive ahora en el paso 2; cerrar la semana, en "Terminar revisión").
@@ -280,8 +275,8 @@ export function useCierreSemana(datos: EpicasDatos, acciones: AccionesTarea, ui:
               </div>
             )}
             {minPerEpica.length > 0 && (
-              <div>
-                {lbl('⏱ Minutos por épica')}
+              <div style={{ marginTop: 16 }}>
+                <SeccionPlegable id="semana.minutos" nombre="Minutos por épica" titulo="⏱ Minutos por épica" extra={<span style={{ fontSize: 10.5, fontWeight: 700, color: 'rgba(20,35,61,0.55)' }}>{hmw(weekMin)}</span>}>
                 <div style={{ borderRadius: 12, border: '1px solid rgba(15,35,64,0.09)', padding: '12px 13px', background: '#FBFAF6' }}>
                   {minPerEpica.map((x, k) => { const pct = weekMin > 0 ? Math.round(x.min / weekMin * 100) : 0; return (
                     <div key={x.e.id} style={{ marginBottom: k < minPerEpica.length - 1 ? 9 : 0 }}>
@@ -293,32 +288,36 @@ export function useCierreSemana(datos: EpicasDatos, acciones: AccionesTarea, ui:
                     </div>
                   ) })}
                 </div>
+                </SeccionPlegable>
               </div>
             )}
             {staleEps.length > 0 && (
               <div style={{ marginTop: 16 }}>
-                <div style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.12em', textTransform: 'uppercase', color: '#B0522E', marginBottom: 6 }}>Frentes desatendidos</div>
+                <SeccionPlegable id="semana.desatendidos" nombre="Frentes desatendidos" titulo="Frentes desatendidos" estiloTitulo={{ color: '#B0522E' }} extra={<span style={{ fontSize: 10.5, fontWeight: 700, color: '#B0522E' }}>{staleEps.length}</span>}>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                   {staleEps.map(e => { const d = daysSinceISO(epicLastActivity(e)); return <button key={e.id} className="rv-chip" onClick={() => { setWeekCloseOpen(false); setFeaturedId(e.id) }} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer', borderRadius: 99, padding: '4px 10px', minHeight: 30, fontSize: 11, fontWeight: 700, border: `1px solid ${hexA(e.color, 0.4)}`, background: hexA(e.color, 0.08), color: '#16365F' }}><span style={{ width: 7, height: 7, borderRadius: 99, background: e.color }} />{e.name}<span style={{ color: '#B0522E' }}>{d == null ? '·—' : `·${d}d`}</span></button> })}
                 </div>
+                </SeccionPlegable>
               </div>
             )}
             {pend === 0 && <div style={{ marginTop: 16, textAlign: 'center', fontSize: 13.5, color: '#2E6E6E', fontWeight: 600 }}>Cerraste todo lo comprometido ✦</div>}
             <button onClick={() => copyWeekRecap(staleEps)} style={{ cursor: 'pointer', width: '100%', marginTop: pend ? 16 : 8, padding: '10px', minHeight: 40, borderRadius: 11, border: '1px solid rgba(15,35,64,0.14)', background: '#fff', color: 'rgba(20,35,61,0.65)', fontSize: 12.5, fontWeight: 700 }}>📋 Copiar recap de la semana</button>
-            <div>
-              {lbl('⭐ Qué tan buena fue', sc != null ? <button className="rv-chip" onClick={() => setWeekScore(mon, null)} style={{ cursor: 'pointer', border: 'none', background: 'transparent', minHeight: 30, font: '700 11px var(--font-ui)', color: 'rgba(20,35,61,0.45)' }}>quitar</button> : undefined)}
+            <div style={{ marginTop: 16 }}>
+              <SeccionPlegable id="semana.calificacion" nombre="Qué tan buena fue la semana" titulo="⭐ Qué tan buena fue" extra={sc != null ? <span style={{ fontSize: 10.5, fontWeight: 700, color: scColor }}>{sc.toFixed(1)}/10</span> : undefined} extraAbierta={sc != null ? <button type="button" className="rv-chip" onClick={() => setWeekScore(mon, null)} style={{ cursor: 'pointer', border: 'none', background: 'transparent', minHeight: 30, font: '700 11px var(--font-ui)', color: 'rgba(20,35,61,0.45)' }}>quitar</button> : undefined}>
               <div style={{ borderRadius: 12, border: '1px solid rgba(15,35,64,0.09)', padding: '12px 14px', background: '#FBFAF6' }}>
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 8 }}>
                   <span className="serif" style={{ fontSize: 30, lineHeight: .9, fontWeight: 600, color: scColor }}>{sc == null ? '—' : sc.toFixed(1)}</span>
                   <span style={{ fontSize: 13, color: 'rgba(20,35,61,0.5)', fontWeight: 600 }}>/ 10</span>
                 </div>
-                <input type="range" min={1} max={10} step={0.1} value={sc ?? 5} onChange={e => setWeekScore(mon, Number(e.target.value))} style={{ width: '100%', accentColor: scColor, cursor: 'pointer' }} />
+                <input type="range" className="cd-rango" aria-label="Qué tan buena fue la semana, de 1 a 10" aria-valuetext={sc == null ? 'sin calificar' : `${sc.toFixed(1)} de 10`} min={1} max={10} step={0.1} value={sc ?? 5} onChange={e => setWeekScore(mon, Number(e.target.value))} style={{ width: '100%', accentColor: scColor, cursor: 'pointer' }} />
               </div>
+              </SeccionPlegable>
             </div>
-            <div>
-              {lbl('✍️ Comentario de la semana')}
-              <textarea className="rv-input" value={weekNotes[mon] || ''} onChange={e => setWeekNote(mon, e.target.value)} placeholder="¿Cómo fue la semana? Lo importante, qué quedó pendiente, qué cambiar la próxima…"
+            <div style={{ marginTop: 16 }}>
+              <SeccionPlegable id="semana.comentario" nombre="Comentario de la semana" titulo="✍️ Comentario de la semana" extra={weekNotes[mon] ? <span aria-hidden="true" style={{ fontSize: 10.5, fontWeight: 700, color: '#2E6E6E' }}>escrito</span> : undefined}>
+              <textarea className="rv-input" aria-label="Comentario de la semana" value={weekNotes[mon] || ''} onChange={e => setWeekNote(mon, e.target.value)} placeholder="¿Cómo fue la semana? Lo importante, qué quedó pendiente, qué cambiar la próxima…"
                 style={{ width: '100%', minHeight: 90, resize: 'vertical', boxSizing: 'border-box', border: '1px solid rgba(15,35,64,0.14)', borderRadius: 12, padding: '10px 12px', font: '400 13px/1.5 var(--font-ui)', color: '#16365F', background: '#FBFAF6', outline: 'none' }} />
+              </SeccionPlegable>
             </div>
           </>
         )

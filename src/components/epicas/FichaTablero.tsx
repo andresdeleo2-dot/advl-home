@@ -3,6 +3,7 @@
 // «↗ tablero» de las tareas que vienen de él. Solo lectura: las fichas las llena tablero_sync()
 // desde la Mac; aquí se pide GET /api/tableros una sola vez (promesa compartida en el módulo).
 import { useEffect, useState } from 'react'
+import { useAbierta, BotonPlegar } from './plegar'
 
 type Ficha = {
   url?: string; actualizado?: string; casoActualizado?: string; resumen?: string
@@ -64,6 +65,7 @@ export default function FichaTablero({ epicaId }: { epicaId: string }) {
   const [fila, setFila] = useState<Fila | null>(null)
   const [masResumen, setMasResumen] = useState(false)
   const [verAlertas, setVerAlertas] = useState(false)
+  const [abierta, alternar] = useAbierta('epicas.tablero.abierta.v1')
   useEffect(() => {
     let vivo = true
     cargarFichas().then(fs => { if (vivo) setFila(fs.find(f => f.epica_id === epicaId) || null) })
@@ -89,16 +91,17 @@ export default function FichaTablero({ epicaId }: { epicaId: string }) {
         <span style={{ ...lbl, color: '#16365F' }}>Del tablero · {nombre}</span>
         {cuando && !vacia && <span style={{ fontSize: 11, color: 'rgba(20,35,61,0.5)' }}>actualizado {cuando}</span>}
         <span style={{ flex: 1 }} />
-        {url && <a href={url} target="_blank" rel="noopener" style={{ fontSize: 11.5, fontWeight: 700, color: '#16365F', textDecoration: 'none', border: '1px solid rgba(15,35,64,0.18)', borderRadius: 8, padding: '4px 9px', background: '#fff' }}>Abrir tablero ↗</a>}
+        {url && <a href={url} target="_blank" rel="noopener" className="ep-dest-btn" style={{ fontSize: 11.5, fontWeight: 700, color: '#16365F', textDecoration: 'none', border: '1px solid rgba(15,35,64,0.18)', borderRadius: 8, padding: '4px 9px', background: '#fff', display: 'inline-flex', alignItems: 'center' }}>Abrir tablero ↗</a>}
+        <BotonPlegar abierta={abierta} onClick={() => alternar()} nombre="Del tablero" />
       </div>
 
-      {vacia ? (
+      {!abierta ? null : vacia ? (
         <p style={{ margin: '8px 0 0', fontSize: 12.5, color: 'rgba(20,35,61,0.6)' }}>Se llena cuando abres el tablero en la app de la Mac</p>
       ) : (<>
         {resumen && (
           <div style={{ marginTop: 9 }}>
             <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5, color: '#14233D', ...(masResumen ? {} : { display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' as const, overflow: 'hidden' }) }}>{resumen}</p>
-            {(resumen.length > 140 || masResumen) && <button type="button" onClick={() => setMasResumen(v => !v)} style={{ ...btnLink, marginTop: 3 }}>{masResumen ? 'ver menos' : 'ver más'}</button>}
+            {(resumen.length > 140 || masResumen) && <button type="button" onClick={() => setMasResumen(v => !v)} className="ep-dest-link" style={{ ...btnLink, marginTop: 3 }}>{masResumen ? 'ver menos' : 'ver más'}</button>}
           </div>
         )}
 
@@ -118,7 +121,7 @@ export default function FichaTablero({ epicaId }: { epicaId: string }) {
         {(alertas.length > 0 || (f.porAclarar ?? 0) > 0) && (
           <div style={{ marginTop: 10, display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'baseline' }}>
             {alertas.length > 0 && (
-              <button type="button" onClick={() => setVerAlertas(v => !v)} aria-expanded={verAlertas} style={{ ...btnLink, color: '#B0522E' }}>
+              <button type="button" onClick={() => setVerAlertas(v => !v)} aria-expanded={verAlertas} className="ep-dest-link" style={{ ...btnLink, color: '#B0522E' }}>
                 {verAlertas ? '▾' : '▸'} {alertas.length} {alertas.length === 1 ? 'alerta' : 'alertas'}
               </button>
             )}

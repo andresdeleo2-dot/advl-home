@@ -560,6 +560,28 @@ body {
    el segundo renglón se alinea a la izquierda: sin los datos del día, las herramientas quedaban flotando a la derecha. */
 @media (max-width: 900px) { .hdr-aire { display: none !important; } }
 
+/* ============================================================
+   Épicas — piezas comunes (FilasTarea.tsx y ui.tsx): chips de la fila, filtros, calendario y aviso
+   ============================================================ */
+/* Foco visible en todas las vistas (antes sólo lo tenían algunas secciones). */
+.ep-chip-fila:focus-visible, .ep-toque:focus-visible, .ep-cal-flecha:focus-visible,
+.ep-md button:focus-visible, .ep-md input:focus-visible, .ep-md th:focus-visible,
+table th[aria-sort]:focus-visible { outline: 2px solid #C2933A; outline-offset: 2px; }
+.ep-aviso-accion:focus-visible { outline: 2px solid #E7C56B; outline-offset: 2px; }
+.ep-aviso-accion:hover { background: rgba(231, 197, 107, 0.22) !important; }
+/* Chips ⏱ y 🔔 de la fila: se ven igual de compactos, pero con el dedo el área que se toca llega a ~40 px. */
+.ep-chip-fila { position: relative; }
+/* En la lista del Detalle, «⏱ Tiempo» y «🔔 Esperar» sin dato también se asoman sólo al pasar por la fila. */
+.ep-md-fila .plan-vacio { opacity: 0.4; transition: opacity .12s ease; }
+.ep-md-fila:hover .plan-vacio, .ep-md-fila:focus-within .plan-vacio, .ep-md-fila .plan-vacio[aria-expanded="true"] { opacity: 1; }
+@media (hover: none) { .ep-md-fila .plan-vacio { opacity: 0.75; } }
+@media (pointer: coarse) {
+  .ep-chip-fila::after { content: ''; position: absolute; inset: -9px -3px; }
+  /* Filtros, botones de los selectores y del aviso: mínimo 40 px de alto con el dedo. */
+  .ep-toque, .ep-aviso-accion { min-height: 40px; }
+  .ep-cal-flecha { height: 36px !important; width: 36px !important; }
+}
+
 /* Dictado en cualquier campo de texto (components/DictadoGlobal.tsx) */
 .dg-mic { position: fixed; z-index: 2147483000; display: inline-flex; align-items: center; justify-content: center; padding: 0; border-radius: 50%; border: 1px solid rgba(15,35,64,.16); background: rgba(255,255,255,.96); color: rgba(20,35,61,.55); box-shadow: 0 1px 3px rgba(15,35,64,.12); cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: color .15s, border-color .15s, background .15s; }
 .dg-mic:hover { color: #16365f; border-color: rgba(22,54,95,.45); }

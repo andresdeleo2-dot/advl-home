@@ -1,0 +1,51 @@
+/* Épicas › Enfoque de hoy (vista Día y Detalle).
+   Estilos propios de esta sección (clases .ep-* nuevas y sus ajustes de celular). Lo común sigue en globals.css. */
+
+/* Avisos del Día (revisión semanal y tareas de días anteriores): lado a lado en pantalla ancha, uno bajo otro en celular. */
+.ep-hoy-avisos { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.ep-hoy-avisos:empty { display: none; }
+
+/* Foco visible para quien navega con teclado, en todo el Enfoque. */
+#enfoque-hoy button:focus-visible,
+#enfoque-hoy a:focus-visible,
+#enfoque-hoy select:focus-visible,
+#enfoque-hoy input:focus-visible { outline: 2px solid #C2933A; outline-offset: 2px; }
+
+/* La casilla de las rutinas y los botones − / + del presupuesto son chicos con el ratón;
+   con el dedo (celular) se agrandan a 40 px sin cambiar su dibujo. */
+.ep-hoy-chk, .ep-hoy-cap { position: relative; }
+.ep-hoy-chk::after { content: ''; position: absolute; inset: -11px; }
+@media (max-width: 640px) {
+  .ep-hoy-cap { height: 40px !important; width: 40px !important; font-size: 18px !important; border-radius: 9px !important; }
+  .ep-hoy-chk { height: 24px !important; width: 24px !important; }
+  .ep-hoy-chk::after { inset: -8px; }
+  .ep-hoy-tap { min-height: 40px !important; min-width: 40px !important; display: inline-flex; align-items: center; justify-content: center; }
+  #enfoque-hoy .ep-plegar { height: 40px !important; width: 40px !important; }
+  .ep-hoy-rutinas { gap: 6px !important; }
+  /* Botones del Enfoque que quedaban de 24 a 35 px: con el dedo, mínimo 40. */
+  #enfoque-hoy .ep-modes button,
+  #enfoque-hoy .ep-hoy-acc > button,
+  #enfoque-hoy .ep-hoy-acc a,
+  #enfoque-hoy .ep-hoy-filtros button,
+  #enfoque-hoy .ep-hoy-filtros select,
+  #enfoque-hoy .ep-hoy-filtros [role="group"] button,
+  #enfoque-hoy .ep-hoy-rutinas button:not(.ep-plegar):not(.ep-hoy-chk),
+  #enfoque-hoy [style*="min-height: 34px"] { min-height: 40px !important; }
+  #enfoque-hoy [style*="min-width: 34px"] { min-width: 40px !important; }
+  #enfoque-hoy .ep-hoy-rutinas span[style*="border-radius: 99px"] { padding-top: 2px !important; padding-bottom: 2px !important; }
+
+  /* Filas del plan: la fila en una sola línea dejaba al título en una columna de ~60 px.
+     En celular los botones de la derecha pasan a su propio renglón, abajo y a la derecha. */
+  #enfoque-hoy .plan-row { flex-wrap: wrap !important; row-gap: 6px !important; }
+  #enfoque-hoy .plan-row > div:nth-child(4) { flex: 1 1 0 !important; min-width: 120px !important; }
+  #enfoque-hoy .plan-row > div:last-child { flex: 1 1 100% !important; justify-content: flex-end; gap: 6px !important; }
+  #enfoque-hoy .plan-row > div:last-child > button { min-width: 40px; min-height: 40px; }
+  #enfoque-hoy .plan-row .plan-sel, #enfoque-hoy .plan-row > button { position: relative; }
+  #enfoque-hoy .plan-row .plan-sel::after { content: ''; position: absolute; inset: -10px; }
+  #enfoque-hoy .plan-row > button:nth-child(2)::after { content: ''; position: absolute; inset: -5px; }
+
+  /* Filas de «en espera»: el texto va arriba a todo el ancho y los botones debajo. */
+  #enfoque-hoy .ep-hoy-espera { flex-wrap: wrap !important; }
+  #enfoque-hoy .ep-hoy-espera-txt { flex: 1 1 calc(100% - 40px) !important; }
+  #enfoque-hoy .ep-hoy-espera > button, #enfoque-hoy .ep-hoy-espera > div:last-child { margin-left: 25px; }
+}

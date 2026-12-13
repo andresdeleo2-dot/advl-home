@@ -6,6 +6,7 @@ import type { EpicaFeature, EpicaMilestone, EpicaTask, Iniciativa } from '@/lib/
 import type { CuandoPaso, FaltaPaso } from '@/lib/siguientePaso'
 import SiguientePaso, { MarcaSinPaso, useRecienCreadas } from './SiguientePaso'
 import { dayNum, fmtDue, prioStyle, weekdayAbbr, type Prio } from './core'
+import { SeccionPlegable } from './Popups'
 
 /* "Revisión semanal": stepper de 6 pasos que convierte el cierre de semana en arreglos de un
  * toque. No calcula ni escribe nada por su cuenta: la pantalla le pasa las listas ya armadas y
@@ -191,14 +192,14 @@ function FilaSimple({ marca, titulo, ruta, detalle, children }: { marca?: ReactN
 }
 
 function Seccion({ titulo, n, nota, children }: { titulo: string; n: number; nota?: string; children: ReactNode }) {
+  // Se pliega como las demás secciones de Épicas y el navegador recuerda cómo la dejaste.
+  const id = 'revision.' + titulo.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
   return (
     <section style={{ marginTop: 16 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: nota ? 3 : 4 }}>
-        <span style={{ font: '800 10px/1.2 var(--font-ui)', letterSpacing: '.1em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.55)' }}>{titulo}</span>
-        <span style={pill}>{n}</span>
-      </div>
-      {nota && <div style={{ fontSize: 11.5, color: 'rgba(20,35,61,0.5)', marginBottom: 4 }}>{nota}</div>}
-      {children}
+      <SeccionPlegable id={id} nombre={titulo} titulo={titulo} estiloTitulo={{ font: '800 10px/1.2 var(--font-ui)', letterSpacing: '.1em', color: 'rgba(15,35,64,0.55)' }} extra={<span style={pill}>{n}</span>} margen={nota ? 3 : 4}>
+        {nota && <div style={{ fontSize: 11.5, color: 'rgba(20,35,61,0.5)', marginBottom: 4 }}>{nota}</div>}
+        {children}
+      </SeccionPlegable>
     </section>
   )
 }
@@ -241,11 +242,21 @@ function FilaAsignar({ x, onAbrir, onAsignar }: { x: RevSinFeature; onAbrir: () 
   )
 }
 
+/** La revisión recuerda en qué paso ibas y qué ya decidiste si la cierras (✕, Escape) y la vuelves a abrir el mismo día. */
+const SESION_KEY = 'epicas.revisionSemanal.sesion.v1'
+type Sesion = { clave: string; paso: number; hechas: [string, string][] }
+const leerSesion = (clave: string): Sesion | null => {
+  try { const v = JSON.parse(sessionStorage.getItem(SESION_KEY) || 'null') as Sesion | null; return v && v.clave === clave && Array.isArray(v.hechas) ? v : null } catch { return null }
+}
+
 export default function RevisionSemanal(p: Props) {
-  const [paso, setPaso] = useState(0)
+  const claveSesion = `${p.semanaLabel}|${p.hoy}`
+  const [paso, setPaso] = useState(() => { const v = leerSesion(claveSesion); return v && v.paso >= 0 && v.paso < PASOS.length ? v.paso : 0 })
   // Tareas ya decididas en esta revisión (id → plan que les quedó): no se vuelven a ofrecer en otro
   // paso mientras sigan así. Un Deshacer les cambia el plan y reaparecen solas.
-  const [hechas, setHechas] = useState<ReadonlyMap<string, string>>(() => new Map())
+  const [hechas, setHechas] = useState<ReadonlyMap<string, string>>(() => new Map(leerSesion(claveSesion)?.hechas ?? []))
+  useEffect(() => { try { sessionStorage.setItem(SESION_KEY, JSON.stringify({ clave: claveSesion, paso, hechas: [...hechas] } satisfies Sesion)) } catch { /* sin almacenamiento */ } }, [claveSesion, paso, hechas])
+  const olvidarSesion = () => { try { sessionStorage.removeItem(SESION_KEY) } catch { /* igual */ } }
   const [pasoAbierto, setPasoAbierto] = useState<string | null>(null)
   const recien = useRecienCreadas()
   const vistos = useRef(new Map<string, RevSinPaso>())
@@ -288,6 +299,9 @@ export default function RevisionSemanal(p: Props) {
   }
   const onKey = (ev: KeyboardEvent<HTMLDivElement>) => {
     if (ev.key !== 'Escape' || ev.defaultPrevented || p.capaEncima) return
+    // Dentro de un campo (comentario, meta, selector…) el primer Escape sólo lo suelta, como en los demás popups.
+    const el = ev.target as HTMLElement
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) { ev.preventDefault(); ev.stopPropagation(); el.blur(); bodyRef.current?.focus({ preventScroll: true }); return }
     ev.preventDefault(); ev.stopPropagation(); p.onClose()
   }
 
@@ -450,7 +464,7 @@ export default function RevisionSemanal(p: Props) {
           <span className="serif" style={{ fontSize: 26, lineHeight: 1, color: NAVY }}>{p.proxPlaneadas}</span>
           <span style={{ fontSize: 12, fontWeight: 600, color: 'rgba(20,35,61,0.55)' }}>{p.proxPlaneadas === 1 ? 'tarea planeada' : 'tareas planeadas'} para {lblProx}</span>
         </div>
-        <button type="button" className="rv-btn rv-btn--gold" onClick={p.onAjuste}
+        <button type="button" className="rv-btn rv-btn--gold" onClick={() => { olvidarSesion(); p.onAjuste() }}
           style={{ ...btn('gold'), width: '100%', minHeight: 44, marginTop: 12, font: '800 13px var(--font-ui)' }}>
           Abrir Ajuste de {lblProx} →
         </button>
@@ -474,7 +488,7 @@ export default function RevisionSemanal(p: Props) {
                 <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 8, borderRadius: 99, padding: '3px 11px', background: 'rgba(46,110,110,0.12)', border: '1px solid rgba(46,110,110,0.35)', font: '800 11.5px var(--font-ui)', color: TEAL }}>✓ {p.cerradaLabel}</div>
               )}
             </div>
-            <button type="button" aria-label="Cerrar" onClick={p.onClose} style={{ flexShrink: 0, cursor: 'pointer', border: 'none', background: 'rgba(15,35,64,0.06)', borderRadius: 9, height: 34, width: 34, color: 'rgba(20,35,61,0.55)', fontSize: 16 }}>✕</button>
+            <button type="button" className="cd-x" aria-label="Cerrar la revisión semanal" title="Cerrar (Esc). Si la vuelves a abrir hoy, sigues donde ibas" onClick={p.onClose} style={{ flexShrink: 0, cursor: 'pointer', border: 'none', background: 'rgba(15,35,64,0.06)', borderRadius: 9, height: 34, width: 34, color: 'rgba(20,35,61,0.55)', fontSize: 16 }}>✕</button>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12, minWidth: 0 }}>
             <span style={{ flexShrink: 0, font: '800 11px var(--font-ui)', color: GOLD_D }}>Paso {paso + 1} de {PASOS.length}</span>
@@ -507,7 +521,7 @@ export default function RevisionSemanal(p: Props) {
           {/* El mismo Btn en ambos casos: si cambia de componente se remonta y el foco se pierde. */}
           {paso < PASOS.length - 1
             ? <Btn kind="pri" onClick={() => setPaso(paso + 1)}>Siguiente ›</Btn>
-            : <Btn kind="ok" onClick={p.onTerminar} style={{ font: '800 13px var(--font-ui)', minHeight: 40, padding: '0 18px' }}>✓ Terminar revisión</Btn>}
+            : <Btn kind="ok" onClick={() => { olvidarSesion(); p.onTerminar() }} style={{ font: '800 13px var(--font-ui)', minHeight: 40, padding: '0 18px' }}>✓ Terminar revisión</Btn>}
         </div>
       </div>
     </div>

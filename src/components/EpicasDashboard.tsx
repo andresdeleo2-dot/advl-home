@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Confetti from '@/components/Confetti'
 import type { Persona, Vida } from '@/lib/persona-card'
 import type { Epica, EpicaMilestone, EpicaTask, EpicaFeature, Iniciativa } from '@/lib/supabase'
@@ -140,6 +140,16 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
   const [weekCloseOpen, setWeekCloseOpen] = useState(false)        // "Revisión semanal" (stepper; su paso 1 es el viejo "Cerrar la semana")
   const [revisiones, setRevisiones] = useState<Record<string, string>>({})  // revisiones semanales terminadas: lunes ISO → día en que se terminó (localStorage 'epicas.revisionSemanal.v1')
   const [revOcultoDia, setRevOcultoDia] = useState('')             // día en que se ocultó el aviso "Revisión semanal pendiente"
+  // ¿Hay una revisión semanal empezada hoy y sin terminar? (la guarda RevisionSemanal en sessionStorage). Se lee tras
+  // montar y al cerrar la hoja, para que el aviso diga «Continuar» en vez de «Empezar».
+  const [revEnCurso, setRevEnCurso] = useState(false)
+  useEffect(() => {
+    if (weekCloseOpen) return
+    try {
+      const v = JSON.parse(sessionStorage.getItem('epicas.revisionSemanal.sesion.v1') || 'null') as { clave?: string; paso?: number; hechas?: unknown[] } | null
+      setRevEnCurso(!!v && typeof v.clave === 'string' && v.clave.endsWith(`|${today}`) && ((v.paso || 0) > 0 || (Array.isArray(v.hechas) && v.hechas.length > 0)))
+    } catch { setRevEnCurso(false) }
+  }, [weekCloseOpen, today])
   const [weekScores, setWeekScores] = useState<Record<string, number>>({})  // calificación 1-10 de la semana, por lunes ISO (localStorage 'epicas.weekScores.v1')
   const [weekNotes, setWeekNotes] = useState<Record<string, string>>({})    // comentario libre de la semana, por lunes ISO (localStorage 'epicas.weekNotes.v1')
   const [weekClosed, setWeekClosed] = useState<Record<string, string>>({})  // semanas ya cerradas, por lunes ISO (localStorage 'epicas.weekClosed.v1'; valor = ISO del cierre)
@@ -616,7 +626,7 @@ export default function EpicasDashboard({ initialEpics, ficha }: { initialEpics:
   const {
     renderPlanResumen,
   } = vistaResumen
-  const vistaHoy = useVistaHoy(datos, acciones, filasTarea, { activeEpics, arrastradas, boardHideDone, calOpen, calibration, dayCapacity, dayEpica, dayFeature, dayIniciativa, dayStripRef, dayTableEdit, dayView, detShowRoutines, fcOcultoDia, fechasClaveDia, focus, isCarried, isStuck, isToday, mdDay, movePick, orderSeq, orderTapMode, planCounts, planDone, planFilter, planItems, planMode, planPend, planSel, planSort, planTotal, prioMenu, renderPlanAjuste, renderPlanResumen, renderPlanSprint, renderPlanWeek, renderSprintAjuste, revOcultoDia, revisiones, rowMenu, semanaRev, setBoardHideDone, setCalMonth, setCalOpen, setDayCapacity, setDayCloseOpen, setDayEpica, setDayFeature, setDayIniciativa, setDayTableEdit, setDayView, setDetShowRoutines, setFcOcultoDia, setFeaturedId, setMdDay, setMovePick, setOrderSeq, setPickerOpen, setPlanFilter, setPlanMode, setPlanSel, setPlanSort, setPrioMenu, setRevOcultoDia, setRoutineStat, setRowMenu, setTaskView, setViewDate, setVistaOpen, setWeekCloseOpen, setWeekDif, setWeekEpica, setWorkFilter, stuckReason, taskDays, today, viewDate, vistaOpen, weekClosed, weekDif, weekEpica, weekFeature, weekSummary, workFilter })
+  const vistaHoy = useVistaHoy(datos, acciones, filasTarea, { activeEpics, arrastradas, boardHideDone, calOpen, calibration, dayCapacity, dayEpica, dayFeature, dayIniciativa, dayStripRef, dayTableEdit, dayView, detShowRoutines, fcOcultoDia, fechasClaveDia, focus, isCarried, isStuck, isToday, mdDay, movePick, orderSeq, orderTapMode, planCounts, planDone, planFilter, planItems, planMode, planPend, planSel, planSort, planTotal, prioMenu, renderPlanAjuste, renderPlanResumen, renderPlanSprint, renderPlanWeek, renderSprintAjuste, revEnCurso, revOcultoDia, revisiones, rowMenu, semanaRev, setBoardHideDone, setCalMonth, setCalOpen, setDayCapacity, setDayCloseOpen, setDayEpica, setDayFeature, setDayIniciativa, setDayTableEdit, setDayView, setDetShowRoutines, setFcOcultoDia, setFeaturedId, setMdDay, setMovePick, setOrderSeq, setPickerOpen, setPlanFilter, setPlanMode, setPlanSel, setPlanSort, setPrioMenu, setRevOcultoDia, setRoutineStat, setRowMenu, setTaskView, setViewDate, setVistaOpen, setWeekCloseOpen, setWeekDif, setWeekEpica, setWorkFilter, stuckReason, taskDays, today, viewDate, vistaOpen, weekClosed, weekDif, weekEpica, weekFeature, weekSummary, workFilter })
   const {
     renderPlanToday,
   } = vistaHoy

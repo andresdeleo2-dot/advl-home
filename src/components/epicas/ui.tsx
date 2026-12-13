@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import React, { useEffect, useRef, useState, type CSSProperties } from 'react'
 
 /* Piezas de interfaz sin estado propio de Épicas (salieron de EpicasDashboard.tsx el 2026-12-03). */
 
@@ -75,6 +75,25 @@ export function RichText({ value, onChange, placeholder, minHeight = 74 }: { val
   )
 }
 
+/* ─── Campo de fecha que no guarda fechas a medias ───────────────
+   Un <input type="date"> avisa en cada tecla: al escribir el año pasa por 0002, 0020, 0202… Con
+   value controlado y sin guardar esos pasos, React regresaba el campo a la fecha anterior y no se
+   podía teclear el año; guardándolos, cada tecla escribía una fecha absurda. Aquí el campo lleva su
+   propio valor y sólo avisa (onCommit) cuando la fecha ya es creíble; vacía, al salir del campo. */
+export const fechaCompleta = (v: string) => v === '' || /^(19|20|21)\d{2}-\d{2}-\d{2}$/.test(v)
+export function CampoFecha({ value, onCommit, style, ...rest }: { value: string; onCommit: (v: string) => void; style?: CSSProperties } & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type' | 'style'>) {
+  const [v, setV] = useState(value)
+  const ref = useRef<HTMLInputElement>(null)
+  // Si la fecha cambia por fuera (otra vista, deshacer), se refleja… salvo mientras la estás escribiendo.
+  useEffect(() => { if (document.activeElement !== ref.current) setV(value) }, [value])
+  return (
+    <input {...rest} ref={ref} type="date" value={v} style={style}
+      onChange={ev => { const n = ev.target.value; setV(n); if (n && fechaCompleta(n) && n !== value) onCommit(n) }}
+      // Vacío (borraste un pedazo o la tachaste) se aplica al salir del campo, no a media edición.
+      onBlur={ev => { const n = ev.target.value; if (!n) { if (value) onCommit('') } else if (!fechaCompleta(n)) setV(value); rest.onBlur?.(ev) }} />
+  )
+}
+
 /* ─── Íconos ─────────────────────────────────────────────────── */
 export function PencilIcon() {
   return <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
@@ -95,10 +114,13 @@ export function AvisoFlotante({ toast, setToast }: {
   setToast: (t: null) => void
 }) {
   return (
-    <div className="ep-abovenav" style={{ position: 'fixed', bottom: 22, left: '50%', transform: 'translateX(-50%)', zIndex: 80, background: toast.error ? '#B0522E' : '#16365F', color: '#fff', padding: '11px 18px', borderRadius: 12, fontSize: 13, fontWeight: 600, boxShadow: '0 16px 30px -14px rgba(8,18,36,.6)', display: 'flex', alignItems: 'center', gap: 14 }}>
-      <span>{toast.msg}</span>
+    // width max-content + tope: con left 50% el ancho disponible era media pantalla y en el celular el aviso
+    // se partía en una columna angosta de varios renglones.
+    <div className="ep-abovenav ep-aviso" role={toast.error ? 'alert' : 'status'} aria-live={toast.error ? 'assertive' : 'polite'}
+      style={{ position: 'fixed', bottom: 22, left: '50%', transform: 'translateX(-50%)', zIndex: 80, width: 'max-content', maxWidth: 'min(560px, calc(100vw - 24px))', boxSizing: 'border-box', background: toast.error ? '#B0522E' : '#16365F', color: '#fff', padding: '11px 18px', borderRadius: 12, fontSize: 13, fontWeight: 600, lineHeight: 1.35, boxShadow: '0 16px 30px -14px rgba(8,18,36,.6)', display: 'flex', alignItems: 'center', gap: 14 }}>
+      <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{toast.msg}</span>
       {toast.action && (
-        <button onClick={() => { const fn = toast.action!.fn; setToast(null); fn() }} style={{ border: 'none', background: 'transparent', color: '#E7C56B', fontWeight: 800, fontSize: 13, cursor: 'pointer', padding: 0, fontFamily: 'inherit' }}>{toast.action.label}</button>
+        <button type="button" className="ep-aviso-accion" onClick={() => { const fn = toast.action!.fn; setToast(null); fn() }} style={{ flexShrink: 0, border: '1px solid rgba(231,197,107,0.45)', background: 'rgba(231,197,107,0.12)', color: '#E7C56B', fontWeight: 800, fontSize: 13, cursor: 'pointer', padding: '6px 12px', margin: '-6px -8px -6px 0', borderRadius: 9, fontFamily: 'inherit', whiteSpace: 'nowrap' }}>{toast.action.label}</button>
       )}
     </div>
   )
@@ -115,8 +137,8 @@ export function FiltrosPlan({ value, onChange }: { value: FiltroPlan; onChange: 
   const enMas = FILTROS_MAS.some(([k]) => k === value)
   return (
     <>
-      {FILTROS_A_LA_VISTA.map(([k, label]) => <button key={k} onClick={() => onChange(k)} aria-pressed={value === k} style={chip(value === k)}>{label}</button>)}
-      <select value={enMas ? value : ''} onChange={e => onChange((e.target.value || 'todas') as FiltroPlan)} title="Más filtros" style={{ ...chip(enMas), padding: '4px 8px', outline: 'none' }}>
+      {FILTROS_A_LA_VISTA.map(([k, label]) => <button type="button" key={k} className="ep-toque" onClick={() => onChange(k)} aria-pressed={value === k} style={chip(value === k)}>{label}</button>)}
+      <select value={enMas ? value : ''} onChange={e => onChange((e.target.value || 'todas') as FiltroPlan)} title="Más filtros" aria-label="Más filtros" className="ep-toque" style={{ ...chip(enMas), padding: '4px 8px' }}>
         <option value="">Más filtros</option>
         {FILTROS_MAS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
       </select>

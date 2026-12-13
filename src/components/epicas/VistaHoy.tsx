@@ -10,6 +10,7 @@ import { estMinOf, nextSort, type SortSpec } from './orden'
 import { etiquetaFecha } from '@/lib/captura'
 import { flushSync, createPortal } from 'react-dom'
 import { goldBtn, FiltrosPlan } from './ui'
+import { useAbierta, BotonPlegar } from './plegar'
 import { SelectorEpica } from './ElegirEpica'
 import { planKey, applyPlanStatus, relocateDayPlan, isMultiDay, dayPlanFor, doneOnDay, estMinForDay, difForDay, STRIP_BACK, STRIP_LEN } from './planDia'
 import { type CSSProperties, useState, useRef, useMemo } from 'react'
@@ -65,6 +66,7 @@ export type UiVistaHoy = {
   renderPlanWeek: () => JSX.Element
   renderSprintAjuste: (weekMondays: string[]) => JSX.Element
   revisiones: Record<string, string>
+  revEnCurso: boolean
   revOcultoDia: string
   rowMenu: string | null
   semanaRev: string
@@ -117,9 +119,17 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
   const { epics, epicsRef, featuresReady, iniciativaIdReady, loadEpics, patchEpic, remindReady, showToast, snapshot, undoToast } = datos
   const { applyComplete, diasCon, effWaitingSince, maxPlanOrderFor, patchObjetivo, planTaskToDay, setPriority, setTaskProgress, setTaskStatus, toggleDayPlanDone, waitingUpdates } = acciones
   const { addTaskInline, applyPlanOrder, cancelTapOrder, commitTapOrder, completeFromPlan, cycleDifficulty, fcDot, fcTitle, followUpWaiting, keyToTask, matchWeekIni, newTaskForDay, orderNum, orderTapToggle, passWork, removeFromPlan, renderDayTable, renderEpicaChips, renderFeatureFilterChipsInline, renderIniciativaFilterChipsInline, renderMasterDetail, renderMonthPopover, renderWorkFilters, rowTimeChip, rowWaitChip, setDifficultyVal, startTapOrder, togglePlanSel, uncompleteFromPlan } = filasTarea
-  const { activeEpics, arrastradas, boardHideDone, calOpen, calibration, dayCapacity, dayEpica, dayFeature, dayIniciativa, dayStripRef, dayTableEdit, dayView, detShowRoutines, fcOcultoDia, fechasClaveDia, focus, isCarried, isStuck, isToday, mdDay, movePick, orderSeq, orderTapMode, planCounts, planDone, planFilter, planItems, planMode, planPend, planSel, planSort, planTotal, prioMenu, renderPlanAjuste, renderPlanResumen, renderPlanSprint, renderPlanWeek, renderSprintAjuste, revOcultoDia, revisiones, rowMenu, semanaRev, setBoardHideDone, setCalMonth, setCalOpen, setDayCapacity, setDayCloseOpen, setDayEpica, setDayFeature, setDayIniciativa, setDayTableEdit, setDayView, setDetShowRoutines, setFcOcultoDia, setFeaturedId, setMdDay, setMovePick, setOrderSeq, setPickerOpen, setPlanFilter, setPlanMode, setPlanSel, setPlanSort, setPrioMenu, setRevOcultoDia, setRoutineStat, setRowMenu, setTaskView, setViewDate, setVistaOpen, setWeekCloseOpen, setWeekDif, setWeekEpica, setWorkFilter, stuckReason, taskDays, today, viewDate, vistaOpen, weekClosed, weekDif, weekEpica, weekFeature, weekSummary, workFilter } = ui
+  const { activeEpics, arrastradas, boardHideDone, calOpen, calibration, dayCapacity, dayEpica, dayFeature, dayIniciativa, dayStripRef, dayTableEdit, dayView, detShowRoutines, fcOcultoDia, fechasClaveDia, focus, isCarried, isStuck, isToday, mdDay, movePick, orderSeq, orderTapMode, planCounts, planDone, planFilter, planItems, planMode, planPend, planSel, planSort, planTotal, prioMenu, renderPlanAjuste, renderPlanResumen, renderPlanSprint, renderPlanWeek, renderSprintAjuste, revEnCurso, revOcultoDia, revisiones, rowMenu, semanaRev, setBoardHideDone, setCalMonth, setCalOpen, setDayCapacity, setDayCloseOpen, setDayEpica, setDayFeature, setDayIniciativa, setDayTableEdit, setDayView, setDetShowRoutines, setFcOcultoDia, setFeaturedId, setMdDay, setMovePick, setOrderSeq, setPickerOpen, setPlanFilter, setPlanMode, setPlanSel, setPlanSort, setPrioMenu, setRevOcultoDia, setRoutineStat, setRowMenu, setTaskView, setViewDate, setVistaOpen, setWeekCloseOpen, setWeekDif, setWeekEpica, setWorkFilter, stuckReason, taskDays, today, viewDate, vistaOpen, weekClosed, weekDif, weekEpica, weekFeature, weekSummary, workFilter } = ui
   const [menuRect, setMenuRect] = useState<DOMRect | null>(null)  // ancla del popover (⋯ o prioridad) abierto
-  const [doneOpen, setDoneOpen] = useState(true)
+  // Cada sección con título se pliega con el mismo botón y el navegador recuerda cómo quedó.
+  const [doneOpen, alternarDone] = useAbierta('epicas.hoy.hechas.abierta.v1')
+  const [rutinasAbierta, alternarRutinas] = useAbierta('epicas.hoy.rutinas.abierta.v1')
+  const [recordAbierta, alternarRecord] = useAbierta('epicas.hoy.recordatorios.abierta.v1')
+  const [trabajadasAbierta, alternarTrabajadas] = useAbierta('epicas.hoy.trabajadas.abierta.v1')
+  const [subtareasAbierta, alternarSubtareas] = useAbierta('epicas.hoy.subtareas.abierta.v1')
+  const [trabajasteAbierta, alternarTrabajaste] = useAbierta('epicas.hoy.trabajaste.abierta.v1')
+  const [esperaAbierta, alternarEspera] = useAbierta('epicas.hoy.espera.abierta.v1')
+  const [trabajoAbierto, alternarTrabajo] = useAbierta('epicas.hoy.trabajo.abierta.v1', false)   // renglón «Trabajo de hoy» (secundario)
   // Orden de la lista Detalle del Enfoque ("Todas las actividades") — INDEPENDIENTE de backlogSort
   // (son secciones distintas; si compartieran el mismo estado, ordenar en una movería la otra sin
   // que la hubieras tocado). 'manual' = el comportamiento de siempre (planOrder + tocar para ordenar).
@@ -129,7 +139,7 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
   const [dropIndex, setDropIndex] = useState<number | null>(null)
   const [planMoveDay, setPlanMoveDay] = useState('')               // date input de la barra de acciones
   const [hideYesterday, setHideYesterday] = useState(false)
-  const [arrastreAbierto, setArrastreAbierto] = useState(false)   // «De días anteriores» va plegado a una línea; se abre al tocarla
+  const [arrastreAbierto, alternarArrastre] = useAbierta('epicas.hoy.arrastre.abierta.v1', false)   // «De días anteriores» va plegado a una línea; se abre al tocarla
   const [fcAbierto, setFcAbierto] = useState<boolean | null>(null)   // fechas clave: null = solas (abiertas si hay alguna por venir; plegadas si todas ya vencieron)
   const [fcVerTodas, setFcVerTodas] = useState(false)    // banda de fechas clave: ver más de 3
   const [dragOverDay, setDragOverDay] = useState<string | null>(null)        // chip de la tira bajo el drag
@@ -252,11 +262,15 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
   // Trae al plan de hoy TODAS las pendientes de días anteriores (reprograma plan=hoy).
   const bringOverdue = () => {
     let base = maxPlanOrderFor(today)
-    const byEpic = new Map<string, { e: Epica; idx: number[] }>()
-    arrastradas.forEach(x => { if (!byEpic.has(x.e.id)) byEpic.set(x.e.id, { e: x.e, idx: [] }); byEpic.get(x.e.id)!.idx.push(x.i) })
-    byEpic.forEach(({ e, idx }) => {
+    const byEpic = new Map<string, { e: Epica; ids: string[] }>()
+    arrastradas.forEach(x => { if (!x.t.id) return; if (!byEpic.has(x.e.id)) byEpic.set(x.e.id, { e: x.e, ids: [] }); byEpic.get(x.e.id)!.ids.push(x.t.id) })
+    const snaps = snapshot([...byEpic.keys()])
+    byEpic.forEach(({ e: e0, ids }) => {
+      const e = epicsRef.current.find(x => x.id === e0.id) || e0   // la versión más reciente, no la del último pintado
       const tasks = clone(e.tasks)
-      idx.forEach(i => {
+      ids.forEach(id => {
+        const i = tasks.findIndex(q => q.id === id)   // por id: el orden de la lista pudo cambiar desde el último pintado
+        if (i < 0) return
         base += 1000; tasks[i].plan = today
         if (!tasks[i].priority) tasks[i].priority = prioFromDue(tasks[i].due)
         tasks[i].planOrder = base
@@ -264,7 +278,7 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
       })
       patchEpic(e.id, { tasks })
     })
-    showToast(`${arrastradas.length} ${arrastradas.length === 1 ? 'pendiente traída' : 'pendientes traídas'} a hoy`)
+    undoToast(`${arrastradas.length} ${arrastradas.length === 1 ? 'pendiente traída' : 'pendientes traídas'} a hoy`, snaps)
   }
   const planSelGroup = () => {
     const m = new Map<string, number[]>()
@@ -699,9 +713,9 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
     const ageLbl = waitAgeLabel(age)
     const updates = waitingUpdates(t)
     return (
-      <div key={key} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 11px', borderRadius: 12, border: `1px solid ${nudge ? 'rgba(176,82,46,0.45)' : 'rgba(194,147,58,0.3)'}`, background: nudge ? 'rgba(176,82,46,0.07)' : 'rgba(194,147,58,0.06)', borderLeft: `3px solid ${nudge ? '#B0522E' : '#C2933A'}` }}>
+      <div key={key} className="ep-hoy-espera" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 11px', borderRadius: 12, border: `1px solid ${nudge ? 'rgba(176,82,46,0.45)' : 'rgba(194,147,58,0.3)'}`, background: nudge ? 'rgba(176,82,46,0.07)' : 'rgba(194,147,58,0.06)', borderLeft: `3px solid ${nudge ? '#B0522E' : '#C2933A'}` }}>
         <span style={{ flexShrink: 0, fontSize: 15, lineHeight: 1 }}>{wm.icon}</span>
-        <div style={{ flex: 1, minWidth: 0 }}>
+        <div className="ep-hoy-espera-txt" style={{ flex: 1, minWidth: 0 }}>
           <div onClick={() => setTaskView({ eId: e.id, tid: t.id! })} title="Ver tarea" style={{ fontSize: 14, fontWeight: 600, color: '#16365F', cursor: 'pointer', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.t}</div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
             <button onClick={() => setFeaturedId(e.id)} title={`Ver ${e.name}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, fontSize: 11, color: 'rgba(20,35,61,0.5)' }}><span style={{ width: 8, height: 8, borderRadius: 99, background: e.color }} />{e.name}</button>
@@ -817,8 +831,7 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
             {/* Plegado a fondo: cuando vistaOpen es false, esta flecha es lo ÚNICO que queda aparte
                 del título — interruptor de vista, filtros y lista viven todos adentro de lo que
                 se pliega, no sólo la lista como antes. */}
-            <button onClick={() => setVistaOpen(v => !v)} aria-expanded={vistaOpen} aria-controls="vista-body" aria-label={vistaOpen ? 'Plegar' : 'Desplegar'}
-              style={{ cursor: 'pointer', border: 'none', background: 'rgba(15,35,64,0.06)', borderRadius: 9, height: 32, width: 32, color: 'rgba(20,35,61,0.55)', fontSize: 14, flexShrink: 0, transform: vistaOpen ? 'none' : 'rotate(180deg)', transition: 'transform .15s' }}>▾</button>
+            <BotonPlegar abierta={vistaOpen} onClick={() => setVistaOpen(v => !v)} nombre={board ? 'el plan' : 'el enfoque de hoy'} controla="vista-body" />
           </div>
 
           {vistaOpen && (<div id="vista-body">
@@ -831,7 +844,7 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
                 })}
               </div>
               {/* El calendario del mes y la línea de tiempo viven en el Roadmap (antes había copias aquí). */}
-              <a href={`/roadmap?v=calendario&cz=${week || ajuste || resumen ? 'semana' : multi ? 'mes' : 'dia'}&d=${viewDate}${weekEpica !== 'todas' ? `&ep=${encodeURIComponent(weekEpica)}` : ''}`} title="El calendario del mes y la línea de tiempo están en Roadmap" style={{ font: '700 12px var(--font-ui)', color: '#A87A2C', textDecoration: 'none', whiteSpace: 'nowrap', padding: '6px 4px' }}>📅 Calendario en Roadmap ↗</a>
+              <a href={`/roadmap?v=calendario&cz=${week || ajuste || resumen ? 'semana' : multi ? 'mes' : 'dia'}&d=${viewDate}${weekEpica !== 'todas' ? `&ep=${encodeURIComponent(weekEpica)}` : ''}`} title="El calendario del mes y la línea de tiempo están en Roadmap" className="ep-hoy-tap" style={{ font: '700 12px var(--font-ui)', color: '#A87A2C', textDecoration: 'none', whiteSpace: 'nowrap', padding: '6px 4px' }}>📅 Calendario en Roadmap ↗</a>
               {/* Navegación por horizonte, o "‹ Hoy" en modo día */}
               {board ? (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -863,8 +876,8 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
                     <span style={{ font: '800 11px var(--font-ui)', color: c, whiteSpace: 'nowrap' }}>{load}/{dayCapacity}</span>
                     {calMin > 0 && <span title={`≈ tiempo estimado del día por dificultad${calibration.totalN >= 3 ? ' · ajustado con tu calibración' : ''}`} style={{ font: '800 10.5px var(--font-ui)', color: c, whiteSpace: 'nowrap', opacity: .85 }}>· ≈{asH(calMin)}</span>}
                     <span style={{ display: 'inline-flex', gap: 2 }}>
-                      <button onClick={() => setDayCapacity(v => Math.max(1, v - 1))} aria-label="Bajar presupuesto" style={{ height: 16, width: 16, borderRadius: 4, cursor: 'pointer', border: 'none', background: 'rgba(15,35,64,0.06)', color: c, fontSize: 11, lineHeight: 1 }}>−</button>
-                      <button onClick={() => setDayCapacity(v => Math.min(40, v + 1))} aria-label="Subir presupuesto" style={{ height: 16, width: 16, borderRadius: 4, cursor: 'pointer', border: 'none', background: 'rgba(15,35,64,0.06)', color: c, fontSize: 11, lineHeight: 1 }}>+</button>
+                      <button onClick={() => setDayCapacity(v => Math.max(1, v - 1))} aria-label="Bajar presupuesto" title="Bajar el presupuesto del día" className="ep-hoy-cap" style={{ height: 16, width: 16, borderRadius: 4, cursor: 'pointer', border: 'none', background: 'rgba(15,35,64,0.06)', color: c, fontSize: 11, lineHeight: 1 }}>−</button>
+                      <button onClick={() => setDayCapacity(v => Math.min(40, v + 1))} aria-label="Subir presupuesto" title="Subir el presupuesto del día" className="ep-hoy-cap" style={{ height: 16, width: 16, borderRadius: 4, cursor: 'pointer', border: 'none', background: 'rgba(15,35,64,0.06)', color: c, fontSize: 11, lineHeight: 1 }}>+</button>
                     </span>
                   </div>
                 )
@@ -973,17 +986,61 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
 
           {renderDayStrip()}
 
+          <div className="ep-hoy-avisos">
           {/* Revisión semanal pendiente (vie–lun): una línea discreta, descartable por el día. */}
           {isToday && revPendiente && revOcultoDia !== today && (
-            <div style={{ marginTop: 14, display: 'flex', alignItems: 'center', gap: 4, minHeight: 40, borderRadius: 11, border: '1px dashed rgba(194,147,58,0.45)', padding: '2px 3px 2px 13px' }}>
+            <div style={{ flex: '1 1 300px', minWidth: 0, display: 'flex', alignItems: 'center', gap: 4, minHeight: 40, borderRadius: 11, border: '1px dashed rgba(194,147,58,0.45)', padding: '2px 3px 2px 13px' }}>
               <span style={{ flex: 1, minWidth: 0, font: '700 12px var(--font-ui)', color: '#A87A2C', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 📋 Revisión semanal pendiente<span className="ep-hide-sm" style={{ fontWeight: 600, color: 'rgba(20,35,61,0.45)' }}> · {weekRangeLabel(semanaRev)}</span> ·
               </span>
-              <button onClick={() => setWeekCloseOpen(true)} style={{ flexShrink: 0, minHeight: 34, cursor: 'pointer', border: '1px solid rgba(194,147,58,0.45)', background: 'rgba(194,147,58,0.10)', color: '#A87A2C', borderRadius: 9, padding: '0 12px', font: '800 12px var(--font-ui)' }}>Empezar</button>
+              <button onClick={() => setWeekCloseOpen(true)} style={{ flexShrink: 0, minHeight: 34, cursor: 'pointer', border: '1px solid rgba(194,147,58,0.45)', background: 'rgba(194,147,58,0.10)', color: '#A87A2C', borderRadius: 9, padding: '0 12px', font: '800 12px var(--font-ui)' }}>{revEnCurso ? 'Continuar' : 'Empezar'}</button>
               <button onClick={() => ocultarAvisoRevision(today)} aria-label="Ocultar por hoy" title="Ocultar por hoy" style={{ flexShrink: 0, minHeight: 34, minWidth: 34, cursor: 'pointer', border: 'none', background: 'transparent', color: 'rgba(20,35,61,0.4)', borderRadius: 9, fontSize: 13 }}>✕</button>
             </div>
           )}
 
+          {/* De días anteriores: plegado a una línea (la lista de 10 empujaba el plan de hoy hasta abajo). */}
+          {isToday && arrastradas.length > 0 && !hideYesterday && (
+            <div style={{ flex: arrastreAbierto ? '1 1 100%' : '1 1 380px', minWidth: 0, alignSelf: 'flex-start', borderRadius: arrastreAbierto ? 13 : 11, background: arrastreAbierto ? 'rgba(176,82,46,0.06)' : 'transparent', border: arrastreAbierto ? '1px solid rgba(176,82,46,0.28)' : '1px dashed rgba(176,82,46,0.4)', overflow: 'hidden' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', minHeight: 34, padding: '0 6px 0 13px', background: arrastreAbierto ? 'rgba(176,82,46,0.08)' : 'transparent' }}>
+                <button type="button" onClick={() => alternarArrastre()} aria-expanded={arrastreAbierto} title={arrastreAbierto ? 'Plegar la lista' : 'Ver las tareas'}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flex: '1 1 200px', minWidth: 0, minHeight: 34, cursor: 'pointer', border: 'none', background: 'transparent', padding: 0, textAlign: 'left', font: '700 12px var(--font-ui)', color: '#B0522E' }}>
+                  <span aria-hidden="true">⏳</span>
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{arrastradas.length} {arrastradas.length === 1 ? 'tarea de días anteriores' : 'tareas de días anteriores'}</span>
+                  <span aria-hidden="true" style={{ fontWeight: 700, color: 'rgba(20,35,61,0.45)', whiteSpace: 'nowrap' }}>{arrastreAbierto ? '' : 'Ver'}</span>
+                </button>
+                <button onClick={bringOverdue} aria-label="Reprogramar todas para hoy" title="Reprogramar todas para hoy" style={{ minHeight: 34, border: 'none', background: 'transparent', color: '#B0522E', font: '800 11.5px var(--font-ui)', cursor: 'pointer', whiteSpace: 'nowrap', padding: '0 6px' }}>Traer todas a hoy →</button>
+                <button onClick={() => setHideYesterday(true)} aria-label="Ocultar por ahora" title="Ocultar por ahora" className="ep-hoy-tap" style={{ minHeight: 34, minWidth: 30, border: 'none', background: 'transparent', color: 'rgba(20,35,61,0.55)', cursor: 'pointer', fontSize: 14, lineHeight: 1 }}>✕</button>
+                <BotonPlegar abierta={arrastreAbierto} onClick={() => alternarArrastre()} nombre="tareas de días anteriores" />
+              </div>
+              {arrastreAbierto && (
+              <div style={{ padding: '2px 6px 4px' }}>
+                {arrastradas.map(({ e, t, i }) => {
+                  const dc = diasCon(t)
+                  const late = Math.round((new Date(today + 'T00:00:00').getTime() - new Date((t.plan || today) + 'T00:00:00').getTime()) / 86400000)
+                  const dt = dueTone(t.due, false)
+                  return (
+                    <div key={planKey(e.id, t)} onClick={() => setTaskView({ eId: e.id, tid: t.id! })} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 8px', borderRadius: 9, cursor: 'pointer' }}
+                      onMouseEnter={ev => (ev.currentTarget.style.background = 'rgba(176,82,46,0.05)')} onMouseLeave={ev => (ev.currentTarget.style.background = 'transparent')}>
+                      <span style={{ flexShrink: 0, width: 8, height: 8, borderRadius: 99, background: e.color }} />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: 13, fontWeight: 600, color: '#16365F', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.t}</div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginTop: 3, flexWrap: 'wrap' }}>
+                          <span style={{ fontSize: 10.5, color: 'rgba(20,35,61,0.5)' }}>{e.name}</span>
+                          <span style={{ fontSize: 10, fontWeight: 700, color: '#B0522E' }}>· se planeó hace {late}{late === 1 ? ' día' : ' días'}</span>
+                          {dc >= 1 && <span title="Desde que empezaste con esta tarea" style={{ fontSize: 10, fontWeight: 700, color: 'rgba(20,35,61,0.5)' }}>· 🕐 {dc}{dc === 1 ? ' día' : ' días'} en esto</span>}
+                          {t.due && <span style={{ fontSize: 10, fontWeight: 700, color: dt.c }}>· {fmtDue(t.due)}</span>}
+                        </div>
+                      </div>
+                      <button onClick={ev => { ev.stopPropagation(); planTaskToDay(e, i, today) }} aria-label="Traer solo esta a hoy" title="Traer solo esta a hoy" style={{ flexShrink: 0, border: '1px solid rgba(176,82,46,0.4)', background: '#fff', color: '#B0522E', borderRadius: 8, padding: '4px 9px', font: '800 11px var(--font-ui)', cursor: 'pointer', whiteSpace: 'nowrap' }}>Hoy →</button>
+                    </div>
+                  )
+                })}
+              </div>
+              )}
+            </div>
+          )}
+
+          </div>
           {/* Fechas clave (hitos, objetivos, iniciativas, features) vencidas o a ≤3 días del día que ves. */}
           {(() => {
             const fcs = fechasBanda
@@ -1010,7 +1067,8 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
                   <span style={{ font: '800 10.5px/1 var(--font-ui)', letterSpacing: '.06em', textTransform: 'uppercase', color: tono }}>Fechas clave</span>
                   <span style={{ fontSize: 10.5, fontWeight: 800, color: 'rgba(20,35,61,0.45)' }}>{fcs.length}</span>
                   <span style={{ flex: 1 }} />
-                  <button onClick={() => { ocultarFechasClave(today); setFcVerTodas(false); setFcAbierto(false) }} title="Plegar a una línea hasta mañana" style={{ ...actBtn, border: 'none', background: 'transparent', color: 'rgba(20,35,61,0.5)', font: '700 11px var(--font-ui)', padding: '0 8px' }}>Ocultar por hoy</button>
+                  <span className="ep-hide-sm" style={{ fontSize: 10.5, color: 'rgba(20,35,61,0.45)' }}>al plegar, se queda plegada hasta mañana</span>
+                  <BotonPlegar abierta onClick={() => { ocultarFechasClave(today); setFcVerTodas(false); setFcAbierto(false) }} nombre="fechas clave" />
                 </div>
                 <div style={{ padding: '2px 6px 4px' }}>
                   {shown.map((fc, k) => {
@@ -1046,47 +1104,6 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
             )
           })()}
 
-          {/* De días anteriores: plegado a una línea (la lista de 10 empujaba el plan de hoy hasta abajo). */}
-          {isToday && arrastradas.length > 0 && !hideYesterday && (
-            <div style={{ marginTop: 8, borderRadius: arrastreAbierto ? 13 : 11, background: arrastreAbierto ? 'rgba(176,82,46,0.06)' : 'transparent', border: arrastreAbierto ? '1px solid rgba(176,82,46,0.28)' : '1px dashed rgba(176,82,46,0.4)', overflow: 'hidden' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', minHeight: 34, padding: '0 6px 0 13px', background: arrastreAbierto ? 'rgba(176,82,46,0.08)' : 'transparent' }}>
-                <button type="button" onClick={() => setArrastreAbierto(v => !v)} aria-expanded={arrastreAbierto} title={arrastreAbierto ? 'Plegar la lista' : 'Ver las tareas'}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flex: '1 1 200px', minWidth: 0, minHeight: 34, cursor: 'pointer', border: 'none', background: 'transparent', padding: 0, textAlign: 'left', font: '700 12px var(--font-ui)', color: '#B0522E' }}>
-                  <span aria-hidden="true">⏳</span>
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{arrastradas.length} {arrastradas.length === 1 ? 'tarea de días anteriores' : 'tareas de días anteriores'}</span>
-                  <span style={{ fontWeight: 700, color: 'rgba(20,35,61,0.45)', whiteSpace: 'nowrap' }}>{arrastreAbierto ? 'Plegar ▴' : 'Ver ▾'}</span>
-                </button>
-                <button onClick={bringOverdue} aria-label="Reprogramar todas para hoy" title="Reprogramar todas para hoy" style={{ minHeight: 34, border: 'none', background: 'transparent', color: '#B0522E', font: '800 11.5px var(--font-ui)', cursor: 'pointer', whiteSpace: 'nowrap', padding: '0 6px' }}>Traer todas a hoy →</button>
-                <button onClick={() => setHideYesterday(true)} aria-label="Ocultar por ahora" title="Ocultar por ahora" style={{ minHeight: 34, minWidth: 30, border: 'none', background: 'transparent', color: 'rgba(20,35,61,0.55)', cursor: 'pointer', fontSize: 14, lineHeight: 1 }}>✕</button>
-              </div>
-              {arrastreAbierto && (
-              <div style={{ padding: '2px 6px 4px' }}>
-                {arrastradas.map(({ e, t, i }) => {
-                  const dc = diasCon(t)
-                  const late = Math.round((new Date(today + 'T00:00:00').getTime() - new Date((t.plan || today) + 'T00:00:00').getTime()) / 86400000)
-                  const dt = dueTone(t.due, false)
-                  return (
-                    <div key={planKey(e.id, t)} onClick={() => setTaskView({ eId: e.id, tid: t.id! })} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 8px', borderRadius: 9, cursor: 'pointer' }}
-                      onMouseEnter={ev => (ev.currentTarget.style.background = 'rgba(176,82,46,0.05)')} onMouseLeave={ev => (ev.currentTarget.style.background = 'transparent')}>
-                      <span style={{ flexShrink: 0, width: 8, height: 8, borderRadius: 99, background: e.color }} />
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 13, fontWeight: 600, color: '#16365F', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.t}</div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginTop: 3, flexWrap: 'wrap' }}>
-                          <span style={{ fontSize: 10.5, color: 'rgba(20,35,61,0.5)' }}>{e.name}</span>
-                          <span style={{ fontSize: 10, fontWeight: 700, color: '#B0522E' }}>· se planeó hace {late}{late === 1 ? ' día' : ' días'}</span>
-                          {dc >= 1 && <span title="Desde que empezaste con esta tarea" style={{ fontSize: 10, fontWeight: 700, color: 'rgba(20,35,61,0.5)' }}>· 🕐 {dc}{dc === 1 ? ' día' : ' días'} en esto</span>}
-                          {t.due && <span style={{ fontSize: 10, fontWeight: 700, color: dt.c }}>· {fmtDue(t.due)}</span>}
-                        </div>
-                      </div>
-                      <button onClick={ev => { ev.stopPropagation(); planTaskToDay(e, i, today) }} aria-label="Traer solo esta a hoy" title="Traer solo esta a hoy" style={{ flexShrink: 0, border: '1px solid rgba(176,82,46,0.4)', background: '#fff', color: '#B0522E', borderRadius: 8, padding: '4px 9px', font: '800 11px var(--font-ui)', cursor: 'pointer', whiteSpace: 'nowrap' }}>Hoy →</button>
-                    </div>
-                  )
-                })}
-              </div>
-              )}
-            </div>
-          )}
-
           {/* Próximos recordatorios (los remindAt sólo suenan con la app abierta; aquí se VEN). */}
           {isToday && remindReady.current && (() => {
             const nowMs = Date.now()
@@ -1098,10 +1115,13 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
             if (!rem.length) return null
             return (
               <div style={{ marginTop: 16, borderRadius: 13, background: 'rgba(122,111,176,0.06)', border: '1px solid rgba(122,111,176,0.28)', padding: '9px 13px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: recordAbierta ? 4 : 0 }}>
                   <span style={{ font: '800 10px/1 var(--font-ui)', letterSpacing: '.08em', textTransform: 'uppercase', color: '#5E5490' }}>🔔 Próximos recordatorios</span>
+                  <span style={{ fontSize: 10.5, fontWeight: 800, color: 'rgba(20,35,61,0.45)' }}>{rem.length}</span>
+                  <span style={{ flex: 1 }} />
+                  <BotonPlegar abierta={recordAbierta} onClick={() => alternarRecord()} nombre="recordatorios" controla="hoy-recordatorios" />
                 </div>
-                <div style={{ display: 'flex', flexDirection: 'column' }}>
+                {recordAbierta && <div id="hoy-recordatorios" style={{ display: 'flex', flexDirection: 'column' }}>
                   {rem.map(({ e, t }) => { const d = new Date(t.remindAt!); const past = Date.parse(t.remindAt!) < nowMs
                     return (
                       <div key={planKey(e.id, t)} onClick={() => setTaskView({ eId: e.id, tid: t.id! })} style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '5px 2px', cursor: 'pointer' }}>
@@ -1112,7 +1132,7 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
                       </div>
                     )
                   })}
-                </div>
+                </div>}
               </div>
             )
           })()}
@@ -1122,17 +1142,22 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
             const todayIdx = (new Date(today + 'T00:00:00').getDay() + 6) % 7
             const all = activeEpics.flatMap(e => (e.routines || []).map((r, ri) => ({ e, r, ri })))
             if (all.length === 0) return null
+            const hechasHoy = all.filter(({ r }) => getRoutineWeek(r, monday)[todayIdx]).length
             return (
-              <div style={{ marginTop: 16 }}>
-                <div style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.2em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.55)', marginBottom: 8 }}>Rutinas de hoy</div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
+              <div className="ep-hoy-rutinas" style={{ marginTop: 14, display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 32, marginBottom: rutinasAbierta ? 4 : 0 }}>
+                  <span style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.2em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.55)' }}>Rutinas de hoy</span>
+                  <span style={{ fontSize: 10.5, fontWeight: 800, color: hechasHoy === all.length ? '#2E6E6E' : 'rgba(20,35,61,0.5)' }}>{hechasHoy} de {all.length} hechas</span>
+                </div>
+                {rutinasAbierta && <div id="hoy-rutinas" style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
                   {all.map(({ e, r, ri }) => {
                     const wk = getRoutineWeek(r, monday)
                     const on = wk[todayIdx]; const n = wk.filter(Boolean).length
                     const nc = n >= 5 ? '#2E6E6E' : n >= 3 ? '#A87A2C' : 'rgba(20,35,61,0.4)'
                     return (
                       <span key={e.id + ':' + ri} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, borderRadius: 99, padding: '5px 6px 5px 9px', border: on ? `1px solid ${e.color}` : '1px solid rgba(15,35,64,0.12)', background: on ? 'rgba(15,35,64,0.02)' : '#fff' }}>
-                        <button onClick={() => toggleRoutineToday(e, ri)} title={on ? 'Hecha hoy' : 'Marcar hoy'} style={{ height: 18, width: 18, borderRadius: 5, cursor: 'pointer', border: on ? 'none' : '1.5px solid rgba(15,35,64,0.25)', background: on ? e.color : '#fff', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{on && <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M20 6 9 17l-5-5" /></svg>}</button>
+                        <button onClick={() => toggleRoutineToday(e, ri)} className="ep-hoy-chk" aria-pressed={!!on} aria-label={`${on ? 'Desmarcar' : 'Marcar'} «${r.t}» hoy`} title={on ? 'Hecha hoy · toca para desmarcar' : 'Marcar hoy'} style={{ height: 18, width: 18, borderRadius: 5, cursor: 'pointer', border: on ? 'none' : '1.5px solid rgba(15,35,64,0.25)', background: on ? e.color : '#fff', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{on && <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M20 6 9 17l-5-5" /></svg>}</button>
                         <button onClick={() => setRoutineStat({ eId: e.id, ri })} aria-label="Ver estadísticas" title="Ver estadísticas" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, border: 'none', background: 'transparent', cursor: 'pointer', padding: 0 }}>
                           <span style={{ fontSize: 12, fontWeight: 600, color: '#16365F' }}>{r.t}</span>
                           <span style={{ fontSize: 10.5, fontWeight: 700, color: nc }}>{n}/7</span>
@@ -1140,7 +1165,9 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
                       </span>
                     )
                   })}
+                </div>}
                 </div>
+                <BotonPlegar abierta={rutinasAbierta} onClick={() => alternarRutinas()} nombre="rutinas de hoy" controla="hoy-rutinas" />
               </div>
             )
           })()}
@@ -1211,7 +1238,7 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
                 return (
                   <>
                     {planItems.length > 0 && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8, flexWrap: 'wrap' }}>
+                      <div className="ep-hoy-filtros" style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8, flexWrap: 'wrap' }}>
                         {/* Vista Lista | Tabla del enfoque de día */}
                         <div role="group" aria-label="Vista del enfoque de día" style={{ display: 'inline-flex', gap: 2, padding: 2, borderRadius: 9, background: 'rgba(15,35,64,0.05)', border: '1px solid rgba(15,35,64,0.08)' }}>
                           {([['lista', 'Lista'], ['tabla', 'Tabla']] as const).map(([v, label]) => {
@@ -1250,13 +1277,21 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
                         {/* Sub-sub-filtro por Iniciativa, un nivel más de cascada */}
                         {effDayEpica !== 'todas' && renderIniciativaFilterChipsInline(effDayEpica, dayFeature, dayIniciativa, setDayIniciativa)}
                         {(effDayEpica !== 'todas' || dayFeature !== 'todas' || dayIniciativa !== 'todas') && <button onClick={() => { setDayEpica('todas'); setDayFeature('todas'); setDayIniciativa('todas') }} style={{ cursor: 'pointer', border: 'none', background: 'transparent', color: '#A87A2C', fontSize: 11, fontWeight: 700 }}>Limpiar</button>}
+                        {/* «Trabajo de hoy» es secundario: vive plegado en un chip y se abre solo si hay un filtro puesto. */}
+                        <button type="button" onClick={() => alternarTrabajo()} aria-expanded={trabajoAbierto || !!workFilter} title={workFilter ? 'Hay un filtro de trabajo puesto' : 'Filtrar por lo que ya trabajaste hoy'}
+                          style={{ cursor: 'pointer', borderRadius: 99, padding: '4px 10px', fontSize: 11, fontWeight: 700, border: workFilter ? '1.5px solid #2E6E6E' : '1px solid rgba(15,35,64,0.12)', background: workFilter ? 'rgba(62,142,142,0.12)' : '#fff', color: workFilter ? '#1F5A5A' : 'rgba(20,35,61,0.6)' }}>
+                          ⚡ {isToday ? 'Trabajo de hoy' : 'Trabajo del día'}{workFilter ? ' · filtrando' : ''} <span aria-hidden="true">{trabajoAbierto || workFilter ? '▴' : '▾'}</span>
+                        </button>
                         <span style={{ flex: 1 }} />
+                        {manual && !table && filtered.length > 1 && planSel.size === 0 && !orderTapMode && (
+                          <button onClick={startTapOrder} title="Toca las tareas en el orden que las harás y se numeran solas. También puedes arrastrarlas con la manija, o marcar la casilla para cambiar varias a la vez." style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5, borderRadius: 99, padding: '4px 11px', font: '800 11.5px var(--font-ui)', border: '1px solid rgba(194,147,58,0.5)', background: 'rgba(194,147,58,0.12)', color: '#A87A2C' }}>👆 Ordenar tocando</button>
+                        )}
                         {table && <span style={{ fontSize: 11, color: 'rgba(20,35,61,0.5)' }}>{dayTableEdit ? 'Edita las celdas · las fechas abren calendario' : 'Clic en fila = ver/editar · flechas = mover · encabezado = ordenar'}</span>}
                         {table && <button onClick={() => setDayTableEdit(v => !v)} title="Editar la tabla como hoja de cálculo" style={{ cursor: 'pointer', borderRadius: 9, padding: '5px 12px', fontSize: 11.5, fontWeight: 700, border: dayTableEdit ? 'none' : '1px solid rgba(15,35,64,0.14)', ...(dayTableEdit ? { background: '#10233F', color: '#fff' } : { background: '#fff', color: 'rgba(20,35,61,0.65)' }) }}>{dayTableEdit ? '✓ Listo' : '✎ Editar tabla'}</button>}
                         {!table && !manual && planFilter === 'todas' && list.length > 1 && <button onClick={() => commitPlanOrder(list)} aria-label="Guardar este orden como el orden manual" title="Guardar este orden como el orden manual" style={{ cursor: 'pointer', border: 'none', background: 'transparent', color: '#A87A2C', font: '700 11px var(--font-ui)' }}>Fijar este orden</button>}
                       </div>
                     )}
-                    {planItems.length > 0 && renderWorkFilters(viewDate)}
+                    {planItems.length > 0 && (trabajoAbierto || !!workFilter) && renderWorkFilters(viewDate)}
                     {manual && !table && filtered.length > 1 && planSel.size === 0 && (
                       orderTapMode ? (
                         <div className="animate-fade" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', background: 'rgba(194,147,58,0.12)', border: '1px solid rgba(194,147,58,0.45)', borderRadius: 12, padding: '9px 12px', marginBottom: 8 }}>
@@ -1267,12 +1302,7 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
                           <button onClick={cancelTapOrder} style={{ cursor: 'pointer', borderRadius: 8, padding: '5px 11px', font: '700 11.5px var(--font-ui)', border: '1px solid rgba(15,35,64,0.16)', background: '#fff', color: 'rgba(20,35,61,0.6)' }}>Cancelar</button>
                           <button onClick={() => commitTapOrder(list, planPend)} style={{ cursor: 'pointer', borderRadius: 9, padding: '6px 14px', font: '800 12px var(--font-ui)', border: 'none', background: '#10233F', color: '#fff' }}>✓ Listo</button>
                         </div>
-                      ) : (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 4, fontSize: 11.5, color: 'rgba(20,35,61,0.55)' }}>
-                          <button onClick={startTapOrder} title="Toca las tareas en el orden que las harás y se numeran solas" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5, borderRadius: 99, padding: '4px 11px', font: '800 11.5px var(--font-ui)', border: '1px solid rgba(194,147,58,0.5)', background: 'rgba(194,147,58,0.12)', color: '#A87A2C' }}>👆 Ordenar tocando</button>
-                          <span>o arrástralas con la manija · marca la casilla para cambiar varias a la vez</span>
-                        </div>
-                      )
+                      ) : null
                     )}
 
                     {/* ACCIONES EN LOTE — aparece al seleccionar filas del enfoque */}
@@ -1361,14 +1391,15 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
                 if (worked.length === 0) return null
                 return (
                   <div style={{ marginTop: 12 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 5, flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: trabajadasAbierta ? 5 : 0, flexWrap: 'wrap' }}>
                       <span style={{ height: 7, width: 7, borderRadius: 99, background: '#A87A2C' }} />
                       <span style={{ font: '800 10.5px/1 var(--font-ui)', letterSpacing: '.06em', textTransform: 'uppercase', color: '#A87A2C' }}>{isToday ? 'Trabajadas hoy' : 'Trabajadas ese día'}</span>
                       <span style={{ fontSize: 10.5, fontWeight: 700, color: 'rgba(20,35,61,0.55)' }}>{worked.length}</span>
                       <span style={{ flex: 1 }} />
-                      <span style={{ fontSize: 10.5, color: 'rgba(20,35,61,0.55)' }}>a lo que le pusiste avance o tiempo</span>
+                      <span className="ep-hide-sm" style={{ fontSize: 10.5, color: 'rgba(20,35,61,0.55)' }}>a lo que le pusiste avance o tiempo</span>
+                      <BotonPlegar abierta={trabajadasAbierta} onClick={() => alternarTrabajadas()} nombre={isToday ? 'trabajadas hoy' : 'trabajadas ese día'} controla="hoy-trabajadas" />
                     </div>
-                    <div style={{ display: 'flex', flexDirection: 'column' }}>
+                    {trabajadasAbierta && <div id="hoy-trabajadas" style={{ display: 'flex', flexDirection: 'column' }}>
                       {worked.map(({ e, t, i }) => {
                         const done = t.status === 'Terminada'; const st = taskStyle(t.status)
                         return (
@@ -1388,7 +1419,7 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
                           </div>
                         )
                       })}
-                    </div>
+                    </div>}
                   </div>
                 )
               })()}
@@ -1406,12 +1437,14 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
                 const clk = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
                 return (
                   <div style={{ marginTop: 12 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 5, flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: subtareasAbierta ? 5 : 0, flexWrap: 'wrap' }}>
                       <span style={{ height: 7, width: 7, borderRadius: 99, background: '#2E6E6E' }} />
                       <span style={{ font: '800 10.5px/1 var(--font-ui)', letterSpacing: '.06em', textTransform: 'uppercase', color: '#2E6E6E' }}>{isToday ? 'Subtareas completadas hoy' : 'Subtareas completadas ese día'}</span>
                       <span style={{ fontSize: 10.5, fontWeight: 700, color: 'rgba(20,35,61,0.55)' }}>{rows.length}</span>
+                      <span style={{ flex: 1 }} />
+                      <BotonPlegar abierta={subtareasAbierta} onClick={() => alternarSubtareas()} nombre="subtareas completadas" controla="hoy-subtareas" />
                     </div>
-                    <div style={{ display: 'flex', flexDirection: 'column' }}>
+                    {subtareasAbierta && <div id="hoy-subtareas" style={{ display: 'flex', flexDirection: 'column' }}>
                       {rows.map(({ e, t, sub, at }, ri) => (
                         <div key={ri} onClick={() => setTaskView({ eId: e.id, tid: t.id! })} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '7px 6px', borderBottom: '1px solid rgba(15,35,64,0.05)', cursor: 'pointer' }}>
                           <span style={{ flexShrink: 0, height: 18, width: 18, borderRadius: 5, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(62,142,142,0.14)', color: '#2E6E6E', fontSize: 11 }}>✓</span>
@@ -1422,20 +1455,21 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
                           <span style={{ flexShrink: 0, fontSize: 10.5, fontWeight: 700, color: 'rgba(20,35,61,0.5)', fontVariantNumeric: 'tabular-nums' }}>{clk(at)}</span>
                         </div>
                       ))}
-                    </div>
+                    </div>}
                   </div>
                 )
               })()}
 
               {dayView !== 'tabla' && planDone.length > 0 && (
                 <div style={{ marginTop: 12 }}>
-                  <button onClick={() => setDoneOpen(v => !v)} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', border: '1px solid rgba(15,35,64,0.08)', background: '#fff', borderRadius: 10, padding: '9px 12px', font: '800 10.5px var(--font-ui)', letterSpacing: '.06em', color: '#2E6E6E', textTransform: 'uppercase' }}>
-                    <span style={{ height: 7, width: 7, borderRadius: 99, background: '#2E6E6E' }} />
-                    {isToday ? 'Hechas hoy' : 'Hechas este día'} <span style={{ color: 'rgba(20,35,61,0.55)' }}>{planDone.length}</span>
-                    <span style={{ flex: 1 }} />
-                    <span style={{ fontSize: 12, color: 'rgba(20,35,61,0.55)', transform: doneOpen ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }}>▾</span>
-                  </button>
-                  {doneOpen && <div style={{ marginTop: 4 }}>{planDone.map(renderDoneRow)}</div>}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, border: '1px solid rgba(15,35,64,0.08)', background: '#fff', borderRadius: 10, padding: '3px 6px 3px 12px' }}>
+                    <button type="button" onClick={() => alternarDone()} aria-label={`${doneOpen ? 'Cerrar' : 'Abrir'} ${isToday ? 'hechas hoy' : 'hechas este día'}`} style={{ flex: 1, minWidth: 0, minHeight: 34, display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', border: 'none', background: 'transparent', padding: 0, textAlign: 'left', font: '800 10.5px var(--font-ui)', letterSpacing: '.06em', color: '#2E6E6E', textTransform: 'uppercase' }}>
+                      <span style={{ height: 7, width: 7, borderRadius: 99, background: '#2E6E6E' }} />
+                      {isToday ? 'Hechas hoy' : 'Hechas este día'} <span style={{ color: 'rgba(20,35,61,0.55)' }}>{planDone.length}</span>
+                    </button>
+                    <BotonPlegar abierta={doneOpen} onClick={() => alternarDone()} nombre={isToday ? 'hechas hoy' : 'hechas este día'} controla="hoy-hechas" />
+                  </div>
+                  {doneOpen && <div id="hoy-hechas" style={{ marginTop: 4 }}>{planDone.map(renderDoneRow)}</div>}
                 </div>
               )}
             </>
@@ -1451,7 +1485,7 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
             if (extra.length === 0 && dayTotal === 0) return null
             return (
               <div style={{ marginTop: 16, borderRadius: 13, background: 'rgba(62,142,142,0.05)', border: '1px solid rgba(62,142,142,0.25)', overflow: 'hidden' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '9px 13px', background: 'rgba(62,142,142,0.08)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px 9px', padding: '4px 6px 4px 13px', background: 'rgba(62,142,142,0.08)' }}>
                   <span style={{ fontSize: 14 }}>🔆</span>
                   <span style={{ font: '800 10.5px/1 var(--font-ui)', letterSpacing: '.06em', textTransform: 'uppercase', color: '#2E6E6E' }}>Trabajaste hoy</span>
                   {dayTotal > 0 && <span style={{ fontSize: 11.5, fontWeight: 800, color: '#2E6E6E' }}>⏱ {hmm(dayTotal)}</span>}
@@ -1459,8 +1493,10 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
                   {(focus.breakTodayMin || 0) > 0 && <span title="Tiempo de break — no cuenta como trabajado" style={{ fontSize: 11.5, fontWeight: 800, color: '#2E6E5A' }}>☕ {hmm(focus.breakTodayMin)}</span>}
                   {(focus.runningBreakMin || 0) > 0 && <span style={{ fontSize: 10, fontWeight: 700, color: '#2E6E5A' }}>▶ +{hmm(focus.runningBreakMin)} en curso</span>}
                   <span style={{ flex: 1 }} />
-                  <a href="/tiempo" style={{ fontSize: 10, fontWeight: 700, color: 'rgba(46,110,110,0.75)', textDecoration: 'none' }}>ver en Tiempo →</a>
+                  <a href="/tiempo" className="ep-hoy-tap" style={{ fontSize: 10, fontWeight: 700, color: 'rgba(46,110,110,0.75)', textDecoration: 'none' }}>ver en Tiempo →</a>
+                  <BotonPlegar abierta={trabajasteAbierta} onClick={() => alternarTrabajaste()} nombre="trabajaste hoy" controla="hoy-trabajaste" />
                 </div>
+                {trabajasteAbierta && <div id="hoy-trabajaste">
                 <div style={{ padding: '2px 6px 4px' }}>
                   {extra.map(({ e, t, min, closed, dayDone }) => (
                     <div key={planKey(e.id, t)} onClick={() => setTaskView({ eId: e.id, tid: t.id! })} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 8px', borderRadius: 9, cursor: 'pointer' }}
@@ -1493,6 +1529,7 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
                     )}
                   </div>
                 )}
+                </div>}
               </div>
             )
           })()}
@@ -1504,16 +1541,17 @@ export function useVistaHoy(datos: EpicasDatos, acciones: AccionesTarea, filasTa
             if (waits.length === 0) return null
             return (
               <div style={{ marginTop: 20, paddingTop: 15, borderTop: '1px solid rgba(15,35,64,0.08)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 9, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: esperaAbierta ? 9 : 0, flexWrap: 'wrap' }}>
                   <span style={{ height: 7, width: 7, borderRadius: 99, background: '#C2933A' }} />
                   <span style={{ font: '800 10.5px/1 var(--font-ui)', letterSpacing: '.06em', textTransform: 'uppercase', color: '#A87A2C' }}>🔔 Por revisar · en espera</span>
                   <span style={{ fontSize: 10.5, fontWeight: 700, color: 'rgba(20,35,61,0.55)' }}>{waits.length}</span>
                   <span style={{ flex: 1 }} />
-                  <span style={{ fontSize: 10.5, color: 'rgba(20,35,61,0.5)' }}>no las trabajas — solo checa si ya llegó · se quedan hasta que las quites</span>
+                  <span className="ep-hide-sm" style={{ fontSize: 10.5, color: 'rgba(20,35,61,0.5)' }}>no las trabajas — solo checa si ya llegó · se quedan hasta que las quites</span>
+                  <BotonPlegar abierta={esperaAbierta} onClick={() => alternarEspera()} nombre="tareas en espera" controla="hoy-espera" />
                 </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {esperaAbierta && <div id="hoy-espera" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   {waits.map(x => renderWaitRow(x))}
-                </div>
+                </div>}
               </div>
             )
           })()}

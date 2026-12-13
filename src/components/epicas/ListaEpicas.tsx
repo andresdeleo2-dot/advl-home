@@ -2,6 +2,7 @@
 
 import { EPIC_STATUSES, pendCount, pctOf, statusStyle, dueTone, clickable, fmtDue, mondayISO, addDays, weekRangeLabel, cap, milestoneProgress, milestoneDone, doneCount, taskCount, ARCHIVED, daysUntil, hexA } from './core'
 import { PencilIcon, ArrowIcon } from './ui'
+import { useAbierta, BotonPlegar } from './plegar'
 import { epicLastActivity } from './planDia'
 import { type CSSProperties, Fragment, useEffect, useState, useMemo } from 'react'
 import { AREAS, SIN_AREA, areaDe, agruparPorArea, ordenArea, rangoEstado } from '@/lib/areas'
@@ -68,9 +69,11 @@ export function useListaEpicas(datos: EpicasDatos, filasTarea: ReturnType<typeof
   useEffect(() => { try { if (localStorage.getItem('epicas.porArea.v1') === '0') setPorArea(false) } catch { /* sin almacenamiento */ } }, [])
   const cambiarPorArea = (v: boolean) => { setPorArea(v); try { localStorage.setItem('epicas.porArea.v1', v ? '1' : '0') } catch { /* sin almacenamiento */ } }
   // «Próximos vencimientos» va plegado de inicio (se recuerda si lo abres): la lista larga empujaba las épicas hacia abajo.
-  const [vencAbierto, setVencAbierto] = useState(false)
-  useEffect(() => { try { if (localStorage.getItem('epicas.venc.abierto.v1') === '1') setVencAbierto(true) } catch { /* sin almacenamiento */ } }, [])
-  const cambiarVenc = (v: boolean) => { setVencAbierto(v); try { localStorage.setItem('epicas.venc.abierto.v1', v ? '1' : '0') } catch { /* sin almacenamiento */ } }
+  // (conserva la clave que ya recordaba el navegador; el formato '1'/'0' es el mismo que usa useAbierta)
+  const [vencAbierto, alternarVenc] = useAbierta('epicas.venc.abierto.v1', false)
+  // Las dos secciones grandes de esta pieza se pliegan y el navegador recuerda cómo quedaron.
+  const [frentesAbierto, alternarFrentes] = useAbierta('epicas.frentes.abierta.v1')
+  const [todasAbierto, alternarTodas] = useAbierta('epicas.todas.abierta.v1')
   // Un filtro de área guardado que ya no existe (las áreas se renombraron el 2026-12-03) dejaba la lista vacía: vuelve a «Todas».
   useEffect(() => {
     if (catFilter !== 'todas' && Object.keys(categorias).length > 0 && !(catFilter in categorias)) setCatFilter('todas')
@@ -129,7 +132,7 @@ export function useListaEpicas(datos: EpicasDatos, filasTarea: ReturnType<typeof
     const vencidasDe = (e: Epica) => (e.tasks || []).filter(t => t.status !== 'Terminada' && t.status !== ARCHIVED && !!t.due && t.due < today).length
     const setSort = (key: string) => setEpicTableSort(s => s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' })
     const th = (key: string, label: string) => (
-      <th onClick={() => setSort(key)} style={{ cursor: 'pointer', textAlign: 'left', padding: '8px 10px', font: '700 10px/1 var(--font-ui)', letterSpacing: '.08em', textTransform: 'uppercase', color: epicTableSort.key === key ? '#A87A2C' : 'rgba(15,35,64,0.5)', whiteSpace: 'nowrap', userSelect: 'none' }}>{label}{epicTableSort.key === key ? (epicTableSort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>
+      <th onClick={() => setSort(key)} tabIndex={0} onKeyDown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); setSort(key) } }} aria-sort={epicTableSort.key === key ? (epicTableSort.dir === 'asc' ? 'ascending' : 'descending') : undefined} title={`Ordenar por ${label.toLowerCase()}`} style={{ cursor: 'pointer', textAlign: 'left', padding: '8px 10px', font: '700 10px/1 var(--font-ui)', letterSpacing: '.08em', textTransform: 'uppercase', color: epicTableSort.key === key ? '#A87A2C' : 'rgba(15,35,64,0.5)', whiteSpace: 'nowrap', userSelect: 'none' }}>{label}{epicTableSort.key === key ? (epicTableSort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>
     )
     const cellInp: CSSProperties = { width: '100%', boxSizing: 'border-box', border: '1px solid transparent', borderRadius: 6, padding: '5px 7px', fontSize: 13, fontWeight: 600, color: '#14233D', background: 'transparent', outline: 'none' }
     const selSt: CSSProperties = { cursor: 'pointer', border: '1px solid rgba(15,35,64,0.12)', borderRadius: 7, padding: '4px 6px', fontSize: 11.5, fontWeight: 700, background: '#fff', outline: 'none' }
@@ -168,23 +171,24 @@ export function useListaEpicas(datos: EpicasDatos, filasTarea: ReturnType<typeof
                 <tr className="backlog-row" style={{ borderBottom: '1px solid rgba(15,35,64,0.06)' }}>
                   <td style={{ padding: '4px 6px 4px 12px', whiteSpace: 'nowrap' }}>
                     <div style={{ display: 'flex', gap: 3 }}>
-                      <button onClick={() => reorderEpicList(rows, idx, 'up')} disabled={!sube} aria-label="Subir" title={manual ? (sube ? 'Subir dentro de su área' : 'Ya es la primera de su área') : 'Ordena en "Manual" para mover'} style={{ ...arrow, opacity: sube ? 1 : 0.35 }}>↑</button>
-                      <button onClick={() => reorderEpicList(rows, idx, 'down')} disabled={!baja} aria-label="Bajar" title={manual ? (baja ? 'Bajar dentro de su área' : 'Ya es la última de su área') : 'Ordena en "Manual" para mover'} style={{ ...arrow, opacity: baja ? 1 : 0.35 }}>↓</button>
+                      <button onClick={() => reorderEpicList(rows, idx, 'up')} disabled={!sube} aria-label={`Subir ${e.name}`} title={manual ? (sube ? 'Subir dentro de su área' : 'Ya es la primera de su área') : 'Ordena en "Manual" para mover'} style={{ ...arrow, opacity: sube ? 1 : 0.35 }}>↑</button>
+                      <button onClick={() => reorderEpicList(rows, idx, 'down')} disabled={!baja} aria-label={`Bajar ${e.name}`} title={manual ? (baja ? 'Bajar dentro de su área' : 'Ya es la última de su área') : 'Ordena en "Manual" para mover'} style={{ ...arrow, opacity: baja ? 1 : 0.35 }}>↓</button>
                     </div>
                   </td>
                   <td style={{ padding: '4px 6px', minWidth: 200 }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, width: '100%' }}>
                       <span style={{ width: 9, height: 9, borderRadius: 99, background: e.color, flexShrink: 0 }} />
-                      <input defaultValue={e.name} onBlur={ev => { const v = ev.target.value.trim(); if (v && v !== e.name) patchEpicField(e.id, { name: v }) }} style={cellInp} />
+                      <input key={e.name} defaultValue={e.name} aria-label={`Nombre de la épica ${e.name}`} onBlur={ev => { const v = ev.target.value.trim(); if (v && v !== e.name) patchEpicField(e.id, { name: v }); else ev.target.value = e.name }}
+                        onKeyDown={ev => { if (ev.key === 'Enter') ev.currentTarget.blur(); else if (ev.key === 'Escape') { ev.currentTarget.value = e.name; ev.currentTarget.blur() } }} style={cellInp} />
                     </span>
                   </td>
                   <td style={{ padding: '4px 6px' }}>
-                    <select value={e.status} onChange={ev => patchEpicField(e.id, { status: ev.target.value })} style={{ ...selSt, color: st.color, background: st.bg, border: '1px solid transparent' }}>{EPIC_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}</select>
+                    <select value={e.status} aria-label={`Estado de ${e.name}`} onChange={ev => patchEpicField(e.id, { status: ev.target.value })} style={{ ...selSt, color: st.color, background: st.bg, border: '1px solid transparent' }}>{EPIC_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}</select>
                   </td>
                   <td style={{ padding: '4px 6px' }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                       <span style={{ display: 'inline-flex', color: ar.color }}><AreaIcon area={ar} size={13} /></span>
-                      <select value={e.categoria || ''} onChange={ev => patchEpicField(e.id, { categoria: ev.target.value || null })} title="Área de la épica" style={{ ...selSt, fontWeight: 600, color: e.categoria ? '#14233D' : 'rgba(20,35,61,0.45)', maxWidth: 160 }}>
+                      <select value={e.categoria || ''} onChange={ev => patchEpicField(e.id, { categoria: ev.target.value || null })} title="Área de la épica" aria-label={`Área de ${e.name}`} style={{ ...selSt, fontWeight: 600, color: e.categoria ? '#14233D' : 'rgba(20,35,61,0.45)', maxWidth: 160 }}>
                         <option value="">Sin área</option>
                         {AREAS.map(a => <option key={a.id} value={a.nombre}>{a.nombre}</option>)}
                         {e.categoria && !AREAS.some(a => a.nombre === e.categoria) && <option value={e.categoria}>{e.categoria}</option>}
@@ -203,8 +207,8 @@ export function useListaEpicas(datos: EpicasDatos, filasTarea: ReturnType<typeof
                   </td>
                   <td style={{ padding: '4px 10px 4px 6px', whiteSpace: 'nowrap' }}>
                     <div style={{ display: 'flex', gap: 4 }}>
-                      <button onClick={() => openEdit(e.id)} aria-label="Editar" title="Editar" style={arrow}><PencilIcon /></button>
-                      <button onClick={() => setFeaturedId(e.id)} aria-label="Ver épica" title="Ver épica" style={{ ...arrow, background: 'rgba(194,147,58,0.12)', color: '#A87A2C', border: 'none' }}><ArrowIcon /></button>
+                      <button onClick={() => openEdit(e.id)} aria-label={`Editar ${e.name}`} title="Editar" style={arrow}><PencilIcon /></button>
+                      <button onClick={() => setFeaturedId(e.id)} aria-label={`Ver la épica ${e.name}`} title="Ver épica" style={{ ...arrow, background: 'rgba(194,147,58,0.12)', color: '#A87A2C', border: 'none' }}><ArrowIcon /></button>
                     </div>
                   </td>
                 </tr>
@@ -274,7 +278,7 @@ export function useListaEpicas(datos: EpicasDatos, filasTarea: ReturnType<typeof
       const on = !!featured && e.id === featured.id
       const pend = cuenta(e); const ven = vencidasDe(e)
       return (
-        <button key={e.id} type="button" onClick={() => setFeaturedId(e.id)} aria-pressed={on} title={epicDay ? `${e.name} · ${pend} en el rango` : `${e.name} · ${e.status}`} className="ep-frente-mini"
+        <button key={e.id} type="button" onClick={() => setFeaturedId(e.id)} aria-pressed={on} title={epicDay ? `${e.name} · ${pend} en el rango` : `${e.name} · ${e.status}`} className="ep-frente-mini ep-tap"
           style={{ display: 'inline-flex', alignItems: 'center', gap: 7, cursor: 'pointer', borderRadius: 10, padding: '7px 11px', fontSize: 12.5, fontWeight: 700, whiteSpace: 'nowrap', border: on ? `1.5px solid ${e.color}` : '1px solid rgba(15,35,64,0.11)', background: on ? '#fff' : 'rgba(255,255,255,0.6)', color: on ? '#10233F' : tenue ? 'rgba(20,35,61,0.46)' : 'rgba(20,35,61,0.68)', boxShadow: on ? '0 6px 16px -10px rgba(15,35,64,0.5)' : 'none', opacity: epicDay && pend === 0 && !on ? 0.5 : 1 }}>
           <span style={{ width: 8, height: 8, borderRadius: 99, background: e.color, opacity: tenue && !on ? 0.5 : 1, flexShrink: 0 }} />
           {e.name}
@@ -294,7 +298,7 @@ export function useListaEpicas(datos: EpicasDatos, filasTarea: ReturnType<typeof
 
     return (<>
         <div id="elige-epica" style={{ marginBottom: 22, scrollMarginTop: 66 }}>
-          <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12, marginBottom: 12, flexWrap: 'wrap' }}>
+          <div className="ep-frentes-cab" style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12, marginBottom: 12, flexWrap: 'wrap' }}>
             <div style={{ minWidth: 0 }}>
               <div style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.2em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.55)' }}>Tus frentes</div>
               <div style={{ marginTop: 8, fontSize: 13, lineHeight: 1.4, color: 'rgba(20,35,61,0.62)' }}>
@@ -306,8 +310,12 @@ export function useListaEpicas(datos: EpicasDatos, filasTarea: ReturnType<typeof
                 {vencidas > 0 && <> · <span style={{ color: '#B0522E', fontWeight: 700 }}>{vencidas} {vencidas === 1 ? 'vencida' : 'vencidas'}</span></>}
               </div>
             </div>
-            <button onClick={openNew} style={{ cursor: 'pointer', border: '1px dashed rgba(15,35,64,0.22)', background: 'transparent', borderRadius: 10, padding: '7px 13px', fontSize: 11.5, fontWeight: 700, color: 'rgba(20,35,61,0.55)' }}>+ Nueva épica</button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <button onClick={openNew} className="ep-tap" style={{ cursor: 'pointer', whiteSpace: 'nowrap', border: '1px dashed rgba(15,35,64,0.22)', background: 'transparent', borderRadius: 10, padding: '7px 13px', fontSize: 11.5, fontWeight: 700, color: 'rgba(20,35,61,0.55)' }}>+ Nueva épica</button>
+              <BotonPlegar abierta={frentesAbierto} onClick={() => alternarFrentes()} nombre="Tus frentes" controla="ep-frentes-cuerpo" />
+            </div>
           </div>
+          {frentesAbierto && <div id="ep-frentes-cuerpo">
 
           {/* FILTRO GLOBAL POR FECHA — filtra TODAS las épicas por día o semana (por fecha "Hacer") */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap', margin: '0 0 12px' }}>
@@ -315,7 +323,7 @@ export function useListaEpicas(datos: EpicasDatos, filasTarea: ReturnType<typeof
             {(() => {
               const m0 = mondayISO(today)
               const chip = (label: string, active: boolean, onClick: () => void) => (
-                <button onClick={onClick} style={{ cursor: 'pointer', borderRadius: 99, padding: '5px 12px', fontSize: 11.5, fontWeight: 700, border: active ? '1px solid #10233F' : '1px solid rgba(15,35,64,0.12)', background: active ? '#10233F' : '#fff', color: active ? '#fff' : 'rgba(20,35,61,0.6)' }}>{label}</button>
+                <button onClick={onClick} aria-pressed={active} className="ep-tap" style={{ cursor: 'pointer', borderRadius: 99, padding: '5px 12px', fontSize: 11.5, fontWeight: 700, border: active ? '1px solid #10233F' : '1px solid rgba(15,35,64,0.12)', background: active ? '#10233F' : '#fff', color: active ? '#fff' : 'rgba(20,35,61,0.6)' }}>{label}</button>
               )
               return (
                 <>
@@ -324,12 +332,12 @@ export function useListaEpicas(datos: EpicasDatos, filasTarea: ReturnType<typeof
                   {chip('Mañana', epicDay === addDays(today, 1) && epicSpan === 'dia', () => { setEpicDay(addDays(today, 1)); setEpicSpan('dia') })}
                   {chip('Esta semana', !!epicDay && epicSpan === 'semana' && mondayISO(epicDay) === m0, () => { setEpicDay(today); setEpicSpan('semana') })}
                   {chip('Próxima semana', !!epicDay && epicSpan === 'semana' && mondayISO(epicDay) === addDays(m0, 7), () => { setEpicDay(addDays(today, 7)); setEpicSpan('semana') })}
-                  <input type="date" value={epicDay} onChange={e => setEpicDay(e.target.value)} title="Elegir un día"
+                  <input type="date" value={epicDay} onChange={e => setEpicDay(e.target.value)} title="Elegir un día" aria-label="Elegir un día" className="ep-tap"
                     style={{ cursor: 'pointer', border: '1px solid rgba(15,35,64,0.14)', borderRadius: 8, padding: '4px 7px', fontSize: 11.5, fontWeight: 600, color: epicDay ? '#A87A2C' : 'rgba(20,35,61,0.5)', background: '#fff', outline: 'none' }} />
                   {epicDay && (
                     <span role="group" aria-label="Alcance" style={{ display: 'inline-flex', gap: 2, padding: 2, borderRadius: 8, background: 'rgba(15,35,64,0.05)', border: '1px solid rgba(15,35,64,0.08)' }}>
                       {(['dia', 'semana'] as const).map(s => (
-                        <button key={s} onClick={() => setEpicSpan(s)} style={{ cursor: 'pointer', border: 'none', borderRadius: 6, padding: '4px 9px', font: '700 10.5px var(--font-ui)', background: epicSpan === s ? '#C2933A' : 'transparent', color: epicSpan === s ? '#fff' : 'rgba(20,35,61,0.55)' }}>{s === 'dia' ? 'Día' : 'Semana'}</button>
+                        <button key={s} onClick={() => setEpicSpan(s)} aria-pressed={epicSpan === s} className="ep-tap" style={{ cursor: 'pointer', border: 'none', borderRadius: 6, padding: '4px 9px', font: '700 10.5px var(--font-ui)', background: epicSpan === s ? '#C2933A' : 'transparent', color: epicSpan === s ? '#fff' : 'rgba(20,35,61,0.55)' }}>{s === 'dia' ? 'Día' : 'Semana'}</button>
                       ))}
                     </span>
                   )}
@@ -338,7 +346,7 @@ export function useListaEpicas(datos: EpicasDatos, filasTarea: ReturnType<typeof
                     const lbl = epicSpan === 'semana' ? weekRangeLabel(mondayISO(epicDay)) : cap(new Date(epicDay + 'T00:00:00').toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\./g, ''))
                     return <span style={{ fontSize: 11.5, fontWeight: 700, color: '#A87A2C' }}>{lbl} · {total} {total === 1 ? 'tarea' : 'tareas'}</span>
                   })()}
-                  {epicDay && <button onClick={() => setEpicDay('')} title="Quitar filtro" style={{ cursor: 'pointer', border: 'none', background: 'transparent', color: '#A87A2C', fontSize: 12, fontWeight: 800 }}>✕</button>}
+                  {epicDay && <button onClick={() => setEpicDay('')} title="Quitar el filtro de fecha" aria-label="Quitar el filtro de fecha" className="ep-tap" style={{ cursor: 'pointer', border: 'none', background: 'transparent', color: '#A87A2C', fontSize: 12, fontWeight: 800 }}>✕</button>}
                 </>
               )
             })()}
@@ -359,21 +367,25 @@ export function useListaEpicas(datos: EpicasDatos, filasTarea: ReturnType<typeof
               {grupo('Bandejas', bandejas, true)}
             </div>
           )}
-          {visibleEpics.length === 0 && <div style={{ fontSize: 12.5, color: 'rgba(20,35,61,0.55)' }}>No hay épicas con este filtro.</div>}
+          {visibleEpics.length === 0 && <div style={{ fontSize: 12.5, lineHeight: 1.5, color: 'rgba(20,35,61,0.55)' }}>
+            No hay épicas con este filtro de estado o de área. Cámbialo en «Todas las épicas», más abajo, o crea una con «+ Nueva épica».
+          </div>}
+          </div>}
         </div>
 
         {/* PRÓXIMOS VENCIMIENTOS — plegado: una línea con el resumen y se abre al tocarla */}
         {vencimientos.length > 0 && (
           <div className="glass" style={{ borderRadius: 14, marginBottom: 22, overflow: 'hidden' }}>
-            <button type="button" onClick={() => cambiarVenc(!vencAbierto)} aria-expanded={vencAbierto}
-              style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', cursor: 'pointer', border: 'none', background: 'transparent', padding: '12px 16px', textAlign: 'left' }}>
-              <span style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.2em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.5)' }}>Próximos vencimientos</span>
-              {nVenc > 0 && <span style={rojo}>{nVenc} {nVenc === 1 ? 'vencida' : 'vencidas'}</span>}
-              {nSemana > 0 && <span style={oro}>{nSemana} en 7 días</span>}
-              <span style={{ fontSize: 11.5, color: 'rgba(20,35,61,0.5)' }}>{vencimientos.length} con fecha en los próximos 45 días</span>
-              <span style={{ flex: 1 }} />
-              <span aria-hidden="true" style={{ fontSize: 12, color: 'rgba(20,35,61,0.55)', transform: vencAbierto ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }}>▾</span>
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px 8px 16px' }}>
+              <button type="button" onClick={() => alternarVenc()} aria-expanded={vencAbierto}
+                style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', cursor: 'pointer', border: 'none', background: 'transparent', padding: '6px 0', textAlign: 'left' }}>
+                <span style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.2em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.5)' }}>Próximos vencimientos</span>
+                {nVenc > 0 && <span style={rojo}>{nVenc} {nVenc === 1 ? 'vencida' : 'vencidas'}</span>}
+                {nSemana > 0 && <span style={oro}>{nSemana} en 7 días</span>}
+                <span style={{ fontSize: 11.5, color: 'rgba(20,35,61,0.5)' }}>{vencimientos.length} con fecha en los próximos 45 días</span>
+              </button>
+              <BotonPlegar abierta={vencAbierto} onClick={() => alternarVenc()} nombre="Próximos vencimientos" />
+            </div>
             {vencAbierto && (
               <div style={{ padding: '0 16px 14px' }}>
                 <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', margin: '0 0 6px' }}>
@@ -413,26 +425,8 @@ export function useListaEpicas(datos: EpicasDatos, filasTarea: ReturnType<typeof
     </>)
   }
   const renderListaEpicas = () => (<>
-        {/* filtros: estado (activas/archivadas) + área */}
-        <div id="todas-epicas" style={{ display: 'flex', flexWrap: 'wrap', gap: '10px 14px', alignItems: 'center', marginBottom: 14, scrollMarginTop: 66 }}>
-          <div style={{ display: 'inline-flex', background: 'rgba(15,35,64,0.05)', borderRadius: 11, padding: 3 }}>
-            {([['activas', 'Activas', activeEpics.length], ['archivadas', 'Archivadas', archivedCount], ['todas', 'Todas', epics.length]] as const).map(([k, label, n]) => (
-              <button key={k} onClick={() => setEstadoFilter(k)} style={{ border: 'none', cursor: 'pointer', borderRadius: 9, padding: '7px 13px', fontSize: 12.5, fontWeight: 600, background: estadoFilter === k ? '#fff' : 'transparent', color: estadoFilter === k ? '#10233F' : 'rgba(20,35,61,0.5)', boxShadow: estadoFilter === k ? '0 1px 2px rgba(15,35,64,0.1)' : 'none' }}>{label} <span style={{ opacity: .55, fontWeight: 500 }}>{n}</span></button>
-            ))}
-          </div>
-          {Object.keys(categorias).length > 0 && (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7, alignItems: 'center' }}>
-              {([['todas', 'Todas']] as [string, string][]).concat(Object.keys(categorias).sort((a, b) => ordenArea(areaDe(a)) - ordenArea(areaDe(b)) || a.localeCompare(b, 'es')).map(c => [c, c] as [string, string])).map(([k, label]) => {
-                const on = catFilter === k; const n = k === 'todas' ? null : categorias[k]
-                const ar = k === 'todas' ? null : areaDe(k)
-                const tinta = ar ? ar.color : '#10233F'
-                return <button key={k} onClick={() => setCatFilter(k)} aria-pressed={on} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', borderRadius: 99, padding: '6px 12px', fontSize: 12, fontWeight: 600, border: on ? `1px solid ${tinta}` : '1px solid rgba(15,35,64,0.14)', background: on ? tinta : '#fff', color: on ? '#fff' : 'rgba(20,35,61,0.6)' }}>{ar && <span style={{ display: 'inline-flex', color: on ? '#fff' : ar.color }}><AreaIcon area={ar} size={13} /></span>}{label}{n != null ? ' · ' + n : ''}</button>
-              })}
-            </div>
-          )}
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14, flexWrap: 'wrap' }}>
+        <div id="todas-epicas" style={{ scrollMarginTop: 66 }}>
+        <div className="ep-todas-cab" style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14, flexWrap: 'wrap' }}>
           <span className="serif" style={{ fontStyle: 'italic', fontWeight: 600, fontSize: 14, color: '#B58B35' }}>{rest.length}</span>
           <h2 style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.2em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.55)', margin: 0 }}>Todas las épicas</h2>
           {/* Calibración de estimados: cuánto sueles tardar vs lo estimado, por dificultad. */}
@@ -446,35 +440,57 @@ export function useListaEpicas(datos: EpicasDatos, filasTarea: ReturnType<typeof
               </span>
             )
           })()}
-          {objetivosAll.length > 0 && <button onClick={() => setObjsOpen(true)} title="Objetivos de todas las épicas ordenados por riesgo" style={{ cursor: 'pointer', border: '1px solid rgba(15,35,64,0.14)', background: '#fff', color: '#16365F', borderRadius: 9, padding: '6px 12px', font: '700 11.5px var(--font-ui)', whiteSpace: 'nowrap' }}>🎯 Objetivos{objetivosAll.some(o => o.days != null && o.days < 0) ? <span style={{ color: '#B0522E' }}> ●</span> : ''}</button>}
-          {sinFechaTasks.length > 0 && <button onClick={() => setTriageOpen(true)} title="Tareas sin fecha (para no dejarlas pudrirse)" style={{ cursor: 'pointer', border: '1px solid rgba(15,35,64,0.14)', background: '#fff', color: '#16365F', borderRadius: 9, padding: '6px 12px', font: '700 11.5px var(--font-ui)', whiteSpace: 'nowrap' }}>📥 Sin fecha {sinFechaTasks.length}</button>}
-          <button onClick={() => setDiaryOpen(true)} title="Diario de trabajo: tus notas de avance y comentarios en orden" style={{ cursor: 'pointer', border: '1px solid rgba(15,35,64,0.14)', background: '#fff', color: '#16365F', borderRadius: 9, padding: '6px 12px', font: '700 11.5px var(--font-ui)', whiteSpace: 'nowrap' }}>📖 Diario</button>
+          {objetivosAll.length > 0 && <button className="ep-tap" onClick={() => setObjsOpen(true)} title="Objetivos de todas las épicas ordenados por riesgo" style={{ cursor: 'pointer', border: '1px solid rgba(15,35,64,0.14)', background: '#fff', color: '#16365F', borderRadius: 9, padding: '6px 12px', font: '700 11.5px var(--font-ui)', whiteSpace: 'nowrap' }}>🎯 Objetivos{objetivosAll.some(o => o.days != null && o.days < 0) ? <span style={{ color: '#B0522E' }}> ●</span> : ''}</button>}
+          {sinFechaTasks.length > 0 && <button className="ep-tap" onClick={() => setTriageOpen(true)} title="Tareas sin fecha (para no dejarlas pudrirse)" style={{ cursor: 'pointer', border: '1px solid rgba(15,35,64,0.14)', background: '#fff', color: '#16365F', borderRadius: 9, padding: '6px 12px', font: '700 11.5px var(--font-ui)', whiteSpace: 'nowrap' }}>📥 Sin fecha {sinFechaTasks.length}</button>}
+          <button className="ep-tap" onClick={() => setDiaryOpen(true)} title="Diario de trabajo: tus notas de avance y comentarios en orden" style={{ cursor: 'pointer', border: '1px solid rgba(15,35,64,0.14)', background: '#fff', color: '#16365F', borderRadius: 9, padding: '6px 12px', font: '700 11.5px var(--font-ui)', whiteSpace: 'nowrap' }}>📖 Diario</button>
           <span style={{ height: 1, flex: 1, minWidth: 40, background: 'rgba(15,35,64,0.09)' }} />
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          {todasAbierto && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
             {/* Vista Lista | Tabla de las épicas */}
             <div role="group" aria-label="Vista de épicas" style={{ display: 'inline-flex', gap: 2, padding: 2, borderRadius: 9, background: 'rgba(15,35,64,0.05)', border: '1px solid rgba(15,35,64,0.08)' }}>
               {([['lista', 'Lista'], ['tabla', 'Tabla']] as const).map(([v, label]) => {
                 const onv = epicView === v
-                return <button key={v} aria-pressed={onv} onClick={() => setEpicView(v)} style={{ cursor: 'pointer', border: 'none', borderRadius: 7, padding: '5px 11px', font: '700 11px var(--font-ui)', background: onv ? '#10233F' : 'transparent', color: onv ? '#F3EFE6' : 'rgba(20,35,61,0.55)' }}>{label}</button>
+                return <button className="ep-tap" key={v} aria-pressed={onv} onClick={() => setEpicView(v)} style={{ cursor: 'pointer', border: 'none', borderRadius: 7, padding: '5px 11px', font: '700 11px var(--font-ui)', background: onv ? '#10233F' : 'transparent', color: onv ? '#F3EFE6' : 'rgba(20,35,61,0.55)' }}>{label}</button>
               })}
             </div>
             {epicView === 'lista' && <>
               <span style={{ width: 1, height: 14, background: 'rgba(15,35,64,0.12)' }} />
               {(['Pendientes', 'Progreso', 'Nombre'] as const).map(s => (
-                <button key={s} onClick={() => setSortBy(s)} style={{ cursor: 'pointer', border: 'none', background: 'transparent', fontSize: 11, fontWeight: 700, color: sortBy === s ? '#A87A2C' : 'rgba(20,35,61,0.4)' }}>{s}</button>
+                <button className="ep-tap" key={s} onClick={() => setSortBy(s)} style={{ cursor: 'pointer', border: 'none', background: 'transparent', fontSize: 11, fontWeight: 700, color: sortBy === s ? '#A87A2C' : 'rgba(20,35,61,0.4)' }}>{s}</button>
               ))}
               <span style={{ width: 1, height: 14, background: 'rgba(15,35,64,0.12)' }} />
-              <button onClick={() => cambiarPorArea(!porArea)} aria-pressed={porArea} title="Agrupar por área, con lo que está en curso primero" style={{ cursor: 'pointer', border: 'none', background: 'transparent', fontSize: 11, fontWeight: 700, color: porArea ? '#A87A2C' : 'rgba(20,35,61,0.4)' }}>Por área</button>
-              <button onClick={() => setCompact(v => !v)} aria-label="Compacto" title="Compacto" style={{ cursor: 'pointer', border: 'none', background: 'transparent', fontSize: 11, fontWeight: 700, color: compact ? '#A87A2C' : 'rgba(20,35,61,0.4)' }}>Compacto</button>
-              <button onClick={() => setShowRowKpi(v => !v)} aria-label="Mostrar KPI" title="Mostrar KPI" style={{ cursor: 'pointer', border: 'none', background: 'transparent', fontSize: 11, fontWeight: 700, color: showRowKpi ? '#A87A2C' : 'rgba(20,35,61,0.4)' }}>KPI</button>
+              <button className="ep-tap" onClick={() => cambiarPorArea(!porArea)} aria-pressed={porArea} title="Agrupar por área, con lo que está en curso primero" style={{ cursor: 'pointer', border: 'none', background: 'transparent', fontSize: 11, fontWeight: 700, color: porArea ? '#A87A2C' : 'rgba(20,35,61,0.4)' }}>Por área</button>
+              <button className="ep-tap" onClick={() => setCompact(v => !v)} aria-label="Compacto" title="Compacto" style={{ cursor: 'pointer', border: 'none', background: 'transparent', fontSize: 11, fontWeight: 700, color: compact ? '#A87A2C' : 'rgba(20,35,61,0.4)' }}>Compacto</button>
+              <button className="ep-tap" onClick={() => setShowRowKpi(v => !v)} aria-label="Mostrar KPI" title="Mostrar KPI" style={{ cursor: 'pointer', border: 'none', background: 'transparent', fontSize: 11, fontWeight: 700, color: showRowKpi ? '#A87A2C' : 'rgba(20,35,61,0.4)' }}>KPI</button>
             </>}
           </div>
+          )}
+          <span className="ep-todas-plegar"><BotonPlegar abierta={todasAbierto} onClick={() => alternarTodas()} nombre="Todas las épicas" controla="ep-todas-cuerpo" /></span>
+        </div>
+        {todasAbierto && <div id="ep-todas-cuerpo">
+        {/* filtros: estado (activas/archivadas) + área */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px 14px', alignItems: 'center', marginBottom: 14 }}>
+          <div style={{ display: 'inline-flex', background: 'rgba(15,35,64,0.05)', borderRadius: 11, padding: 3 }}>
+            {([['activas', 'Activas', activeEpics.length], ['archivadas', 'Archivadas', archivedCount], ['todas', 'Todas', epics.length]] as const).map(([k, label, n]) => (
+              <button className="ep-tap" key={k} onClick={() => setEstadoFilter(k)} style={{ border: 'none', cursor: 'pointer', borderRadius: 9, padding: '7px 13px', fontSize: 12.5, fontWeight: 600, background: estadoFilter === k ? '#fff' : 'transparent', color: estadoFilter === k ? '#10233F' : 'rgba(20,35,61,0.5)', boxShadow: estadoFilter === k ? '0 1px 2px rgba(15,35,64,0.1)' : 'none' }}>{label} <span style={{ opacity: .55, fontWeight: 500 }}>{n}</span></button>
+            ))}
+          </div>
+          {Object.keys(categorias).length > 0 && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7, alignItems: 'center' }}>
+              {([['todas', 'Todas']] as [string, string][]).concat(Object.keys(categorias).sort((a, b) => ordenArea(areaDe(a)) - ordenArea(areaDe(b)) || a.localeCompare(b, 'es')).map(c => [c, c] as [string, string])).map(([k, label]) => {
+                const on = catFilter === k; const n = k === 'todas' ? null : categorias[k]
+                const ar = k === 'todas' ? null : areaDe(k)
+                const tinta = ar ? ar.color : '#10233F'
+                return <button className="ep-tap" key={k} onClick={() => setCatFilter(k)} aria-pressed={on} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', borderRadius: 99, padding: '6px 12px', fontSize: 12, fontWeight: 600, border: on ? `1px solid ${tinta}` : '1px solid rgba(15,35,64,0.14)', background: on ? tinta : '#fff', color: on ? '#fff' : 'rgba(20,35,61,0.6)' }}>{ar && <span style={{ display: 'inline-flex', color: on ? '#fff' : ar.color }}><AreaIcon area={ar} size={13} /></span>}{label}{n != null ? ' · ' + n : ''}</button>
+              })}
+            </div>
+          )}
         </div>
 
         {epicView === 'tabla' ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             {renderEpicTable(visibleEpics)}
-            <button onClick={openNew} style={{ alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer', border: '1.5px dashed rgba(15,35,64,0.18)', background: 'transparent', borderRadius: 12, padding: '10px 16px', fontSize: 12.5, fontWeight: 700, color: 'rgba(20,35,61,0.5)' }}><span style={{ fontSize: 16, lineHeight: 1 }}>+</span> Nueva épica</button>
+            <button className="ep-tap" onClick={openNew} style={{ alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer', border: '1.5px dashed rgba(15,35,64,0.18)', background: 'transparent', borderRadius: 12, padding: '10px 16px', fontSize: 12.5, fontWeight: 700, color: 'rgba(20,35,61,0.5)' }}><span style={{ fontSize: 16, lineHeight: 1 }}>+</span> Nueva épica</button>
           </div>
         ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: compact ? 8 : 10 }}>
@@ -572,11 +588,13 @@ export function useListaEpicas(datos: EpicasDatos, filasTarea: ReturnType<typeof
             })
           })()}
 
-          <button onClick={openNew} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 9, cursor: 'pointer', border: '1.5px dashed rgba(15,35,64,0.18)', background: 'transparent', borderRadius: 14, padding: 16, fontSize: 13, fontWeight: 700, color: 'rgba(20,35,61,0.5)' }}>
+          <button className="ep-tap" onClick={openNew} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 9, cursor: 'pointer', border: '1.5px dashed rgba(15,35,64,0.18)', background: 'transparent', borderRadius: 14, padding: 16, fontSize: 13, fontWeight: 700, color: 'rgba(20,35,61,0.5)' }}>
             <span style={{ fontSize: 18, lineHeight: 1 }}>+</span> Nueva épica
           </button>
         </div>
         )}
+        </div>}
+        </div>
   </>)
 
   return {

@@ -4,6 +4,7 @@ import { mondayISO, addDays, ARCHIVED, taskWeight, Dif, difStyle, DifDots, getRo
 import { planKey } from './planDia'
 import { type EpicaTask, type Epica } from '@/lib/supabase'
 import { useState } from 'react'
+import { useAbierta, BotonPlegar } from './plegar'
 import type { Dispatch, SetStateAction } from 'react'
 import type { useFilasTarea } from './FilasTarea'
 /* ─── Vista Resumen de la semana (salió de EpicasDashboard.tsx el 2026-12-03, paso 4.2 del plan) ───
@@ -25,9 +26,20 @@ export type UiVistaResumen = {
 export function useVistaResumen(filasTarea: ReturnType<typeof useFilasTarea>, ui: UiVistaResumen) {
   const { matchWeekIni, renderEpicaChips, toggleRoutineWeekDay } = filasTarea
   const { activeEpics, dayScores, setEpicPeek, setResumenDay, setTaskView, today, viewDate, weekEpica, weekFeature } = ui
-  const [faltanOpen, setFaltanOpen] = useState(true)                // seccion "Faltan por cerrar" plegable
+  const [faltanOpen, alternarFaltan] = useAbierta('epicas.resumen-faltan.abierta.v1')      // sección "Faltan por cerrar"
+  const [movidasOpen, alternarMovidas] = useAbierta('epicas.resumen-movidas.abierta.v1')    // sección "No se terminaron esta semana"
+  const [logradosOpen, alternarLogrados] = useAbierta('epicas.resumen-objetivos.abierta.v1')
+  const [tiempoOpen, alternarTiempo] = useAbierta('epicas.resumen-tiempo.abierta.v1')
+  const [burnOpen, alternarBurn] = useAbierta('epicas.resumen-burndown.abierta.v1')
+  const [planOpen, alternarPlan] = useAbierta('epicas.resumen-composicion.abierta.v1')
+  const [cerradoOpen, alternarCerrado] = useAbierta('epicas.resumen-cerrado.abierta.v1')
+  const [vsOpen, alternarVs] = useAbierta('epicas.resumen-vs.abierta.v1')
+  const [diariasOpen, alternarDiarias] = useAbierta('epicas.resumen-diarias.abierta.v1')
+  const [logrosOpen, alternarLogros] = useAbierta('epicas.resumen-logros.abierta.v1')
+  const [trabajasteOpen, alternarTrabajaste] = useAbierta('epicas.resumen-trabajaste.abierta.v1')
+  const [arrastrandoOpen, alternarArrastrando] = useAbierta('epicas.resumen-arrastrando.abierta.v1')
+  const [porEpicaOpen, alternarPorEpica] = useAbierta('epicas.resumen-porepica.abierta.v1')
   const [faltanView, setFaltanView] = useState<'lista' | 'tabla'>('lista')
-  const [movidasOpen, setMovidasOpen] = useState(true)              // seccion "Se movieron / no se cumplieron"
   /** Vista Resumen: dashboard de la semana. KPIs, burndown, logros y en qué se
    *  trabajó. Pensado como retro de sprint: qué se comprometió, qué se cerró y
    *  qué se está arrastrando. */
@@ -112,7 +124,10 @@ export function useVistaResumen(filasTarea: ReturnType<typeof useFilasTarea>, ui
     ]
 
     // Burndown: cuánto quedaba pendiente al cerrar cada día, contra la línea ideal
+    // Solo hasta hoy: los días que aún no llegan no tienen dato (antes la línea seguía plana hacia el futuro).
     const remaining = days.map(d => committed.filter(x => !(x.t.doneAt && x.t.doneAt <= d)).length)
+    const lastK = days.reduce((a, d, k) => (d <= today ? k : a), -1)
+    const remainingVis = remaining.slice(0, lastK + 1)
     const ideal = days.map((_, k) => committed.length * (1 - k / 6))
     const maxY = Math.max(committed.length, 1)
     const W = 620, H = 150, PAD = 26
@@ -131,7 +146,7 @@ export function useVistaResumen(filasTarea: ReturnType<typeof useFilasTarea>, ui
     const lastWeekMin = all.reduce((n, x) => n + minIn(x.t, lastMon, lastSun), 0)
     const minPerEpica = (() => {
       const m = new Map<string, { e: Epica; min: number }>()
-      activeEpics.forEach(e => { if (effResEpica !== 'todas' && e.id !== effResEpica) return; const mm = (e.tasks || []).reduce((n, t) => n + minIn(t, mon, sun), 0); if (mm > 0) m.set(e.id, { e, min: mm }) })
+      activeEpics.forEach(e => { const mm = all.filter(x => x.e.id === e.id).reduce((n, x) => n + minIn(x.t, mon, sun), 0); if (mm > 0) m.set(e.id, { e, min: mm }) })   // misma base que el total (sin archivadas y con los filtros)
       return [...m.values()].sort((a, b) => b.min - a.min)
     })()
     const minPerDay = days.map(d => all.reduce((n, x) => n + minIn(x.t, d, d), 0))
@@ -151,10 +166,11 @@ export function useVistaResumen(filasTarea: ReturnType<typeof useFilasTarea>, ui
         </div>
       </div>
     )
-    const secTitle = (txt: string, extra?: string) => (
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 9 }}>
+    const secTitle = (txt: string, extra?: string, plegar?: { abierta: boolean; alternar: () => void }) => (
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: !plegar || plegar.abierta ? 9 : 0, flexWrap: 'wrap' }}>
         <span style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.18em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.55)' }}>{txt}</span>
-        {extra && <span style={{ fontSize: 11, color: 'rgba(20,35,61,0.5)' }}>{extra}</span>}
+        {extra && (!plegar || plegar.abierta) && <span style={{ fontSize: 11, color: 'rgba(20,35,61,0.5)' }}>{extra}</span>}
+        {plegar && <span style={{ marginLeft: 'auto' }}><BotonPlegar abierta={plegar.abierta} onClick={plegar.alternar} nombre={txt} /></span>}
       </div>
     )
 
@@ -179,9 +195,10 @@ export function useVistaResumen(filasTarea: ReturnType<typeof useFilasTarea>, ui
                   <span className="serif" style={{ fontStyle: 'italic', fontSize: 21, color: '#F3EFE6' }}>
                     {logrados.length === 1 ? 'Cumpliste un objetivo esta semana' : `Cumpliste ${logrados.length} objetivos esta semana`}
                   </span>
+                  <span style={{ marginLeft: 'auto' }}><BotonPlegar abierta={logradosOpen} onClick={() => alternarLogrados()} nombre="Objetivos cumplidos" style={{ background: 'rgba(255,255,255,0.16)', color: '#F3EFE6' }} /></span>
                 </div>
               </div>
-              <div style={{ background: 'rgba(194,147,58,0.07)', padding: '12px 20px 14px' }}>
+              {logradosOpen && <div style={{ background: 'rgba(194,147,58,0.07)', padding: '12px 20px 14px' }}>
                 {logrados.map(({ e, m }) => (
                   <div key={m.id} {...clickable(() => setEpicPeek(e.id), `Ver ${e.name}`)}
                     style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '7px 0', cursor: 'pointer' }}>
@@ -194,7 +211,7 @@ export function useVistaResumen(filasTarea: ReturnType<typeof useFilasTarea>, ui
                     <span style={{ flexShrink: 0, fontSize: 11, fontWeight: 700, color: '#A87A2C' }}>{fmtDue(m.doneAt!)}</span>
                   </div>
                 ))}
-              </div>
+              </div>}
             </div>
           )
         })()}
@@ -218,8 +235,8 @@ export function useVistaResumen(filasTarea: ReturnType<typeof useFilasTarea>, ui
         {/* ⏱ TIEMPO Y PRODUCTIVIDAD — cuánto trabajaste, en qué épicas y cómo te calificaste */}
         {(weekMin > 0 || avgScore != null) && (
           <div className="glass" style={{ borderRadius: 16, padding: '15px 17px', marginBottom: 20 }}>
-            {secTitle('⏱ Tiempo y productividad', `${hmw(weekMin)} en la bitácora${avgScore != null ? ` · te calificaste ${avgScore}/10` : ''}`)}
-            <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6, height: 62, marginBottom: minPerEpica.length ? 15 : 0 }}>
+            {secTitle('⏱ Tiempo y productividad', `${hmw(weekMin)} en la bitácora${avgScore != null ? ` · te calificaste ${avgScore}/10` : ''}`, { abierta: tiempoOpen, alternar: () => alternarTiempo() })}
+            {tiempoOpen && <><div style={{ display: 'flex', alignItems: 'flex-end', gap: 6, height: 62, marginBottom: minPerEpica.length ? 15 : 0 }}>
               {minPerDay.map((m, k) => {
                 const isTd = days[k] === today
                 return (
@@ -245,14 +262,14 @@ export function useVistaResumen(filasTarea: ReturnType<typeof useFilasTarea>, ui
                   </div>
                 ))}
               </div>
-            ) : weekMin === 0 && <div style={{ fontSize: 12.5, color: 'rgba(20,35,61,0.5)' }}>No registraste tiempo esta semana. Ponle tiempo a las tareas o usa el Modo foco y aquí verás en qué se fue.</div>}
+            ) : weekMin === 0 && <div style={{ fontSize: 12.5, color: 'rgba(20,35,61,0.5)' }}>No registraste tiempo esta semana. Ponle tiempo a las tareas o usa el Modo foco y aquí verás en qué se fue.</div>}</>}
           </div>
         )}
 
         {/* Burndown */}
         <div className="glass" style={{ borderRadius: 16, padding: '15px 17px', marginBottom: 20 }}>
-          {secTitle('Burndown de la semana', `${committed.length} tareas comprometidas · línea punteada = ritmo ideal`)}
-          {committed.length === 0
+          {secTitle('Burndown de la semana', `${committed.length} tareas comprometidas · línea punteada = ritmo ideal`, { abierta: burnOpen, alternar: () => alternarBurn() })}
+          {!burnOpen ? null : committed.length === 0
             ? <div style={{ fontSize: 12.5, color: 'rgba(20,35,61,0.5)', padding: '10px 0' }}>No planeaste tareas para esta semana.</div>
             : (
               <div style={{ overflowX: 'auto' }}>
@@ -260,12 +277,12 @@ export function useVistaResumen(filasTarea: ReturnType<typeof useFilasTarea>, ui
                   {[0, 0.5, 1].map(f => <line key={f} x1={PAD} x2={W - PAD} y1={py(maxY * f)} y2={py(maxY * f)} stroke="rgba(15,35,64,0.08)" strokeWidth="1" />)}
                   {hoyIdx >= 0 && <line x1={px(hoyIdx)} x2={px(hoyIdx)} y1={PAD - 8} y2={H - PAD} stroke="rgba(194,147,58,0.5)" strokeWidth="1.5" strokeDasharray="3 3" />}
                   <path d={line(ideal)} fill="none" stroke="rgba(20,35,61,0.28)" strokeWidth="1.5" strokeDasharray="5 4" />
-                  <path d={line(remaining)} fill="none" stroke="#C2933A" strokeWidth="2.5" strokeLinejoin="round" />
-                  {remaining.map((v, k) => <circle key={k} cx={px(k)} cy={py(v)} r={3.5} fill={days[k] === today ? '#10233F' : '#C2933A'} />)}
+                  {remainingVis.length > 1 && <path d={line(remainingVis)} fill="none" stroke="#C2933A" strokeWidth="2.5" strokeLinejoin="round" />}
+                  {remainingVis.map((v, k) => <circle key={k} cx={px(k)} cy={py(v)} r={3.5} fill={days[k] === today ? '#10233F' : '#C2933A'} />)}
                   {days.map((d, k) => <text key={d} x={px(k)} y={H - 8} textAnchor="middle" style={{ font: '700 9px var(--font-ui)', fill: d === today ? '#A87A2C' : 'rgba(20,35,61,0.45)' }}>{DAYS[k]} {dayNum(d)}</text>)}
                   {/* Zona clicable por día: abre el detalle de lo que pasó ese día */}
                   {days.map((d, k) => (
-                    <rect key={'hit' + d} x={px(k) - (W - PAD * 2) / 12} y={0} width={(W - PAD * 2) / 6} height={H}
+                    <rect key={'hit' + d} role="button" tabIndex={0} aria-label={`Ver qué pasó el ${dateLabel(d)}`} onKeyDown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); setResumenDay(d) } }} x={px(k) - (W - PAD * 2) / 12} y={0} width={(W - PAD * 2) / 6} height={H}
                       fill="transparent" style={{ cursor: 'pointer' }} onClick={() => setResumenDay(d)}>
                       <title>{`Ver qué pasó el ${dateLabel(d)}`}</title>
                     </rect>
@@ -288,12 +305,11 @@ export function useVistaResumen(filasTarea: ReturnType<typeof useFilasTarea>, ui
           return (
             <div className="glass" style={{ borderRadius: 16, padding: '15px 17px', marginBottom: 20, ...(faltan.length ? { border: '1px solid rgba(176,82,46,0.28)' } : {}) }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: faltanOpen ? 9 : 0, flexWrap: 'wrap' }}>
-                <button onClick={() => setFaltanOpen(v => !v)} aria-expanded={faltanOpen} style={{ display: 'flex', alignItems: 'center', gap: 8, border: 'none', background: 'transparent', cursor: 'pointer', padding: 0 }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <span style={{ height: 7, width: 7, borderRadius: 99, background: faltan.length ? '#B0522E' : '#2E6E6E' }} />
                   <span style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.18em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.55)' }}>Faltan por cerrar</span>
                   <span className="serif" style={{ fontStyle: 'italic', fontWeight: 600, fontSize: 15, color: faltan.length ? '#B0522E' : '#2E6E6E' }}>{faltan.length}</span>
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" style={{ color: 'rgba(20,35,61,0.45)', transform: faltanOpen ? 'none' : 'rotate(-90deg)', transition: 'transform .15s' }}><path d="m6 9 6 6 6-6" /></svg>
-                </button>
+                </span>
                 <span style={{ flex: 1 }} />
                 {faltanOpen && faltan.length > 0 && (
                   <div role="group" aria-label="Vista de faltantes" style={{ display: 'inline-flex', gap: 2, padding: 2, borderRadius: 8, background: 'rgba(15,35,64,0.05)', border: '1px solid rgba(15,35,64,0.08)' }}>
@@ -304,6 +320,7 @@ export function useVistaResumen(filasTarea: ReturnType<typeof useFilasTarea>, ui
                   </div>
                 )}
                 {faltanOpen && faltan.length > 0 && (() => { const pts = faltan.reduce((n, x) => n + taskWeight(x.t), 0); return <span style={{ fontSize: 11, color: 'rgba(20,35,61,0.55)' }}>{pts} pts restantes</span> })()}
+                <BotonPlegar abierta={faltanOpen} onClick={() => alternarFaltan()} nombre="Faltan por cerrar" />
               </div>
               {!faltanOpen ? null : faltan.length === 0
                 ? <div style={{ fontSize: 13, color: '#2E6E6E', fontWeight: 600, padding: '4px 0' }}>Cerraste todo lo que planeaste esta semana ✦</div>
@@ -392,12 +409,12 @@ export function useVistaResumen(filasTarea: ReturnType<typeof useFilasTarea>, ui
           if (noTermino.length === 0) return null   // no ocupa espacio si no hay nada
           return (
             <div className="glass" style={{ borderRadius: 16, padding: '15px 17px', marginBottom: 20, border: '1px solid rgba(176,82,46,0.28)' }}>
-              <button onClick={() => setMovidasOpen(v => !v)} aria-expanded={movidasOpen} style={{ display: 'flex', alignItems: 'center', gap: 8, border: 'none', background: 'transparent', cursor: 'pointer', padding: 0, marginBottom: movidasOpen ? 9 : 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: movidasOpen ? 9 : 0 }}>
                 <span style={{ height: 7, width: 7, borderRadius: 99, background: '#B0522E' }} />
                 <span style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.18em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.55)' }}>No se terminaron esta semana</span>
                 <span className="serif" style={{ fontStyle: 'italic', fontWeight: 600, fontSize: 15, color: '#B0522E' }}>{noTermino.length}</span>
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" style={{ color: 'rgba(20,35,61,0.45)', transform: movidasOpen ? 'none' : 'rotate(-90deg)', transition: 'transform .15s' }}><path d="m6 9 6 6 6-6" /></svg>
-              </button>
+                <span style={{ marginLeft: 'auto' }}><BotonPlegar abierta={movidasOpen} onClick={() => alternarMovidas()} nombre="No se terminaron esta semana" /></span>
+              </div>
               {movidasOpen && (
                 <>
                   <div style={{ fontSize: 11.5, color: 'rgba(20,35,61,0.55)', marginBottom: 8 }}>Se tenían que terminar esta semana (por su entrega o porque estaban planeadas aquí) y quedaron sin cerrar: se movieron a otra semana, se quitaron del plan o siguen abiertas.</div>
@@ -441,24 +458,24 @@ export function useVistaResumen(filasTarea: ReturnType<typeof useFilasTarea>, ui
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(300px,1fr))', gap: 14, marginBottom: 20 }}>
           {/* Composición del pipeline */}
           <div className="glass" style={{ borderRadius: 16, padding: '15px 17px' }}>
-            {secTitle('Composición del plan', `${committed.length} tareas de la semana`)}
-            {committed.length === 0
+            {secTitle('Composición del plan', `${committed.length} tareas de la semana`, { abierta: planOpen, alternar: () => alternarPlan() })}
+            {!planOpen ? null : committed.length === 0
               ? <div style={{ fontSize: 12.5, color: 'rgba(20,35,61,0.5)', padding: '10px 0' }}>No planeaste tareas esta semana.</div>
               : <Donut segments={estSegs} centerTop={String(committed.length)} centerBottom="tareas" />}
           </div>
 
           {/* Tipo de trabajo cerrado (dificultad) */}
           <div className="glass" style={{ borderRadius: 16, padding: '15px 17px' }}>
-            {secTitle('Trabajo cerrado', `${completed.length} completadas · por dificultad`)}
-            {completed.length === 0
+            {secTitle('Trabajo cerrado', `${completed.length} completadas · por dificultad`, { abierta: cerradoOpen, alternar: () => alternarCerrado() })}
+            {!cerradoOpen ? null : completed.length === 0
               ? <div style={{ fontSize: 12.5, color: 'rgba(20,35,61,0.5)', padding: '10px 0' }}>Aún no cierras nada esta semana.</div>
               : <Donut segments={difSegs} centerTop={String(points)} centerBottom="puntos" />}
           </div>
 
           {/* Vs. semana pasada */}
           <div className="glass" style={{ borderRadius: 16, padding: '15px 17px' }}>
-            {secTitle('Vs. semana pasada', weekRangeLabel(lastMon))}
-            {[
+            {secTitle('Vs. semana pasada', weekRangeLabel(lastMon), { abierta: vsOpen, alternar: () => alternarVs() })}
+            {vsOpen && <>{[
               { l: 'Completadas', cur: completed.length, prev: lastCompleted.length },
               { l: 'Puntos de esfuerzo', cur: points, prev: lastPoints },
             ].map(row => {
@@ -483,15 +500,15 @@ export function useVistaResumen(filasTarea: ReturnType<typeof useFilasTarea>, ui
             <div style={{ display: 'flex', gap: 14, fontSize: 10.5, color: 'rgba(20,35,61,0.5)', marginTop: 2 }}>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><span style={{ width: 10, height: 5, borderRadius: 99, background: '#C2933A' }} /> esta semana</span>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><span style={{ width: 10, height: 5, borderRadius: 99, background: 'rgba(20,35,61,0.3)' }} /> pasada</span>
-            </div>
+            </div></>}
           </div>
         </div>
 
         {/* Tareas diarias (rutinas) de la semana */}
         {rut.length > 0 && (
           <div className="glass" style={{ borderRadius: 16, padding: '15px 17px', marginBottom: 20 }}>
-            {secTitle('Tareas diarias', `${rutTotal} de ${rutMax} marcas`)}
-            <div style={{ overflowX: 'auto' }}>
+            {secTitle('Tareas diarias', `${rutTotal} de ${rutMax} marcas`, { abierta: diariasOpen, alternar: () => alternarDiarias() })}
+            {diariasOpen && <div style={{ overflowX: 'auto' }}>
               <div style={{ minWidth: 380 }}>
                 <div style={{ display: 'grid', gridTemplateColumns: 'minmax(120px,1.4fr) repeat(7,1fr) 46px', gap: 4, alignItems: 'center', paddingBottom: 5 }}>
                   <span />
@@ -515,7 +532,7 @@ export function useVistaResumen(filasTarea: ReturnType<typeof useFilasTarea>, ui
                       {days.map((d, di) => {
                         const on = wk[di]
                         return (
-                          <button key={d} onClick={() => toggleRoutineWeekDay(e, ri, mon, di)} title={`${r.t} · ${DAYNAMES[di]} ${dayNum(d)}`}
+                          <button key={d} onClick={() => toggleRoutineWeekDay(e, ri, mon, di)} aria-pressed={!!on} aria-label={`${r.t} · ${DAYNAMES[di]} ${dayNum(d)}`} title={`${r.t} · ${DAYNAMES[di]} ${dayNum(d)}`} className="ep-tocar"
                             style={{ height: 22, borderRadius: 6, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', border: on ? 'none' : d === today ? '1.5px solid rgba(194,147,58,0.5)' : '1px solid rgba(15,35,64,0.12)', background: on ? e.color : '#fff', color: '#fff' }}>
                             {on && <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M20 6 9 17l-5-5" /></svg>}
                           </button>
@@ -526,15 +543,15 @@ export function useVistaResumen(filasTarea: ReturnType<typeof useFilasTarea>, ui
                   )
                 })}
               </div>
-            </div>
+            </div>}
           </div>
         )}
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(280px,1fr))', gap: 14 }}>
           {/* Logros */}
           <div className="glass" style={{ borderRadius: 16, padding: '15px 17px' }}>
-            {secTitle('Logros de la semana', completed.length ? 'lo más difícil primero' : undefined)}
-            {(() => {
+            {secTitle('Logros de la semana', completed.length ? 'lo más difícil primero' : undefined, { abierta: logrosOpen, alternar: () => alternarLogros() })}
+            {logrosOpen && (() => {
               // Deduplica por tarea (una recurrente puede cerrar varios ciclos en la semana);
               // la fecha mostrada usa doneAt o el último ciclo cumplido en la semana.
               const logros = Array.from(new Map(completed.map(x => [planKey(x.e.id, x.t), x])).values())
@@ -558,8 +575,8 @@ export function useVistaResumen(filasTarea: ReturnType<typeof useFilasTarea>, ui
 
           {/* En qué trabajaste */}
           <div className="glass" style={{ borderRadius: 16, padding: '15px 17px' }}>
-            {secTitle('En qué trabajaste', worked.length ? `${worked.length} tareas con avance` : undefined)}
-            {worked.length === 0
+            {secTitle('En qué trabajaste', worked.length ? `${worked.length} tareas con avance` : undefined, { abierta: trabajasteOpen, alternar: () => alternarTrabajaste() })}
+            {!trabajasteOpen ? null : worked.length === 0
               ? <div style={{ fontSize: 12.5, color: 'rgba(20,35,61,0.5)' }}>Sin avances registrados esta semana.</div>
               : [...worked].sort((a, b) => diasTrabajados(b.t) - diasTrabajados(a.t)).slice(0, 8).map(x => {
                 const dw = (x.t.progressLog || []).filter(l => inWeek(l.d)).length
@@ -577,8 +594,8 @@ export function useVistaResumen(filasTarea: ReturnType<typeof useFilasTarea>, ui
 
           {/* Se están arrastrando */}
           <div className="glass" style={{ borderRadius: 16, padding: '15px 17px' }}>
-            {secTitle('Se están arrastrando', arrastran.length ? 'sin terminar, de esta semana y anteriores' : undefined)}
-            {arrastran.length === 0
+            {secTitle('Se están arrastrando', arrastran.length ? 'sin terminar, de esta semana y anteriores' : undefined, { abierta: arrastrandoOpen, alternar: () => alternarArrastrando() })}
+            {!arrastrandoOpen ? null : arrastran.length === 0
               ? <div style={{ fontSize: 12.5, color: '#2E6E6E', fontWeight: 600 }}>Nada se está atorando ✦</div>
               : [...arrastran].sort((a, b) => arrastraDias(b.t) - arrastraDias(a.t)).slice(0, 12).map(x => {
                 const t = x.t
@@ -601,15 +618,15 @@ export function useVistaResumen(filasTarea: ReturnType<typeof useFilasTarea>, ui
 
           {/* Por épica */}
           <div className="glass" style={{ borderRadius: 16, padding: '15px 17px' }}>
-            {secTitle('Por épica', 'cerradas esta semana')}
-            {(() => {
+            {secTitle('Por épica', 'cerradas esta semana', { abierta: porEpicaOpen, alternar: () => alternarPorEpica() })}
+            {porEpicaOpen && (() => {
               const byEpic = activeEpics.map(e => ({
                 e,
                 done: completed.filter(x => x.e.id === e.id).length,
                 plan: committed.filter(x => x.e.id === e.id).length,
               })).filter(g => g.plan > 0 || g.done > 0).sort((a, b) => b.done - a.done)
               if (!byEpic.length) return <div style={{ fontSize: 12.5, color: 'rgba(20,35,61,0.5)' }}>Sin actividad por épica esta semana.</div>
-              const max = Math.max(...byEpic.map(g => g.plan || g.done), 1)
+              const max = Math.max(...byEpic.map(g => Math.max(g.plan, g.done)), 1)
               return byEpic.map(g => (
                 <div key={g.e.id} {...clickable(() => setEpicPeek(g.e.id), `Ver ${g.e.name}`)} className="ep-venc-row" style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '6px 0', cursor: 'pointer' }}>
                   <span style={{ width: 8, height: 8, borderRadius: 99, background: g.e.color, flexShrink: 0 }} />

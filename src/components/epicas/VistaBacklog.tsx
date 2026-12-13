@@ -6,7 +6,8 @@ import { ordenAlSoltar, cmpRoadmap } from '@/lib/ordenRoadmap'
 import { planKey, applyPlanStatus } from './planDia'
 import { reordenarSubconjunto } from '@/lib/ordenTareas'
 import { sortRows, nextSort, SORT_KEYS, type SortSpec } from './orden'
-import { type CSSProperties, useState, useRef } from 'react'
+import { type CSSProperties, useState, useRef, useEffect } from 'react'
+import { BotonPlegar } from './plegar'
 import { type Epica, type EpicaTask } from '@/lib/supabase'
 import { SIN_AREA, areaDe, rangoEstado } from '@/lib/areas'
 import type { Dispatch, SetStateAction } from 'react'
@@ -57,13 +58,23 @@ export function useVistaBacklog(datos: EpicasDatos, acciones: AccionesTarea, fil
   const [boardDrag, setBoardDrag] = useState<string | null>(null)      // key de la tarjeta arrastrada
   const [boardOverCol, setBoardOverCol] = useState<string | null>(null)
   const [boardDropIdx, setBoardDropIdx] = useState(0)                  // cuántas tarjetas de la misma épica quedan arriba al soltar
-  const boardDragRef = useRef<{ key: string; x: number; y: number; moved: boolean } | null>(null)
+  const boardDragRef = useRef<{ key: string; x: number; y: number; moved: boolean; col: string | null; idx: number } | null>(null)
+  const boardScrollRef = useRef<HTMLDivElement | null>(null)
+  const descartaCelda = useRef(false)                                  // Escape en una celda: al salir no se guarda
   const [backlogEdit, setBacklogEdit] = useState(false)        // edición inline tipo Excel en el backlog
   const [backlogTodas, setBacklogTodas] = useState(false)      // tabla y tarjetas muestran las primeras 40; «ver las restantes» las abre todas
   const [editCell, setEditCell] = useState<{ key: string; field: 'title' | 'progress'; val: string } | null>(null) // celda en edición (input controlado)
   const elegirBoardSort = (v: 'roadmap' | 'prioridad') => { setBoardSort(v); try { localStorage.setItem('epicas.board.orden.v1', v) } catch { /* noop */ } }
+  // Escape cancela un arrastre en curso (la tarjeta se queda donde estaba).
+  useEffect(() => {
+    if (!boardDrag) return
+    const onKey = (ev: KeyboardEvent) => { if (ev.key === 'Escape') { boardDragRef.current = null; setBoardDrag(null); setBoardOverCol(null) } }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [boardDrag])
   const onCardDown = (ev: React.PointerEvent, key: string) => {
-    boardDragRef.current = { key, x: ev.clientX, y: ev.clientY, moved: false }
+    if (ev.pointerType === 'mouse' && ev.button !== 0) return   // clic derecho o central: no es arrastre
+    boardDragRef.current = { key, x: ev.clientX, y: ev.clientY, moved: false, col: null, idx: 0 }
     try { (ev.currentTarget as HTMLElement).setPointerCapture(ev.pointerId) } catch { /* noop */ }
   }
   const onCardMove = (ev: React.PointerEvent) => {
@@ -73,22 +84,28 @@ export function useVistaBacklog(datos: EpicasDatos, acciones: AccionesTarea, fil
       d.moved = true; setBoardDrag(d.key)
     }
     const el = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null
+    // Cerca del borde: el tablero (o la página) se desplaza solo, para alcanzar columnas fuera de la vista.
+    const sc = boardScrollRef.current
+    if (sc) { const r = sc.getBoundingClientRect(); if (ev.clientX < r.left + 48) sc.scrollLeft -= 18; else if (ev.clientX > r.right - 48) sc.scrollLeft += 18 }
+    if (ev.clientY < 90) window.scrollBy(0, -14); else if (ev.clientY > window.innerHeight - 70) window.scrollBy(0, 14)
     const colEl = el?.closest('[data-col]') as HTMLElement | null
-    setBoardOverCol(colEl?.dataset.col ?? null)
+    d.col = colEl?.dataset.col ?? null
+    setBoardOverCol(d.col)
     if (colEl) {
       // Lugar dentro de la columna: cuántas tarjetas de la MISMA épica (sin contar la arrastrada) quedan por encima del puntero.
       const eId = d.key.slice(0, d.key.lastIndexOf(':'))
       const mias = (Array.from(colEl.querySelectorAll('[data-card]')) as HTMLElement[]).filter(c => c.dataset.eid === eId && c.dataset.card !== d.key)
-      setBoardDropIdx(mias.filter(c => { const r = c.getBoundingClientRect(); return ev.clientY > r.top + r.height / 2 }).length)
+      d.idx = mias.filter(c => { const r = c.getBoundingClientRect(); return ev.clientY > r.top + r.height / 2 }).length
+      setBoardDropIdx(d.idx)
     }
   }
   /** `columna(estado)` = las tarjetas que se ven en esa columna, en su orden (la da renderBoard). */
   const onCardUp = (ev: React.PointerEvent, x: { e: Epica; t: EpicaTask; i: number }, columna?: (estado: string) => { e: Epica; t: EpicaTask; i: number }[]) => {
     const d = boardDragRef.current
     boardDragRef.current = null
-    const col = boardOverCol, idx = boardDropIdx
     setBoardDrag(null); setBoardOverCol(null)
     if (!d) return
+    const col = d.col, idx = d.idx   // del propio arrastre: no dependen de que ya se haya vuelto a pintar
     if (!d.moved) { setTaskView({ eId: x.e.id, tid: x.t.id! }); return }   // fue un clic
     if (!col) return
     const cambia = col !== x.t.status
@@ -182,7 +199,7 @@ export function useVistaBacklog(datos: EpicasDatos, acciones: AccionesTarea, fil
         })}
         <span style={{ fontSize: 11, color: 'rgba(20,35,61,0.5)' }}>{roadmap ? 'Arrastra una tarjeta arriba o abajo para acomodarla · es el mismo orden de Roadmap › Prioridad' : 'Ordenadas por prioridad y entrega · para acomodarlas a mano elige «Mi orden»'}</span>
       </div>
-      <div style={{ display: 'flex', gap: 12, overflowX: 'auto', padding: '2px 17px 18px', alignItems: 'flex-start' }}>
+      <div ref={boardScrollRef} style={{ display: 'flex', gap: 12, overflowX: 'auto', padding: '2px 17px 18px', alignItems: 'flex-start' }}>
         {TASK_STATUSES.map(status => {
           const ts = taskStyle(status)
           const sorted = columnaDe(status)
@@ -211,7 +228,7 @@ export function useVistaBacklog(datos: EpicasDatos, acciones: AccionesTarea, fil
                 <span style={{ flex: 1 }} />
                 <button onClick={() => newTaskFromBacklog({ status })}
                   aria-label={`Nueva tarea en ${ts.label}`} title={`Nueva tarea en ${ts.label}`}
-                  style={{ height: 24, width: 24, borderRadius: 7, cursor: 'pointer', border: '1px solid rgba(15,35,64,0.12)', background: '#fff', color: 'rgba(20,35,61,0.55)', fontSize: 15, lineHeight: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>+</button>
+                  className="ep-bl-mas" style={{ height: 28, width: 28, borderRadius: 7, cursor: 'pointer', border: '1px solid rgba(15,35,64,0.12)', background: '#fff', color: 'rgba(20,35,61,0.55)', fontSize: 15, lineHeight: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>+</button>
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '0 9px 11px', minHeight: 76 }}>
@@ -228,13 +245,15 @@ export function useVistaBacklog(datos: EpicasDatos, acciones: AccionesTarea, fil
                   const ps = prioStyle(t.priority)
                   const subs = t.subtasks || []
                   return (
-                    <div key={k} data-card={k} data-eid={e.id}
+                    <div key={k} data-card={k} data-eid={e.id} role="button" tabIndex={0} aria-label={`Abrir tarea: ${t.t}`}
+                      onKeyDown={ev => { if (ev.target === ev.currentTarget && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); setTaskView({ eId: e.id, tid: t.id! }) } }}
                       onPointerDown={ev => onCardDown(ev, k)} onPointerMove={onCardMove}
                       onPointerUp={ev => onCardUp(ev, x, columnaDe)} onPointerCancel={onCardCancel}
-                      title={`${t.t} — arrastra para cambiar de estado${roadmap ? ' o para acomodarla' : ''}`}
-                      style={{ position: 'relative', background: '#fff', border: '1px solid rgba(15,35,64,0.09)', borderLeft: `3px solid ${ps.accent}`, borderRadius: 11, padding: '10px 11px', cursor: dragging ? 'grabbing' : 'grab', touchAction: 'none', userSelect: 'none', boxShadow: dragging ? '0 18px 30px -16px rgba(15,35,64,0.5)' : '0 1px 2px rgba(15,35,64,0.04)', opacity: boardDrag && !dragging ? 0.55 : 1, transform: dragging ? 'rotate(-1.2deg)' : 'none', transition: 'opacity .15s, box-shadow .15s' }}>
+                      title={`${t.t} — arrastra para cambiar de estado${roadmap ? ' o para acomodarla' : ''} (en el celular, desde ⠿)`}
+                      style={{ position: 'relative', background: '#fff', border: '1px solid rgba(15,35,64,0.09)', borderLeft: `3px solid ${ps.accent}`, borderRadius: 11, padding: '10px 11px', cursor: dragging ? 'grabbing' : 'grab', touchAction: 'pan-x pan-y', userSelect: 'none', boxShadow: dragging ? '0 18px 30px -16px rgba(15,35,64,0.5)' : '0 1px 2px rgba(15,35,64,0.04)', opacity: boardDrag && !dragging ? 0.55 : 1, transform: dragging ? 'rotate(-1.2deg)' : 'none', transition: 'opacity .15s, box-shadow .15s' }}>
                       {raya && raya.k === k && <span aria-hidden data-raya={raya.pos} style={{ position: 'absolute', left: 4, right: 4, height: 3, borderRadius: 99, background: '#C2933A', pointerEvents: 'none', ...(raya.pos === 'antes' ? { top: -6 } : { bottom: -6 }) }} />}
-                      <div style={{ fontSize: 13, fontWeight: 600, color: t.status === 'Terminada' ? 'rgba(20,35,61,0.5)' : '#16365F', textDecoration: t.status === 'Terminada' ? 'line-through' : 'none', lineHeight: 1.3 }}>{t.t}</div>
+                      <span aria-hidden="true" title="Arrastra desde aquí" className="ep-bl-asa" style={{ position: 'absolute', top: 0, right: 0, width: 40, height: 40, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'rgba(20,35,61,0.35)', fontSize: 16, touchAction: 'none', cursor: 'grab' }}>⠿</span>
+                      <div style={{ fontSize: 13, fontWeight: 600, color: t.status === 'Terminada' ? 'rgba(20,35,61,0.5)' : '#16365F', textDecoration: t.status === 'Terminada' ? 'line-through' : 'none', lineHeight: 1.3, paddingRight: 24 }}>{t.t}</div>
 
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 7 }}>
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 10.5, color: 'rgba(20,35,61,0.55)' }}>
@@ -299,9 +318,17 @@ export function useVistaBacklog(datos: EpicasDatos, acciones: AccionesTarea, fil
     }))
     const sorted = sortRows(rows, backlogSort)
     const setSort = (key: string) => setBacklogSort(s => nextSort(s, key))
-    const th = (key: string, label: string) => (
-      <th onClick={() => setSort(key)} style={{ cursor: 'pointer', textAlign: 'left', padding: '8px 10px', font: '700 10px/1 var(--font-ui)', letterSpacing: '.08em', textTransform: 'uppercase', color: backlogSort.key === key ? '#A87A2C' : 'rgba(15,35,64,0.5)', whiteSpace: 'nowrap', userSelect: 'none' }}>{label}{backlogSort.key === key ? (backlogSort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>
+    const th = (key: string, label: string, cls?: string) => (
+      <th onClick={() => setSort(key)} tabIndex={0} aria-sort={backlogSort.key === key ? (backlogSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'} title={`Ordenar por ${label.toLowerCase()}`}
+        onKeyDown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); setSort(key) } }} className={cls}
+        style={{ cursor: 'pointer', textAlign: 'left', padding: '8px 10px', font: '700 10px/1 var(--font-ui)', letterSpacing: '.08em', textTransform: 'uppercase', color: backlogSort.key === key ? '#A87A2C' : 'rgba(15,35,64,0.5)', whiteSpace: 'nowrap', userSelect: 'none' }}>{label}{backlogSort.key === key ? (backlogSort.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>
     )
+    const ocM = backlogEdit ? undefined : 'ep-bl-oc'   // en el celular la tabla (sin editar) esconde las columnas menos usadas
+    const hayFiltro = backlogFEpica !== 'todas' || backlogFStatus !== 'todas' || backlogFPrio !== 'todas' || !!backlogQ.trim()
+    const limpiarTodo = () => { setBacklogFEpica('todas'); setBacklogFFeature('todas'); setBacklogFIniciativa('todas'); setBacklogFStatus('todas'); setBacklogFPrio('todas'); setBacklogQ('') }
+    const vacio = hayFiltro
+      ? <>Ninguna tarea coincide con lo que buscas. <button onClick={limpiarTodo} style={{ cursor: 'pointer', border: 'none', background: 'transparent', color: '#A87A2C', font: '700 12.5px var(--font-ui)', textDecoration: 'underline', padding: '8px 4px' }}>Quitar filtros y búsqueda</button></>
+      : 'Todavía no hay tareas aquí. Crea la primera con «+ Nueva tarea».'
     const keyOf = (x: { e: Epica; t: EpicaTask }) => planKey(x.e.id, x.t)
     // Tabla y Tarjetas enseñan las primeras 40 (con todo abierto el backlog medía 7,000 px y empujaba las épicas).
     // «Seleccionar todo» y las acciones en lote sólo cuentan lo que se ve: las filas recortadas quedan fuera.
@@ -360,7 +387,7 @@ export function useVistaBacklog(datos: EpicasDatos, acciones: AccionesTarea, fil
     const bulkDelete = () => {
       const count = visibleSel.size
       if (count === 0) return
-      if (!window.confirm(`¿Eliminar ${count} ${count === 1 ? 'tarea' : 'tareas'}?`)) return
+      if (!window.confirm(`¿Eliminar ${count} ${count === 1 ? 'tarea' : 'tareas'}? Podrás deshacerlo justo después.`)) return
       const g = bulkGroup(); const snaps = snapshot([...g.keys()])
       g.forEach((idxs, eId) => {
         const ep = epicsRef.current.find(e => e.id === eId); if (!ep) return
@@ -376,17 +403,17 @@ export function useVistaBacklog(datos: EpicasDatos, acciones: AccionesTarea, fil
 
 
     return (
-      <div id="backlog" className="glass" style={{ borderRadius: 16, overflow: 'hidden', marginTop: 34, scrollMarginTop: 66 }}>
+      <div id="backlog" className="glass" style={{ borderRadius: 16, overflow: 'clip', marginTop: 34, scrollMarginTop: 66 }}>
         {/* El interruptor de vista es interactivo, así que no puede ir DENTRO del
             botón que pliega: el encabezado es un contenedor con dos controles. */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '15px 17px' }}>
+        <div className="ep-bl-cab" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '15px 17px', flexWrap: 'wrap' }}>
           <button onClick={() => setBacklogOpen(v => !v)} aria-expanded={backlogOpen} aria-controls="backlog-body"
-            style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', border: 'none', background: 'transparent', padding: 0, textAlign: 'left' }}>
+            style={{ flex: '1 1 180px', minWidth: 0, minHeight: 32, display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', border: 'none', background: 'transparent', padding: 0, textAlign: 'left' }}>
             <span className="serif" style={{ fontStyle: 'italic', fontWeight: 600, fontSize: 14, color: '#B58B35' }}>{rows.length}</span>
-            <span style={{ font: '700 10px/1 var(--font-ui)', letterSpacing: '.2em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.55)' }}>Backlog · todas las tareas</span>
+            <span style={{ font: '700 10px/1.3 var(--font-ui)', letterSpacing: '.2em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.55)' }}>Backlog · todas las tareas</span>
           </button>
           {backlogOpen && (
-            <div role="group" aria-label="Vista del backlog" style={{ display: 'inline-flex', gap: 2, padding: 2, borderRadius: 9, background: 'rgba(15,35,64,0.05)', border: '1px solid rgba(15,35,64,0.08)' }}>
+            <div role="group" aria-label="Vista del backlog" className="ep-bl-vistas" style={{ display: 'inline-flex', gap: 2, padding: 2, borderRadius: 9, background: 'rgba(15,35,64,0.05)', border: '1px solid rgba(15,35,64,0.08)' }}>
               {([['tabla', 'Tabla'], ['tablero', 'Tablero'], ['tarjetas', 'Tarjetas'], ['detalle', 'Detalle']] as const).map(([v, label]) => {
                 const on = backlogView === v
                 return (
@@ -396,11 +423,10 @@ export function useVistaBacklog(datos: EpicasDatos, acciones: AccionesTarea, fil
               })}
             </div>
           )}
-          <button onClick={() => setBacklogOpen(v => !v)} aria-label={backlogOpen ? 'Plegar backlog' : 'Desplegar backlog'}
-            style={{ cursor: 'pointer', border: 'none', background: 'transparent', padding: 4, fontSize: 12, color: 'rgba(20,35,61,0.55)', transform: backlogOpen ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }}>▾</button>
+          <BotonPlegar abierta={backlogOpen} onClick={() => setBacklogOpen(v => !v)} nombre="Backlog" controla="backlog-body" />
         </div>
         {backlogOpen && (
-          <div>
+          <div id="backlog-body">
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 17px 10px', flexWrap: 'wrap' }}>
               <input value={backlogQ} onChange={e => setBacklogQ(e.target.value)} aria-label="Buscar en el backlog"
                 placeholder="Buscar tarea, épica, nota…"
@@ -412,12 +438,12 @@ export function useVistaBacklog(datos: EpicasDatos, acciones: AccionesTarea, fil
               {/* El filtro por épica ahora son chips (fila de abajo) */}
               {/* En el tablero las columnas son los estados: el filtro sobraría */}
               {!isBoard && (
-                <select value={backlogFStatus} onChange={e => setBacklogFStatus(e.target.value)} title="Filtrar por estado" style={filterSel}>
+                <select value={backlogFStatus} onChange={e => setBacklogFStatus(e.target.value)} title="Filtrar por estado" aria-label="Filtrar por estado" style={filterSel}>
                   <option value="todas">Todo estado</option>
                   {PICK_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
                 </select>
               )}
-              <select value={backlogFPrio} onChange={e => setBacklogFPrio(e.target.value)} title="Filtrar por prioridad" style={filterSel}>
+              <select value={backlogFPrio} onChange={e => setBacklogFPrio(e.target.value)} title="Filtrar por prioridad" aria-label="Filtrar por prioridad" style={filterSel}>
                 <option value="todas">Toda prioridad</option>
                 <option value="alta">Alta</option><option value="media">Media</option><option value="baja">Baja</option>
               </select>
@@ -433,7 +459,7 @@ export function useVistaBacklog(datos: EpicasDatos, acciones: AccionesTarea, fil
                     const id = ev.target.value; if (!id) return
                     const ep = withFeats.find(e => (e.features || []).some(f => f.id === id))
                     if (ep) { setBacklogFEpica(ep.id); setBacklogFFeature(id); setBacklogFIniciativa('todas') }
-                  }} style={{ ...filterSel, maxWidth: 170 }} title="Ir directo a un feature (de cualquier épica)">
+                  }} style={{ ...filterSel, maxWidth: 170 }} title="Ir directo a un feature (de cualquier épica)" aria-label="Ir directo a un feature">
                     <option value="">Ver por feature…</option>
                     {withFeats.map(ep => (
                       <optgroup key={ep.id} label={ep.name}>
@@ -446,7 +472,7 @@ export function useVistaBacklog(datos: EpicasDatos, acciones: AccionesTarea, fil
               {/* Orden de Tabla y Tarjetas (antes era otro renglón de chips). En la tabla también se ordena con el encabezado. */}
               {(backlogView === 'tarjetas' || backlogView === 'tabla') && (
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                  <select value={backlogSort.key} onChange={e => setBacklogSort({ key: e.target.value, dir: 'asc' })} title="Ordenar por" style={filterSel}>
+                  <select value={backlogSort.key} onChange={e => setBacklogSort({ key: e.target.value, dir: 'asc' })} title="Ordenar por" aria-label="Ordenar por" style={filterSel}>
                     {!SORT_KEYS.some(([k]) => k === backlogSort.key) && <option value={backlogSort.key}>Orden: por columna</option>}
                     {SORT_KEYS.map(([key, label]) => <option key={key} value={key}>Orden: {label}</option>)}
                   </select>
@@ -455,7 +481,7 @@ export function useVistaBacklog(datos: EpicasDatos, acciones: AccionesTarea, fil
                 </span>
               )}
               {(backlogFEpica !== 'todas' || backlogFStatus !== 'todas' || backlogFPrio !== 'todas') && (
-                <button onClick={() => { setBacklogFEpica('todas'); setBacklogFFeature('todas'); setBacklogFIniciativa('todas'); setBacklogFStatus('todas'); setBacklogFPrio('todas') }} style={{ cursor: 'pointer', border: 'none', background: 'transparent', color: '#A87A2C', fontSize: 11.5, fontWeight: 700 }}>Limpiar filtros</button>
+                <button onClick={() => { setBacklogFEpica('todas'); setBacklogFFeature('todas'); setBacklogFIniciativa('todas'); setBacklogFStatus('todas'); setBacklogFPrio('todas') }} className="ep-bl-tocable" style={{ cursor: 'pointer', border: 'none', background: 'transparent', color: '#A87A2C', fontSize: 11.5, fontWeight: 700 }}>Limpiar filtros</button>
               )}
               {/* La edición tipo hoja de cálculo sólo aplica a la tabla */}
               {!isBoard && (
@@ -505,44 +531,48 @@ export function useVistaBacklog(datos: EpicasDatos, acciones: AccionesTarea, fil
             <div style={{ padding: '0 17px 6px' }}>{renderWorkFilters(today)}</div>
 
             {someSel && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', margin: '0 12px 10px', padding: '9px 12px', borderRadius: 12, background: '#16365F', color: '#fff' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', margin: '0 12px 10px', padding: '9px 12px', borderRadius: 12, background: '#16365F', color: '#fff', position: 'sticky', top: 62, zIndex: 5, boxShadow: '0 8px 18px -10px rgba(15,35,64,0.6)' }} className="ep-bl-lote" role="region" aria-label="Acciones para las tareas seleccionadas">
                 <span style={{ fontSize: 12.5, fontWeight: 700, whiteSpace: 'nowrap' }}>{visibleSel.size} seleccionada{visibleSel.size === 1 ? '' : 's'}</span>
                 <span style={{ width: 1, height: 18, background: 'rgba(255,255,255,0.18)' }} />
-                <select value="" onChange={e => e.target.value && bulkStatus(e.target.value)} style={bulkSelStyle}>
+                <select value="" onChange={e => e.target.value && bulkStatus(e.target.value)} aria-label="Cambiar el estado de las seleccionadas" style={bulkSelStyle}>
                   <option value="" disabled>Estado…</option>
                   {PICK_STATUSES.map(s => <option key={s} value={s} style={{ color: '#14233D' }}>{s}</option>)}
                 </select>
-                <select value="" onChange={e => e.target.value && bulkPrio(e.target.value as Prio)} style={bulkSelStyle}>
+                <select value="" onChange={e => e.target.value && bulkPrio(e.target.value as Prio)} aria-label="Cambiar la prioridad de las seleccionadas" style={bulkSelStyle}>
                   <option value="" disabled>Prioridad…</option>
                   <option value="alta" style={{ color: '#14233D' }}>Alta</option><option value="media" style={{ color: '#14233D' }}>Media</option><option value="baja" style={{ color: '#14233D' }}>Baja</option>
                 </select>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, fontWeight: 600 }}>Hacer <input type="date" value="" onChange={e => bulkPlan(e.target.value)} style={{ ...bulkSelStyle, colorScheme: 'dark' }} /></label>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, fontWeight: 600 }}>Hacer <input type="date" value="" onChange={e => e.target.value && bulkPlan(e.target.value)} style={{ ...bulkSelStyle, colorScheme: 'dark' }} /></label>
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, fontWeight: 600 }}>Vence <input type="date" value="" onChange={e => e.target.value && bulkDue(e.target.value)} style={{ ...bulkSelStyle, colorScheme: 'dark' }} /></label>
-                <button onClick={() => bulkPlan('')} style={{ ...bulkSelStyle }}>Quitar plan</button>
-                <button onClick={bulkDelete} style={{ cursor: 'pointer', border: '1px solid rgba(255,150,120,0.4)', background: 'rgba(255,120,90,0.18)', color: '#FFD9CC', borderRadius: 8, padding: '6px 11px', fontSize: 11.5, fontWeight: 700 }}>Eliminar</button>
+                <button onClick={() => bulkPlan('')} style={{ ...bulkSelStyle }}>Quitar fecha de hacer</button>
+                <button onClick={bulkDelete} style={{ cursor: 'pointer', border: '1px solid rgba(255,150,120,0.4)', background: 'rgba(255,120,90,0.18)', color: '#FFD9CC', borderRadius: 8, padding: '6px 11px', fontSize: 11.5, fontWeight: 700 }}>Eliminar…</button>
                 <span style={{ flex: 1 }} />
-                <button onClick={() => setBacklogSel(new Set())} style={{ cursor: 'pointer', border: 'none', background: 'transparent', color: 'rgba(255,255,255,0.7)', fontSize: 11.5, fontWeight: 700 }}>Limpiar</button>
+                <button onClick={() => setBacklogSel(new Set())} style={{ cursor: 'pointer', border: 'none', background: 'transparent', color: 'rgba(255,255,255,0.85)', fontSize: 11.5, fontWeight: 700 }}>Quitar selección</button>
               </div>
             )}
 
             {isBoard ? renderBoard(rows) : backlogView === 'detalle' ? renderMasterDetail(rows, { sort: backlogSort, onSortKey: setSort }) : backlogView === 'tarjetas' ? (
             <div style={{ padding: '4px 12px 12px' }}>
               {sorted.length === 0
-                ? <div style={{ padding: '26px 10px', textAlign: 'center', fontSize: 13, color: 'rgba(20,35,61,0.5)' }}>Nada coincide con los filtros.</div>
+                ? <div style={{ padding: '26px 10px', textAlign: 'center', fontSize: 13, color: 'rgba(20,35,61,0.55)' }}>{vacio}</div>
                 : (
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(238px,1fr))', gap: 12 }}>
+                  <>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'rgba(20,35,61,0.65)', cursor: 'pointer', padding: '4px 4px 10px', minHeight: 32 }}>
+                    <input type="checkbox" checked={allSel} onChange={toggleAll} className="ep-bl-chk" style={{ cursor: 'pointer' }} /> Seleccionar las {visibles.length} que se ven
+                  </label>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(min(238px,100%),1fr))', gap: 12 }}>
                     {visibles.map(({ e, t }) => {
                       const ts = taskStyle(t.status); const dt = dueTone(t.due, t.status === 'Terminada'); const ps = prioStyle(t.priority)
                       const k = keyOf({ e, t }); const sel = backlogSel.has(k); const done = t.status === 'Terminada'
                       return (
                         <div key={k} onClick={ev => { if ((ev.target as HTMLElement).closest('input,button,a')) return; setTaskView({ eId: e.id, tid: t.id! }) }}
                           className="glass glass-hover" style={{ position: 'relative', borderRadius: 14, padding: '13px 14px', cursor: 'pointer', borderLeft: `3px solid ${done ? '#2E6E6E' : ps.accent}`, background: sel ? 'rgba(194,147,58,0.06)' : undefined }}>
-                          <input type="checkbox" checked={sel} onClick={ev => ev.stopPropagation()} onChange={() => toggleOne(k)} title="Seleccionar" style={{ position: 'absolute', top: 12, right: 12, cursor: 'pointer' }} />
+                          <label onClick={ev => ev.stopPropagation()} title="Seleccionar" style={{ position: 'absolute', top: 0, right: 0, width: 40, height: 40, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}><input type="checkbox" checked={sel} onChange={() => toggleOne(k)} aria-label={`Seleccionar: ${t.t}`} className="ep-bl-chk" style={{ cursor: 'pointer' }} /></label>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 10.5, color: 'rgba(20,35,61,0.55)' }}><span style={{ width: 7, height: 7, borderRadius: 99, background: e.color }} />{e.name}</span>
                             {t.featureId && (() => { const feat = (e.features || []).find(f => f.id === t.featureId); return feat ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 10.5, fontWeight: 700, color: feat.color || '#5B6B86' }}><span style={{ width: 7, height: 7, borderRadius: 99, background: feat.color || '#5B6B86' }} />{feat.t}</span> : null })()}
                           </div>
-                          <div style={{ fontSize: 14, fontWeight: 600, lineHeight: 1.25, color: done ? 'rgba(20,35,61,0.5)' : '#16365F', textDecoration: done ? 'line-through' : 'none', marginBottom: 9, paddingRight: 20 }}>{t.t}</div>
+                          <div style={{ fontSize: 14, fontWeight: 600, lineHeight: 1.25, color: done ? 'rgba(20,35,61,0.5)' : '#16365F', textDecoration: done ? 'line-through' : 'none', marginBottom: 9, paddingRight: 24 }}>{t.t}</div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                             <span style={{ font: '700 10px var(--font-ui)', color: ts.c, background: ts.bg, borderRadius: 99, padding: '2px 8px' }}>{ts.label}</span>
                             {t.priority && <span title={`Prioridad ${prioStyle(t.priority).label}`}><PrioBars p={t.priority} size={11} /></span>}
@@ -561,17 +591,18 @@ export function useVistaBacklog(datos: EpicasDatos, acciones: AccionesTarea, fil
                       )
                     })}
                   </div>
+                  </>
                 )}
-              <div style={{ fontSize: 11, color: 'rgba(20,35,61,0.42)', marginTop: 11 }}>Clic en una tarjeta para abrir y editar todos sus campos.</div>
+              <div style={{ fontSize: 11, color: 'rgba(20,35,61,0.55)', marginTop: 11 }}>Clic en una tarjeta para abrir y editar todos sus campos.</div>
               {verMas}
             </div>
             ) : (
             <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 700 }}>
+              <table className={backlogEdit ? undefined : 'ep-bl-tabla'} style={{ width: '100%', borderCollapse: 'collapse', minWidth: 700 }}>
                 <thead>
                   <tr style={{ borderTop: '1px solid rgba(15,35,64,0.08)', borderBottom: '1px solid rgba(15,35,64,0.08)', background: 'rgba(15,35,64,0.02)' }}>
-                    <th style={{ width: 34, padding: '8px 0 8px 12px' }}><input type="checkbox" checked={allSel} onChange={toggleAll} title="Seleccionar todo" style={{ cursor: 'pointer' }} /></th>
-                    {th('t', 'Tarea')}{th('epica', 'Épica')}{th('status', 'Estado')}{th('priority', 'Prioridad')}{th('progress', 'Avance')}{th('plan', 'Hacer')}{th('due', 'Vence')}
+                    <th style={{ width: 34, padding: '8px 0 8px 12px' }}><input type="checkbox" checked={allSel} onChange={toggleAll} title="Seleccionar todo lo que se ve" aria-label="Seleccionar todas las tareas que se ven" className="ep-bl-chk" style={{ cursor: 'pointer' }} /></th>
+                    {th('t', 'Tarea')}{th('epica', 'Épica', ocM)}{th('status', 'Estado')}{th('priority', 'Prioridad', ocM)}{th('progress', 'Avance', ocM)}{th('plan', 'Hacer')}{th('due', 'Vence', ocM)}
                   </tr>
                 </thead>
                 <tbody>
@@ -580,9 +611,9 @@ export function useVistaBacklog(datos: EpicasDatos, acciones: AccionesTarea, fil
                     const k = keyOf({ e, t }); const sel = backlogSel.has(k)
                     return (
                       <tr key={k} {...(backlogEdit ? {} : clickable(() => setTaskView({ eId: e.id, tid: t.id! }), `Ver tarea: ${t.t}`, true))} className="backlog-row" style={{ cursor: backlogEdit ? 'default' : 'pointer', borderBottom: '1px solid rgba(15,35,64,0.05)', background: sel ? 'rgba(194,147,58,0.10)' : undefined }}>
-                        <td onClick={ev => ev.stopPropagation()} style={{ padding: '9px 0 9px 12px' }}><input type="checkbox" checked={sel} onChange={() => toggleOne(k)} style={{ cursor: 'pointer' }} /></td>
+                        <td onClick={ev => ev.stopPropagation()} style={{ padding: '9px 0 9px 12px' }}><input type="checkbox" checked={sel} onChange={() => toggleOne(k)} aria-label={`Seleccionar: ${t.t}`} className="ep-bl-chk" style={{ cursor: 'pointer' }} /></td>
                         {backlogEdit ? (<>
-                          <td style={{ padding: '6px 8px', minWidth: 200 }}>{(() => { const act = editCell?.key === k && editCell.field === 'title'; return <input value={act ? editCell!.val : t.t} onFocus={() => setEditCell({ key: k, field: 'title', val: t.t })} onChange={ev => setEditCell({ key: k, field: 'title', val: ev.target.value })} onBlur={() => { if (act) setTaskTitle(e, i, editCell!.val); setEditCell(null) }} style={editInp} /> })()}</td>
+                          <td style={{ padding: '6px 8px', minWidth: 200 }}>{(() => { const act = editCell?.key === k && editCell.field === 'title'; return <input value={act ? editCell!.val : t.t} onFocus={() => setEditCell({ key: k, field: 'title', val: t.t })} onChange={ev => setEditCell({ key: k, field: 'title', val: ev.target.value })} onKeyDown={ev => { if (ev.key === 'Enter') (ev.target as HTMLElement).blur(); else if (ev.key === 'Escape') { descartaCelda.current = true; (ev.target as HTMLElement).blur() } }} onBlur={() => { const descarta = descartaCelda.current; descartaCelda.current = false; const nuevo = act ? editCell!.val.trim() : ''; if (act && !descarta && nuevo && nuevo !== t.t) setTaskTitle(e, i, nuevo); setEditCell(null) }} aria-label="Título de la tarea" style={editInp} /> })()}</td>
                           <td style={{ padding: '6px 8px', minWidth: 170 }}>
                             <SelectorEpica variante="campo" epicas={activeEpics} valor={e.id} onElegir={id => moveTaskToEpica(e, i, id)} titulo="Mover a otra épica" />
                             {(e.features || []).length > 0 && (
@@ -602,28 +633,28 @@ export function useVistaBacklog(datos: EpicasDatos, acciones: AccionesTarea, fil
                               )
                             })()}
                           </td>
-                          <td style={{ padding: '6px 8px' }}><select value={t.status} onChange={ev => setTaskStatus(e, i, ev.target.value)} style={{ ...editInp, cursor: 'pointer' }}>{PICK_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}</select></td>
-                          <td style={{ padding: '6px 8px' }}><select value={t.priority || ''} onChange={ev => setPriorityVal(e, i, ev.target.value)} style={{ ...editInp, cursor: 'pointer' }}><option value="">—</option><option value="alta">Alta</option><option value="media">Media</option><option value="baja">Baja</option></select></td>
-                          <td style={{ padding: '6px 8px' }}>{(() => { const act = editCell?.key === k && editCell.field === 'progress'; return <input type="number" min={0} max={100} step={5} value={act ? editCell!.val : String(t.progress ?? 0)} onFocus={() => setEditCell({ key: k, field: 'progress', val: String(t.progress ?? 0) })} onChange={ev => setEditCell({ key: k, field: 'progress', val: ev.target.value })} onBlur={() => { if (act) setTaskProgress(e, i, Math.max(0, Math.min(100, Number(editCell!.val) || 0))); setEditCell(null) }} style={{ ...editInp, width: 66 }} /> })()}</td>
-                          <td style={{ padding: '6px 8px' }}><input type="date" value={t.plan || ''} onChange={ev => setTaskPlan(e, i, ev.target.value)} style={{ ...editInp, cursor: 'pointer' }} /></td>
-                          <td style={{ padding: '6px 8px' }}><input type="date" value={t.due} onChange={ev => setTaskDue(e, i, ev.target.value)} style={{ ...editInp, cursor: 'pointer' }} /></td>
+                          <td style={{ padding: '6px 8px' }}><select value={t.status} onChange={ev => setTaskStatus(e, i, ev.target.value)} aria-label="Estado" style={{ ...editInp, cursor: 'pointer' }}>{PICK_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}</select></td>
+                          <td style={{ padding: '6px 8px' }}><select value={t.priority || ''} onChange={ev => setPriorityVal(e, i, ev.target.value)} aria-label="Prioridad" style={{ ...editInp, cursor: 'pointer' }}><option value="">—</option><option value="alta">Alta</option><option value="media">Media</option><option value="baja">Baja</option></select></td>
+                          <td style={{ padding: '6px 8px' }}>{(() => { const act = editCell?.key === k && editCell.field === 'progress'; return <input type="number" min={0} max={100} step={5} value={act ? editCell!.val : String(t.progress ?? 0)} onFocus={() => setEditCell({ key: k, field: 'progress', val: String(t.progress ?? 0) })} onChange={ev => setEditCell({ key: k, field: 'progress', val: ev.target.value })} onKeyDown={ev => { if (ev.key === 'Enter') (ev.target as HTMLElement).blur(); else if (ev.key === 'Escape') { descartaCelda.current = true; (ev.target as HTMLElement).blur() } }} onBlur={() => { const descarta = descartaCelda.current; descartaCelda.current = false; if (act && !descarta) { const n = Math.max(0, Math.min(100, Number(editCell!.val) || 0)); if (n !== (t.progress ?? 0)) setTaskProgress(e, i, n) } setEditCell(null) }} aria-label="Avance, de 0 a 100" style={{ ...editInp, width: 66 }} /> })()}</td>
+                          <td style={{ padding: '6px 8px' }}><input type="date" value={t.plan || ''} onChange={ev => setTaskPlan(e, i, ev.target.value)} aria-label="Fecha para hacerla" style={{ ...editInp, cursor: 'pointer' }} /></td>
+                          <td style={{ padding: '6px 8px' }}><input type="date" value={t.due} onChange={ev => setTaskDue(e, i, ev.target.value)} aria-label="Fecha de entrega" style={{ ...editInp, cursor: 'pointer' }} /></td>
                         </>) : (<>
-                          <td style={{ padding: '9px 10px', fontSize: 12.5, fontWeight: 600, color: t.status === 'Terminada' ? 'rgba(20,35,61,0.4)' : '#16365F', textDecoration: t.status === 'Terminada' ? 'line-through' : 'none', maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.t}</td>
-                          <td style={{ padding: '9px 10px' }}>
+                          <td style={{ padding: '9px 10px', fontSize: 12.5, fontWeight: 600, color: t.status === 'Terminada' ? 'rgba(20,35,61,0.4)' : '#16365F', textDecoration: t.status === 'Terminada' ? 'line-through' : 'none', maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.t}<span className="ep-bl-solo-m" style={{ alignItems: 'center', gap: 5, fontSize: 10.5, fontWeight: 600, color: 'rgba(20,35,61,0.6)', marginTop: 2 }}><span style={{ width: 7, height: 7, borderRadius: 99, background: e.color }} />{e.name}</span></td>
+                          <td className={ocM} style={{ padding: '9px 10px' }}>
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: 'rgba(20,35,61,0.7)', whiteSpace: 'nowrap' }}><span style={{ width: 8, height: 8, borderRadius: 99, background: e.color }} />{e.name}</span>
                             {t.featureId && (() => { const feat = (e.features || []).find(f => f.id === t.featureId); return feat ? <div style={{ marginTop: 2, fontSize: 10, fontWeight: 700, color: feat.color || '#5B6B86', whiteSpace: 'nowrap' }}>· {feat.t}</div> : null })()}
                             {t.iniciativaId && (() => { const ini = (e.features || []).find(f => f.id === t.featureId)?.iniciativas?.find(x => x.id === t.iniciativaId); return ini ? <div style={{ marginTop: 1, fontSize: 9.5, fontWeight: 600, color: 'rgba(20,35,61,0.5)', whiteSpace: 'nowrap' }}>↳ {ini.nombre}</div> : null })()}
                           </td>
                           <td style={{ padding: '9px 10px' }}><span style={{ fontSize: 10.5, fontWeight: 700, padding: '3px 8px', borderRadius: 99, background: ts.bg, color: ts.c, whiteSpace: 'nowrap' }}>{ts.label}</span></td>
-                          <td style={{ padding: '9px 10px' }}>{t.priority ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><PrioBars p={t.priority} size={12} /><span style={{ fontSize: 11, fontWeight: 600, color: ps.c }}>{ps.label}</span></span> : <span style={{ fontSize: 11, color: 'rgba(20,35,61,0.55)' }}>—</span>}</td>
-                          <td style={{ padding: '9px 10px' }}>{typeof t.progress === 'number' ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><span style={{ width: 44, height: 5, borderRadius: 99, background: 'rgba(15,35,64,0.08)', overflow: 'hidden', display: 'inline-block' }}><span style={{ display: 'block', width: `${t.progress}%`, height: '100%', background: e.color }} /></span><span style={{ fontSize: 10.5, fontWeight: 700, color: 'rgba(20,35,61,0.5)' }}>{t.progress}%</span></span> : <span style={{ fontSize: 11, color: 'rgba(20,35,61,0.55)' }}>—</span>}</td>
+                          <td className={ocM} style={{ padding: '9px 10px' }}>{t.priority ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><PrioBars p={t.priority} size={12} /><span style={{ fontSize: 11, fontWeight: 600, color: ps.c }}>{ps.label}</span></span> : <span style={{ fontSize: 11, color: 'rgba(20,35,61,0.55)' }}>—</span>}</td>
+                          <td className={ocM} style={{ padding: '9px 10px' }}>{typeof t.progress === 'number' ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><span style={{ width: 44, height: 5, borderRadius: 99, background: 'rgba(15,35,64,0.08)', overflow: 'hidden', display: 'inline-block' }}><span style={{ display: 'block', width: `${t.progress}%`, height: '100%', background: e.color }} /></span><span style={{ fontSize: 10.5, fontWeight: 700, color: 'rgba(20,35,61,0.5)' }}>{t.progress}%</span></span> : <span style={{ fontSize: 11, color: 'rgba(20,35,61,0.55)' }}>—</span>}</td>
                           <td style={{ padding: '9px 10px', fontSize: 11.5, fontWeight: 600, color: t.plan ? '#2E5A9E' : 'rgba(20,35,61,0.3)', whiteSpace: 'nowrap' }}>{t.plan ? fmtDue(t.plan) : '—'}</td>
-                          <td style={{ padding: '9px 10px', fontSize: 11.5, fontWeight: 600, color: t.due ? dt.c : 'rgba(20,35,61,0.3)', whiteSpace: 'nowrap' }}>{t.due ? fmtDue(t.due) : '—'}</td>
+                          <td className={ocM} style={{ padding: '9px 10px', fontSize: 11.5, fontWeight: 600, color: t.due ? dt.c : 'rgba(20,35,61,0.3)', whiteSpace: 'nowrap' }}>{t.due ? fmtDue(t.due) : '—'}</td>
                         </>)}
                       </tr>
                     )
                   })}
-                  {sorted.length === 0 && <tr><td colSpan={8} style={{ padding: '20px', textAlign: 'center', fontSize: 12.5, color: 'rgba(20,35,61,0.55)' }}>No hay tareas que coincidan.</td></tr>}
+                  {sorted.length === 0 && <tr><td colSpan={8} style={{ padding: '20px', textAlign: 'center', fontSize: 12.5, color: 'rgba(20,35,61,0.55)' }}>{vacio}</td></tr>}
                 </tbody>
               </table>
               {verMas}

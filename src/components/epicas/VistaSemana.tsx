@@ -5,7 +5,8 @@ import { cmpRoadmap, cmpFeature } from '@/lib/ordenRoadmap'
 import { FiltrosPlan } from './ui'
 import { dayPlanFor, dayPlansOf, estMinForDay, relocateDayPlan, applyPlanStatus, isMultiDay, planKey, doneOnDay, difForDay } from './planDia'
 import { type Epica, type EpicaTask } from '@/lib/supabase'
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
+import { useAbierta, BotonPlegar } from './plegar'
 import type { Dispatch, SetStateAction } from 'react'
 import type { EpicasDatos } from './useEpicas'
 import type { AccionesTarea } from './useAccionesTarea'
@@ -51,17 +52,25 @@ export function useVistaSemana(datos: EpicasDatos, acciones: AccionesTarea, fila
   const { maxPlanOrderFor, planTaskToDay, setTaskPlan, toggleDayPlanDone } = acciones
   const { completeFromPlan, cycleDifficulty, fcDot, matchWeekIni, newTaskForDay, orderNum, passWork, renderDayTable, renderEpicaChips, rowTimeChip, rowWaitChip, toggleRoutineWeekDay, uncompleteFromPlan } = filasTarea
   const { activeEpics, boardHideDone, boardView, dayCapacity, dayTableEdit, isCarried, isStuck, moveDayPlanDay, planFilter, planSort, routinesOpen, setBoardHideDone, setBoardView, setDayTableEdit, setPlanFilter, setPlanSort, setRoutineStat, setRoutinesOpen, setTaskView, setWeekDif, setWeekEpica, taskDays, today, viewDate, weekDif, weekEpica, weekFeature, weekIniciativa, workFilter } = ui
+  const capMin = Math.max(60, (dayCapacity || 8) * 60)   // minutos por día antes de marcarlo como cargado
   const [weekDrag, setWeekDrag] = useState<string | null>(null)     // key de la tarjeta arrastrada en la vista semana
-  const [sinFechaOpen, setSinFechaOpen] = useState(true)            // panel "sin fecha" (arrastrar al día) en la vista Semana
+  const [sinFechaOpen, alternarSinFecha] = useAbierta('epicas.semana-sinfecha.abierta.v1')   // panel "sin fecha" (arrastrar al día) en la vista Semana
   const [weekMoveKey, setWeekMoveKey] = useState<string | null>(null) // tarjeta con el selector de día abierto (agendar por día con un toque)
-  const [sinDiaOpen, setSinDiaOpen] = useState(false)                 // bandeja "Sin día" (backlog) en la vista Ajuste
+  const [sinDiaOpen, alternarSinDia] = useAbierta('epicas.ajuste-sindia.abierta.v1', false)   // bandeja "Sin día" (backlog) en la vista Ajuste
   const [sprintCollapsed, setSprintCollapsed] = useState<Set<string>>(new Set()) // semanas colapsadas en Ajuste multi-semana
   const [weekOverDay, setWeekOverDay] = useState<string | null>(null)
-  const weekDragRef = useRef<{ key: string; x: number; y: number; moved: boolean; fromDay?: string } | null>(null)
+  const weekDragRef = useRef<{ key: string; x: number; y: number; moved: boolean; fromDay?: string; over?: string | null } | null>(null)
   const [sprintDrag, setSprintDrag] = useState<string | null>(null) // tarjeta arrastrada en la vista multi-semana
   const [sprintOverCol, setSprintOverCol] = useState<string | null>(null) // lunes de la semana bajo el drag
   const [sprintOverDay, setSprintOverDay] = useState<string | null>(null) // día concreto bajo el drag (mover a ese día)
-  const sprintDragRef = useRef<{ key: string; x: number; y: number; moved: boolean } | null>(null)
+  const sprintDragRef = useRef<{ key: string; x: number; y: number; moved: boolean; day?: string | null; col?: string | null } | null>(null)
+  // Escape cierra el selector de día abierto (lo escrito no se pierde: solo es un menú)
+  useEffect(() => {
+    if (!weekMoveKey) return
+    const f = (ev: KeyboardEvent) => { if (ev.key === 'Escape') setWeekMoveKey(null) }
+    window.addEventListener('keydown', f)
+    return () => window.removeEventListener('keydown', f)
+  }, [weekMoveKey])
   const onWeekDown = (ev: React.PointerEvent, key: string, fromDay?: string) => {
     weekDragRef.current = { key, x: ev.clientX, y: ev.clientY, moved: false, fromDay }
     try { (ev.currentTarget as HTMLElement).setPointerCapture(ev.pointerId) } catch { /* noop */ }
@@ -73,12 +82,14 @@ export function useVistaSemana(datos: EpicasDatos, acciones: AccionesTarea, fila
       d.moved = true; setWeekDrag(d.key)
     }
     const el = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null
-    setWeekOverDay((el?.closest('[data-weekday]') as HTMLElement | null)?.dataset.weekday ?? null)
+    const over = (el?.closest('[data-weekday]') as HTMLElement | null)?.dataset.weekday ?? null
+    d.over = over     // se guarda también aquí: si sueltas antes de que React repinte, el estado aún no lo sabe
+    setWeekOverDay(over)
   }
   const onWeekUp = (x: { e: Epica; t: EpicaTask; i: number }) => {
     const d = weekDragRef.current
     weekDragRef.current = null
-    const day = weekOverDay
+    const day = d && d.over !== undefined ? d.over : weekOverDay
     setWeekDrag(null); setWeekOverDay(null)
     if (!d) return
     if (!d.moved) { setTaskView({ eId: x.e.id, tid: x.t.id! }); return }   // fue un clic
@@ -103,13 +114,14 @@ export function useVistaSemana(datos: EpicasDatos, acciones: AccionesTarea, fila
     }
     const el = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null
     // Un día concreto tiene prioridad (mover a ESE día); si no, la semana (mismo día de la semana)
-    setSprintOverDay((el?.closest('[data-sprintday]') as HTMLElement | null)?.dataset.sprintday ?? null)
-    setSprintOverCol((el?.closest('[data-weekcol]') as HTMLElement | null)?.dataset.weekcol ?? null)
+    d.day = (el?.closest('[data-sprintday]') as HTMLElement | null)?.dataset.sprintday ?? null
+    d.col = (el?.closest('[data-weekcol]') as HTMLElement | null)?.dataset.weekcol ?? null
+    setSprintOverDay(d.day); setSprintOverCol(d.col)
   }
   const onSprintUp = (x: { e: Epica; t: EpicaTask; i: number }) => {
     const d = sprintDragRef.current
     sprintDragRef.current = null
-    const day = sprintOverDay, mon = sprintOverCol
+    const day = d && d.day !== undefined ? d.day : sprintOverDay, mon = d && d.col !== undefined ? d.col : sprintOverCol
     setSprintDrag(null); setSprintOverCol(null); setSprintOverDay(null)
     if (!d) return
     if (!d.moved) { setTaskView({ eId: x.e.id, tid: x.t.id! }); return }   // fue un clic
@@ -124,7 +136,7 @@ export function useVistaSemana(datos: EpicasDatos, acciones: AccionesTarea, fila
   // usando el estimado por día. Solo mueve tareas de un solo día (no las multi-día ya repartidas).
   const balanceWeek = (monday: string) => {
     const days = Array.from({ length: 7 }, (_, k) => addDays(monday, k))
-    const CAP = Math.max(60, (dayCapacity || 8) * 60)
+    const CAP = capMin
     const items = epicsRef.current.flatMap(e => (e.tasks || []).map((t, i) => ({ e, i, t }))
       .filter(x => x.t.status !== ARCHIVED && x.t.status !== 'Terminada' && dayPlansOf(x.t).length === 0 && !!x.t.plan && days.includes(x.t.plan!))
       .map(x => ({ eId: e.id, e: x.e, i: x.i, orig: x.t.plan!, day: x.t.plan!, min: estMinForDay(x.t, x.t.plan!) })))
@@ -308,14 +320,14 @@ export function useVistaSemana(datos: EpicasDatos, acciones: AccionesTarea, fila
       <>
       {unsch.length > 0 && (
         <div style={{ marginBottom: 10, border: '1px solid rgba(15,35,64,0.08)', borderRadius: 12, background: '#FBFAF6', padding: '8px 11px' }}>
-          <button onClick={() => setSinFechaOpen(o => !o)} aria-expanded={sinFechaOpen} style={{ display: 'flex', alignItems: 'center', gap: 7, width: '100%', border: 'none', background: 'transparent', cursor: 'pointer', padding: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
             <span style={{ height: 6, width: 6, borderRadius: 99, background: '#5B6B86' }} />
             <span style={{ font: '700 9px/1 var(--font-ui)', letterSpacing: '.12em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.5)' }}>Sin fecha</span>
             <span style={{ fontSize: 9.5, fontWeight: 800, color: 'rgba(20,35,61,0.45)' }}>{unsch.length}</span>
-            {sinFechaOpen && <span style={{ fontSize: 10.5, color: 'rgba(20,35,61,0.42)' }}>· arrastra una a un día para agendarla</span>}
+            {sinFechaOpen && <span className="ep-sem-nota" style={{ fontSize: 10.5, color: 'rgba(20,35,61,0.42)' }}>· arrastra una a un día para agendarla</span>}
             <span style={{ flex: 1 }} />
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" style={{ color: 'rgba(20,35,61,0.45)', transform: sinFechaOpen ? 'none' : 'rotate(-90deg)', transition: 'transform .15s' }}><path d="m6 9 6 6 6-6" /></svg>
-          </button>
+            <BotonPlegar abierta={sinFechaOpen} onClick={() => alternarSinFecha()} nombre="Sin fecha" />
+          </div>
           {sinFechaOpen && (
             <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingTop: 9 }}>
               {unsch.map(x => {
@@ -338,7 +350,7 @@ export function useVistaSemana(datos: EpicasDatos, acciones: AccionesTarea, fila
           )}
         </div>
       )}
-      <div style={{ display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 6, alignItems: 'flex-start' }}>
+      <div className="ep-sem-tablero" style={{ display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 6, alignItems: 'flex-start' }}>
         {/* RIEL: nombres de las rutinas, alineados con sus celdas en cada columna */}
         {routines.length > 0 && (
           <div style={{ flex: `0 0 ${railW}px`, width: railW, boxSizing: 'border-box', border: '1px solid transparent' }}>
@@ -376,9 +388,9 @@ export function useVistaSemana(datos: EpicasDatos, acciones: AccionesTarea, fila
           const allDone = full.length > 0 && pend === 0
           const dayMin = full.filter(x => x.t.status !== 'Terminada').reduce((s, x) => s + estMinForDay(x.t, d), 0)
           const dayHrs = dayMin >= 60 ? `${Math.round(dayMin / 60 * 10) / 10}h` : `${dayMin}m`
-          const overloaded = dayMin > 480   // más de ~8h planeadas en un día
+          const overloaded = dayMin > capMin   // más de la capacidad del día (la misma con la que balancea)
           return (
-            <div key={d} data-weekday={d}
+            <div key={d} data-weekday={d} className="ep-sem-col"
               style={{ flex: '1 1 150px', minWidth: 150, maxWidth: 320, boxSizing: 'border-box', borderRadius: 14, background: over ? 'rgba(194,147,58,0.08)' : isTd ? 'rgba(194,147,58,0.05)' : isWeekend ? 'rgba(15,35,64,0.02)' : '#FBFAF6', border: over ? '1.5px dashed #C2933A' : isTd ? '1.5px solid rgba(194,147,58,0.5)' : '1px solid rgba(15,35,64,0.08)', overflow: 'hidden', opacity: past && !over ? 0.85 : 1, transition: 'background .15s, border-color .15s' }}>
               {/* Cabecera del día — altura fija para que las rutinas cuadren con el riel */}
               <div style={{ height: HEADER_H, boxSizing: 'border-box', display: 'flex', alignItems: 'center', gap: 7, padding: '0 10px', borderBottom: '1px solid rgba(15,35,64,0.06)' }}>
@@ -392,7 +404,7 @@ export function useVistaSemana(datos: EpicasDatos, acciones: AccionesTarea, fila
                   <span title={`≈ ${dayHrs} de trabajo estimado por dificultad${overloaded ? ' · demasiado, reparte algunas' : ''}`} style={{ height: 15, padding: '0 6px', borderRadius: 99, display: 'inline-flex', alignItems: 'center', font: '700 9.5px/1 var(--font-ui)', background: overloaded ? 'rgba(176,82,46,0.14)' : 'rgba(15,35,64,0.06)', color: overloaded ? '#B0522E' : 'rgba(20,35,61,0.5)' }}>~{dayHrs}</span>
                 )}
                 <span style={{ flex: 1 }} />
-                <button onClick={() => newTaskForDay(d)} aria-label={`Nueva tarea para ${dateLabel(d)}`} title="Nueva tarea este día"
+                <button onClick={() => newTaskForDay(d)} className="ep-tocar" aria-label={`Nueva tarea para ${dateLabel(d)}`} title="Nueva tarea este día"
                   style={{ height: 22, width: 22, borderRadius: 6, cursor: 'pointer', border: '1px solid rgba(15,35,64,0.12)', background: '#fff', color: 'rgba(20,35,61,0.55)', fontSize: 14, lineHeight: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>+</button>
               </div>
 
@@ -436,7 +448,7 @@ export function useVistaSemana(datos: EpicasDatos, acciones: AccionesTarea, fila
                         style={{ position: 'relative', background: dayW ? 'rgba(194,147,58,0.08)' : '#fff', border: '1px solid rgba(15,35,64,0.09)', borderLeft: `3px solid ${tdone ? '#2E6E6E' : dayW ? '#C2933A' : ps.accent}`, borderRadius: 9, padding: '8px 9px', cursor: dragging ? 'grabbing' : 'grab', touchAction: 'none', userSelect: 'none', boxShadow: dragging ? '0 16px 26px -16px rgba(15,35,64,0.5)' : '0 1px 2px rgba(15,35,64,0.04)', opacity: weekDrag && !dragging ? 0.5 : 1, transform: dragging ? 'rotate(-1.5deg)' : 'none', transition: 'opacity .15s, box-shadow .15s' }}>
                         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 7 }}>
                           <button onClick={ev => { ev.stopPropagation(); if (dpFor) toggleDayPlanDone(e, i, d); else if (!tdone) completeFromPlan(e, i); else uncompleteFromPlan(e, i) }} onPointerDown={ev => ev.stopPropagation()}
-                            aria-label={dpFor ? 'Marcar trabajado este día' : (tdone ? 'Marcar sin terminar' : 'Marcar terminada')} title={dpFor ? (dpFor.done ? 'Trabajado este día · clic para desmarcar' : 'Marcar: trabajé este día') : (tdone ? 'Marcar sin terminar' : 'Marcar terminada')}
+                            className="ep-tocar" aria-label={dpFor ? 'Marcar trabajado este día' : (tdone ? 'Marcar sin terminar' : 'Marcar terminada')} title={dpFor ? (dpFor.done ? 'Trabajado este día · clic para desmarcar' : 'Marcar: trabajé este día') : (tdone ? 'Marcar sin terminar' : 'Marcar terminada')}
                             style={{ flexShrink: 0, marginTop: 1, height: 18, width: 18, borderRadius: 99, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', border: tdone ? 'none' : dayW ? '1.5px solid #C2933A' : '1.5px solid rgba(15,35,64,0.25)', background: tdone ? '#2E6E6E' : '#fff', color: tdone ? '#fff' : '#C2933A' }}>
                             {tdone ? <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M20 6 9 17l-5-5" /></svg> : dayW ? <span style={{ fontSize: 10, lineHeight: 1 }}>◐</span> : null}
                           </button>
@@ -449,13 +461,13 @@ export function useVistaSemana(datos: EpicasDatos, acciones: AccionesTarea, fila
                           {t.repeat && <span title={`Se repite ${repeatLabel(t.repeat)}`} style={{ font: '700 9.5px var(--font-ui)', color: REPEAT_TONE.c }}>↻</span>}
                           {/* Dificultad editable en la tarjeta: clic cicla sin fácil → media → difícil */}
                           <button onClick={ev => { ev.stopPropagation(); cycleDifficulty(e, i) }} onPointerDown={ev => ev.stopPropagation()}
-                            title={t.difficulty ? `Dificultad: ${difStyle(t.difficulty).label} · clic para cambiar` : 'Poner dificultad'}
+                            title={t.difficulty ? `Dificultad: ${difStyle(t.difficulty).label} · clic para cambiar` : 'Poner dificultad'} aria-label={t.difficulty ? `Dificultad ${difStyle(t.difficulty).label}: cambiar` : 'Poner dificultad'} className="ep-tocar"
                             style={{ display: 'inline-flex', alignItems: 'center', gap: 3, cursor: 'pointer', border: 'none', borderRadius: 99, padding: t.difficulty ? '1px 6px' : '1px 3px', background: t.difficulty ? difStyle(t.difficulty).bg : 'transparent', color: t.difficulty ? difStyle(t.difficulty).c : 'rgba(20,35,61,0.4)' }}>
                             <DifDots d={t.difficulty} size={9} />{t.difficulty && <span style={{ font: '700 9.5px var(--font-ui)' }}>{difStyle(t.difficulty).label}</span>}
                           </button>
                           {typeof t.progress === 'number' && <span style={{ fontSize: 9.5, fontWeight: 700, color: 'rgba(20,35,61,0.5)' }}>{t.progress}%</span>}
                           {estMinForDay(t, d) > 0 && <span title={dayPlanFor(t, d)?.estMin ? 'Tu estimado ese día' : 'Estimado'} style={{ font: '700 9px var(--font-ui)', color: 'rgba(20,35,61,0.4)' }}>~{Math.round(estMinForDay(t, d) / 60 * 10) / 10}h</span>}
-                          <button onClick={ev => { ev.stopPropagation(); setWeekMoveKey(weekMoveKey === k ? null : k) }} onPointerDown={ev => ev.stopPropagation()} title="Mover a otro día de la semana" aria-label="Mover a otro día" style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', border: 'none', background: 'transparent', color: weekMoveKey === k ? '#A87A2C' : 'rgba(20,35,61,0.4)', cursor: 'pointer', fontSize: 12, padding: '0 2px' }}>📅</button>
+                          <button onClick={ev => { ev.stopPropagation(); setWeekMoveKey(weekMoveKey === k ? null : k) }} onPointerDown={ev => ev.stopPropagation()} title="Mover a otro día de la semana" aria-label={`Mover «${t.t}» a otro día`} className="ep-tocar" style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', border: 'none', background: 'transparent', color: weekMoveKey === k ? '#A87A2C' : 'rgba(20,35,61,0.4)', cursor: 'pointer', fontSize: 12, padding: '0 2px' }}>📅</button>
                         </div>
                         {weekMoveKey === k && (
                           <div onPointerDown={ev => ev.stopPropagation()} style={{ display: 'flex', gap: 3, marginTop: 7, paddingLeft: 25 }}>
@@ -488,17 +500,17 @@ export function useVistaSemana(datos: EpicasDatos, acciones: AccionesTarea, fila
     const dfd = difForDay(t, fromDay || t.plan || '')
     const em = estMinForDay(t, fromDay || t.plan || '')
     return (
-      <div key={fromDay ? `${k}:${fromDay}` : k} style={{ position: 'relative' }}>
+      <div key={fromDay ? `${k}:${fromDay}` : k} className="ep-aj-chip" style={{ position: 'relative', maxWidth: '100%', minWidth: 0 }}>
         <div onPointerDown={ev => onWeekDown(ev, k, fromDay || undefined)} onPointerMove={onWeekMove} onPointerUp={() => onWeekUp(x)} onPointerCancel={onWeekCancel}
           title={`${t.t} — clic para abrir · arrástrala a otro día`}
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 7, maxWidth: '100%', background: done ? '#fff' : workedDay ? 'rgba(194,147,58,0.10)' : '#fff', border: '1px solid rgba(15,35,64,0.10)', borderLeft: `3px solid ${done ? '#2E6E6E' : workedDay ? '#C2933A' : prioStyle(t.priority).accent}`, borderRadius: 8, padding: '5px 8px', cursor: dragging ? 'grabbing' : 'grab', touchAction: 'none', userSelect: 'none', opacity: done ? 0.6 : (weekDrag && !dragging ? 0.5 : 1), boxShadow: dragging ? '0 12px 22px -14px rgba(15,35,64,0.5)' : 'none' }}>
-          <button onClick={ev => { ev.stopPropagation(); if (dpFor && fromDay) toggleDayPlanDone(e, i, fromDay); else if (!done) completeFromPlan(e, i); else uncompleteFromPlan(e, i) }} onPointerDown={ev => ev.stopPropagation()} title={dpFor ? (dpFor.done ? 'Marcar: no trabajado ese día' : 'Marcar: trabajé este día') : (done ? 'Marcar sin terminar' : 'Marcar terminada')} style={{ flexShrink: 0, height: 15, width: 15, borderRadius: 99, cursor: 'pointer', border: done ? 'none' : workedDay ? '1.5px solid #C2933A' : '1.5px solid rgba(15,35,64,0.28)', background: done ? '#2E6E6E' : '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', color: done ? '#fff' : '#C2933A' }}>{done ? <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5"><path d="M20 6 9 17l-5-5" /></svg> : workedDay ? <span style={{ fontSize: 9, lineHeight: 1 }}>◐</span> : null}</button>
+          className="ep-aj-chip-in" style={{ display: 'inline-flex', alignItems: 'center', gap: 7, maxWidth: '100%', boxSizing: 'border-box', background: done ? '#fff' : workedDay ? 'rgba(194,147,58,0.10)' : '#fff', border: '1px solid rgba(15,35,64,0.10)', borderLeft: `3px solid ${done ? '#2E6E6E' : workedDay ? '#C2933A' : prioStyle(t.priority).accent}`, borderRadius: 8, padding: '5px 8px', cursor: dragging ? 'grabbing' : 'grab', touchAction: 'none', userSelect: 'none', opacity: done ? 0.6 : (weekDrag && !dragging ? 0.5 : 1), boxShadow: dragging ? '0 12px 22px -14px rgba(15,35,64,0.5)' : 'none' }}>
+          <button onClick={ev => { ev.stopPropagation(); if (dpFor && fromDay) toggleDayPlanDone(e, i, fromDay); else if (!done) completeFromPlan(e, i); else uncompleteFromPlan(e, i) }} onPointerDown={ev => ev.stopPropagation()} title={dpFor ? (dpFor.done ? 'Marcar: no trabajado ese día' : 'Marcar: trabajé este día') : (done ? 'Marcar sin terminar' : 'Marcar terminada')} aria-label={dpFor ? (dpFor.done ? 'Marcar como no trabajada ese día' : 'Marcar como trabajada este día') : (done ? 'Marcar sin terminar' : 'Marcar terminada')} className="ep-tocar" style={{ flexShrink: 0, height: 15, width: 15, borderRadius: 99, cursor: 'pointer', border: done ? 'none' : workedDay ? '1.5px solid #C2933A' : '1.5px solid rgba(15,35,64,0.28)', background: done ? '#2E6E6E' : '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', color: done ? '#fff' : '#C2933A' }}>{done ? <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5"><path d="M20 6 9 17l-5-5" /></svg> : workedDay ? <span style={{ fontSize: 9, lineHeight: 1 }}>◐</span> : null}</button>
           <span style={{ width: 7, height: 7, borderRadius: 99, background: e.color, flexShrink: 0 }} />
-          <span style={{ fontSize: 12, fontWeight: 600, color: done ? 'rgba(20,35,61,0.45)' : '#16365F', textDecoration: done ? 'line-through' : 'none', maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.t}</span>
+          <span style={{ fontSize: 12, fontWeight: 600, color: done ? 'rgba(20,35,61,0.45)' : '#16365F', textDecoration: done ? 'line-through' : 'none', maxWidth: 180, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} className="ep-aj-tit">{t.t}</span>
           {dfd && <span title={`Dificultad ${difStyle(dfd).label}${dpFor?.difficulty ? ' (ese día)' : ''}`} style={{ flexShrink: 0, display: 'inline-flex' }}><DifDots d={dfd} size={8} /></span>}
           {em > 0 && <span style={{ flexShrink: 0, font: '700 9.5px var(--font-ui)', color: 'rgba(20,35,61,0.4)' }} title={dpFor?.estMin ? 'Tu estimado ese día' : 'Estimado'}>~{Math.round(em / 60 * 10) / 10}h</span>}
           {nDays > 1 && <span title={`Agendada en ${nDays} días`} style={{ flexShrink: 0, font: '700 8.5px var(--font-ui)', color: '#7A6FB0' }}>🗓{nDays}</span>}
-          <button onClick={ev => { ev.stopPropagation(); setWeekMoveKey(weekMoveKey === k ? null : k) }} onPointerDown={ev => ev.stopPropagation()} title="Mover a otro día" style={{ flexShrink: 0, border: 'none', background: 'transparent', color: weekMoveKey === k ? '#A87A2C' : 'rgba(20,35,61,0.35)', cursor: 'pointer', fontSize: 12, padding: 0 }}>📅</button>
+          <button onClick={ev => { ev.stopPropagation(); setWeekMoveKey(weekMoveKey === k ? null : k) }} onPointerDown={ev => ev.stopPropagation()} title="Mover a otro día" aria-label={`Mover «${t.t}» a otro día`} className="ep-tocar" style={{ flexShrink: 0, border: 'none', background: 'transparent', color: weekMoveKey === k ? '#A87A2C' : 'rgba(20,35,61,0.35)', cursor: 'pointer', fontSize: 12, padding: 0 }}>📅</button>
         </div>
         {weekMoveKey === k && (
           <div onPointerDown={ev => ev.stopPropagation()} style={{ position: 'absolute', top: 'calc(100% + 3px)', left: 0, zIndex: 20, display: 'flex', gap: 3, padding: 6, background: '#fff', border: '1px solid rgba(15,35,64,0.14)', borderRadius: 10, boxShadow: '0 16px 30px -18px rgba(15,35,64,0.6)' }}>
@@ -519,10 +531,10 @@ export function useVistaSemana(datos: EpicasDatos, acciones: AccionesTarea, fila
     const doneN = sorted.length - pendN
     const dayMin = sorted.filter(x => x.t.status !== 'Terminada').reduce((s, x) => s + estMinForDay(x.t, d), 0)
     const dayHrs = dayMin >= 60 ? `${Math.round(dayMin / 60 * 10) / 10}h` : `${dayMin}m`
-    const overloaded = dayMin > 480
+    const overloaded = dayMin > capMin
     return (
-      <div key={d} data-weekday={d} style={{ display: 'flex', gap: 12, alignItems: 'stretch', borderRadius: 14, background: over ? 'rgba(194,147,58,0.08)' : isTd ? 'rgba(194,147,58,0.04)' : '#FBFAF6', border: over ? '1.5px dashed #C2933A' : isTd ? '1.5px solid rgba(194,147,58,0.45)' : '1px solid rgba(15,35,64,0.08)', opacity: past && !over ? 0.9 : 1, transition: 'background .15s' }}>
-        <div style={{ flex: '0 0 96px', width: 96, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: 3, padding: '11px 12px', borderRight: '1px solid rgba(15,35,64,0.06)' }}>
+      <div key={d} data-weekday={d} className="ep-aj-lane" style={{ display: 'flex', gap: 12, alignItems: 'stretch', borderRadius: 14, background: over ? 'rgba(194,147,58,0.08)' : isTd ? 'rgba(194,147,58,0.04)' : '#FBFAF6', border: over ? '1.5px dashed #C2933A' : isTd ? '1.5px solid rgba(194,147,58,0.45)' : '1px solid rgba(15,35,64,0.08)', opacity: past && !over ? 0.9 : 1, transition: 'background .15s' }}>
+        <div className="ep-aj-dia" style={{ flex: '0 0 96px', width: 96, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: 3, padding: '11px 12px', borderRight: '1px solid rgba(15,35,64,0.06)' }}>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
             <span style={{ font: '700 10px var(--font-ui)', letterSpacing: '.08em', textTransform: 'uppercase', color: isTd ? '#A87A2C' : 'rgba(20,35,61,0.55)' }}>{DAYNAMES[wd].slice(0, 3)}</span>
             <span className="serif" style={{ fontSize: 18, fontWeight: 600, lineHeight: 1, color: isTd ? '#A87A2C' : '#10233F', fontVariantNumeric: 'tabular-nums' }}>{dayNum(d)}</span>
@@ -531,9 +543,9 @@ export function useVistaSemana(datos: EpicasDatos, acciones: AccionesTarea, fila
             {sorted.length > 0 && <span style={{ font: '700 9.5px var(--font-ui)', color: doneN === sorted.length ? '#2E6E6E' : '#A87A2C' }}>{doneN}/{sorted.length}</span>}
             {dayMin > 0 && <span title={`≈ ${dayHrs} estimado por dificultad${overloaded ? ' · demasiado, reparte' : ''}`} style={{ borderRadius: 99, padding: '0 6px', font: '700 9.5px var(--font-ui)', color: overloaded ? '#B0522E' : 'rgba(20,35,61,0.5)', background: overloaded ? 'rgba(176,82,46,0.12)' : 'rgba(15,35,64,0.05)' }}>~{dayHrs}</span>}
           </div>
-          <button onClick={() => newTaskForDay(d)} title="Nueva tarea este día" style={{ marginTop: 2, alignSelf: 'flex-start', height: 22, padding: '0 8px', borderRadius: 6, cursor: 'pointer', border: '1px solid rgba(15,35,64,0.12)', background: '#fff', color: 'rgba(20,35,61,0.55)', font: '700 11px var(--font-ui)' }}>+ tarea</button>
+          <button onClick={() => newTaskForDay(d)} title="Nueva tarea este día" aria-label={`Nueva tarea para ${dateLabel(d)}`} className="ep-tocar" style={{ marginTop: 2, alignSelf: 'flex-start', height: 22, padding: '0 8px', borderRadius: 6, cursor: 'pointer', border: '1px solid rgba(15,35,64,0.12)', background: '#fff', color: 'rgba(20,35,61,0.55)', font: '700 11px var(--font-ui)' }}>+ tarea</button>
         </div>
-        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'flex-start', alignContent: 'flex-start', padding: '11px 12px' }}>
+        <div className="ep-aj-cuerpo" style={{ flex: 1, minWidth: 0, display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'flex-start', alignContent: 'flex-start', padding: '11px 12px' }}>
           {sorted.length === 0
             ? <span style={{ fontSize: 11.5, color: over ? '#A87A2C' : 'rgba(20,35,61,0.35)', padding: '4px 0' }}>{over ? 'Soltar aquí' : 'Sin actividades · arrastra una o toca “+ tarea”'}</span>
             : sorted.map(x => ajusteChip(x, weekDays, d))}
@@ -591,22 +603,22 @@ export function useVistaSemana(datos: EpicasDatos, acciones: AccionesTarea, fila
       const nDays = taskDays(t).length
       const dpFor = fromDay ? dayPlanFor(t, fromDay) : undefined   // sesión de ESTE día (si la tarea es multi-día)
       return (
-        <div key={fromDay ? `${k}:${fromDay}` : k} style={{ position: 'relative' }}>
+        <div key={fromDay ? `${k}:${fromDay}` : k} className="ep-aj-chip" style={{ position: 'relative', maxWidth: '100%', minWidth: 0 }}>
           <div onPointerDown={ev => onWeekDown(ev, k, fromDay || undefined)} onPointerMove={onWeekMove} onPointerUp={() => onWeekUp(x)} onPointerCancel={onWeekCancel}
             title={`${t.t} — clic para abrir · arrástrala a otro día${workedDay ? `\n◐ trabajada este día${workedMinDay > 0 ? ` · ${Math.round(workedMinDay)}m` : ''}` : ''}`}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 7, maxWidth: '100%', background: done ? '#fff' : workedDay ? 'rgba(194,147,58,0.10)' : '#fff', border: '1px solid rgba(15,35,64,0.10)', borderLeft: `3px solid ${done ? '#2E6E6E' : workedDay ? '#C2933A' : prioStyle(t.priority).accent}`, borderRadius: 8, padding: '5px 8px', cursor: dragging ? 'grabbing' : 'grab', touchAction: 'none', userSelect: 'none', opacity: done ? 0.6 : (weekDrag && !dragging ? 0.5 : 1), boxShadow: dragging ? '0 12px 22px -14px rgba(15,35,64,0.5)' : 'none' }}>
-            <button onClick={ev => { ev.stopPropagation(); if (dpFor && fromDay) toggleDayPlanDone(e, i, fromDay); else if (!done) completeFromPlan(e, i); else uncompleteFromPlan(e, i) }} onPointerDown={ev => ev.stopPropagation()} title={dpFor ? (dpFor.done ? 'Marcar: no trabajado ese día' : 'Marcar: trabajé este día') : (done ? 'Marcar sin terminar' : 'Marcar terminada')} style={{ flexShrink: 0, height: 15, width: 15, borderRadius: 99, cursor: 'pointer', border: done ? 'none' : workedDay ? '1.5px solid #C2933A' : '1.5px solid rgba(15,35,64,0.28)', background: done ? '#2E6E6E' : '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', color: done ? '#fff' : '#C2933A' }}>{done ? <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5"><path d="M20 6 9 17l-5-5" /></svg> : workedDay ? <span style={{ fontSize: 9, lineHeight: 1 }}>◐</span> : null}</button>
+            className="ep-aj-chip-in" style={{ display: 'inline-flex', alignItems: 'center', gap: 7, maxWidth: '100%', boxSizing: 'border-box', background: done ? '#fff' : workedDay ? 'rgba(194,147,58,0.10)' : '#fff', border: '1px solid rgba(15,35,64,0.10)', borderLeft: `3px solid ${done ? '#2E6E6E' : workedDay ? '#C2933A' : prioStyle(t.priority).accent}`, borderRadius: 8, padding: '5px 8px', cursor: dragging ? 'grabbing' : 'grab', touchAction: 'none', userSelect: 'none', opacity: done ? 0.6 : (weekDrag && !dragging ? 0.5 : 1), boxShadow: dragging ? '0 12px 22px -14px rgba(15,35,64,0.5)' : 'none' }}>
+            <button onClick={ev => { ev.stopPropagation(); if (dpFor && fromDay) toggleDayPlanDone(e, i, fromDay); else if (!done) completeFromPlan(e, i); else uncompleteFromPlan(e, i) }} onPointerDown={ev => ev.stopPropagation()} title={dpFor ? (dpFor.done ? 'Marcar: no trabajado ese día' : 'Marcar: trabajé este día') : (done ? 'Marcar sin terminar' : 'Marcar terminada')} aria-label={dpFor ? (dpFor.done ? 'Marcar como no trabajada ese día' : 'Marcar como trabajada este día') : (done ? 'Marcar sin terminar' : 'Marcar terminada')} className="ep-tocar" style={{ flexShrink: 0, height: 15, width: 15, borderRadius: 99, cursor: 'pointer', border: done ? 'none' : workedDay ? '1.5px solid #C2933A' : '1.5px solid rgba(15,35,64,0.28)', background: done ? '#2E6E6E' : '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', color: done ? '#fff' : '#C2933A' }}>{done ? <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5"><path d="M20 6 9 17l-5-5" /></svg> : workedDay ? <span style={{ fontSize: 9, lineHeight: 1 }}>◐</span> : null}</button>
             <span style={{ width: 7, height: 7, borderRadius: 99, background: e.color, flexShrink: 0 }} />
             {/* Número de orden ese día (sólo lectura; en Ajuste se reordena arrastrando entre días) */}
             {laneList && !done && (() => { const op = laneList.findIndex(y => planKey(y.e.id, y.t) === k); return op >= 0 ? <span style={{ flexShrink: 0, display: 'inline-flex' }}>{orderNum(k, op, false, false)}</span> : null })()}
-            <span style={{ fontSize: 12, fontWeight: 600, color: done ? 'rgba(20,35,61,0.45)' : '#16365F', textDecoration: done ? 'line-through' : 'none', maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.t}</span>
+            <span style={{ fontSize: 12, fontWeight: 600, color: done ? 'rgba(20,35,61,0.45)' : '#16365F', textDecoration: done ? 'line-through' : 'none', maxWidth: 180, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} className="ep-aj-tit">{t.t}</span>
             {(() => { const dfd = difForDay(t, fromDay || t.plan || ''); return dfd ? <span title={`Dificultad ${difStyle(dfd).label}${dayPlanFor(t, fromDay || '')?.difficulty ? ' (ese día)' : ''}`} style={{ flexShrink: 0, display: 'inline-flex' }}><DifDots d={dfd} size={8} /></span> : null })()}
             {/* Chip de tiempo (claro y tocable · sin abrir la tarea) */}
             {rowTimeChip(k, e, i, t, fromDay || t.plan || '')}
             {/* Marca "En espera" (sólo si ya lo está; se marca desde Día/Detalle/detalle) */}
             {t.status === 'Esperando' && rowWaitChip(k, e, i, t)}
             {nDays > 1 && <span title={`Agendada en ${nDays} días`} style={{ flexShrink: 0, font: '700 8.5px var(--font-ui)', color: '#7A6FB0' }}>🗓{nDays}</span>}
-            <button onClick={ev => { ev.stopPropagation(); setWeekMoveKey(weekMoveKey === k ? null : k) }} onPointerDown={ev => ev.stopPropagation()} title="Mover a otro día" style={{ flexShrink: 0, border: 'none', background: 'transparent', color: weekMoveKey === k ? '#A87A2C' : 'rgba(20,35,61,0.35)', cursor: 'pointer', fontSize: 12, padding: 0 }}>📅</button>
+            <button onClick={ev => { ev.stopPropagation(); setWeekMoveKey(weekMoveKey === k ? null : k) }} onPointerDown={ev => ev.stopPropagation()} title="Mover a otro día" aria-label={`Mover «${t.t}» a otro día`} className="ep-tocar" style={{ flexShrink: 0, border: 'none', background: 'transparent', color: weekMoveKey === k ? '#A87A2C' : 'rgba(20,35,61,0.35)', cursor: 'pointer', fontSize: 12, padding: 0 }}>📅</button>
           </div>
           {weekMoveKey === k && (
             <div onPointerDown={ev => ev.stopPropagation()} style={{ position: 'absolute', top: 'calc(100% + 3px)', left: 0, zIndex: 20, display: 'flex', gap: 3, padding: 6, background: '#fff', border: '1px solid rgba(15,35,64,0.14)', borderRadius: 10, boxShadow: '0 16px 30px -18px rgba(15,35,64,0.6)' }}>
@@ -645,12 +657,12 @@ export function useVistaSemana(datos: EpicasDatos, acciones: AccionesTarea, fila
 
       {sinDia.length > 0 && (
         <div style={{ marginBottom: 12, borderRadius: 14, border: '1px dashed rgba(15,35,64,0.16)', background: 'rgba(15,35,64,0.015)', overflow: 'hidden' }}>
-          <button onClick={() => setSinDiaOpen(o => !o)} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', border: 'none', background: 'transparent', padding: '10px 14px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 14px', flexWrap: 'wrap' }}>
             <span style={{ font: '700 10px var(--font-ui)', letterSpacing: '.1em', textTransform: 'uppercase', color: 'rgba(20,35,61,0.55)' }}>Sin día</span>
             <span style={{ font: '800 11px var(--font-ui)', color: '#A87A2C' }}>{sinDia.length}</span>
-            <span style={{ fontSize: 11, color: 'rgba(20,35,61,0.45)' }}>· mándalas a un día con 📅 o arrástralas</span>
-            <span style={{ marginLeft: 'auto', fontSize: 12, color: 'rgba(20,35,61,0.45)', transform: sinDiaOpen ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }}>▾</span>
-          </button>
+            <span className="ep-sem-nota" style={{ fontSize: 11, color: 'rgba(20,35,61,0.45)' }}>· mándalas a un día con 📅 o arrástralas</span>
+            <span style={{ marginLeft: 'auto' }}><BotonPlegar abierta={sinDiaOpen} onClick={() => alternarSinDia()} nombre="Sin día" /></span>
+          </div>
           {sinDiaOpen && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: '0 14px 12px' }}>{sinDia.slice(0, 60).map(x => chip(x, null))}</div>}
         </div>
       )}
@@ -665,10 +677,10 @@ export function useVistaSemana(datos: EpicasDatos, acciones: AccionesTarea, fila
           const doneN = items.length - pendN
           const dayMin = items.filter(x => x.t.status !== 'Terminada').reduce((s, x) => s + estMinForDay(x.t, d), 0)
           const dayHrs = dayMin >= 60 ? `${Math.round(dayMin / 60 * 10) / 10}h` : `${dayMin}m`
-          const overloaded = dayMin > 480
+          const overloaded = dayMin > capMin
           return (
-            <div key={d} data-weekday={d} style={{ display: 'flex', gap: 12, alignItems: 'stretch', borderRadius: 14, background: over ? 'rgba(194,147,58,0.08)' : isTd ? 'rgba(194,147,58,0.04)' : '#FBFAF6', border: over ? '1.5px dashed #C2933A' : isTd ? '1.5px solid rgba(194,147,58,0.45)' : '1px solid rgba(15,35,64,0.08)', opacity: past && !over ? 0.9 : 1, transition: 'background .15s' }}>
-              <div style={{ flex: filtering ? '0 0 122px' : '0 0 96px', width: filtering ? 122 : 96, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: 3, padding: '11px 12px', borderRight: '1px solid rgba(15,35,64,0.06)' }}>
+            <div key={d} data-weekday={d} className="ep-aj-lane" style={{ display: 'flex', gap: 12, alignItems: 'stretch', borderRadius: 14, background: over ? 'rgba(194,147,58,0.08)' : isTd ? 'rgba(194,147,58,0.04)' : '#FBFAF6', border: over ? '1.5px dashed #C2933A' : isTd ? '1.5px solid rgba(194,147,58,0.45)' : '1px solid rgba(15,35,64,0.08)', opacity: past && !over ? 0.9 : 1, transition: 'background .15s' }}>
+              <div className="ep-aj-dia" style={{ flex: filtering ? '0 0 122px' : '0 0 96px', width: filtering ? 122 : 96, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: 3, padding: '11px 12px', borderRight: '1px solid rgba(15,35,64,0.06)' }}>
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
                   <span style={{ font: '700 10px var(--font-ui)', letterSpacing: '.08em', textTransform: 'uppercase', color: isTd ? '#A87A2C' : 'rgba(20,35,61,0.55)' }}>{DAYNAMES[wd].slice(0, 3)}</span>
                   <span className="serif" style={{ fontSize: 18, fontWeight: 600, lineHeight: 1, color: isTd ? '#A87A2C' : '#10233F', fontVariantNumeric: 'tabular-nums' }}>{dayNum(d)}</span>
@@ -692,7 +704,7 @@ export function useVistaSemana(datos: EpicasDatos, acciones: AccionesTarea, fila
                   const withDif = totPend.filter(x => difForDay(x.t, d))
                   const tMin = withDif.reduce((s, x) => s + estMinForDay(x.t, d), 0)   // sólo las que tienen dificultad (ese día)
                   const tHrs = tMin >= 60 ? `${Math.round(tMin / 60 * 10) / 10}h` : `${tMin}m`
-                  const tOver = tMin > 480
+                  const tOver = tMin > capMin
                   const nSin = totPend.length - withDif.length
                   const tdc = { facil: 0, media: 0, dificil: 0 }; withDif.forEach(x => { const dd = difForDay(x.t, d); if (dd === 'facil') tdc.facil++; else if (dd === 'dificil') tdc.dificil++; else tdc.media++ })
                   return (
@@ -707,9 +719,9 @@ export function useVistaSemana(datos: EpicasDatos, acciones: AccionesTarea, fila
                     </div>
                   )
                 })()}
-                <button onClick={() => newTaskForDay(d)} title="Nueva tarea este día" style={{ marginTop: 2, alignSelf: 'flex-start', height: 22, padding: '0 8px', borderRadius: 6, cursor: 'pointer', border: '1px solid rgba(15,35,64,0.12)', background: '#fff', color: 'rgba(20,35,61,0.55)', font: '700 11px var(--font-ui)' }}>+ tarea</button>
+                <button onClick={() => newTaskForDay(d)} title="Nueva tarea este día" aria-label={`Nueva tarea para ${dateLabel(d)}`} className="ep-tocar" style={{ marginTop: 2, alignSelf: 'flex-start', height: 22, padding: '0 8px', borderRadius: 6, cursor: 'pointer', border: '1px solid rgba(15,35,64,0.12)', background: '#fff', color: 'rgba(20,35,61,0.55)', font: '700 11px var(--font-ui)' }}>+ tarea</button>
               </div>
-              <div style={{ flex: 1, minWidth: 0, display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'flex-start', alignContent: 'flex-start', padding: '11px 12px' }}>
+              <div className="ep-aj-cuerpo" style={{ flex: 1, minWidth: 0, display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'flex-start', alignContent: 'flex-start', padding: '11px 12px' }}>
                 {items.length === 0
                   ? <span style={{ fontSize: 11.5, color: over ? '#A87A2C' : 'rgba(20,35,61,0.35)', padding: '4px 0' }}>{over ? 'Soltar aquí' : 'Sin actividades · arrastra una o toca “+ tarea”'}</span>
                   : items.map(x => chip(x, d, items))}
@@ -755,12 +767,12 @@ export function useVistaSemana(datos: EpicasDatos, acciones: AccionesTarea, fila
 
       {sinDia.length > 0 && (
         <div style={{ marginBottom: 12, borderRadius: 14, border: '1px dashed rgba(15,35,64,0.16)', background: 'rgba(15,35,64,0.015)', overflow: 'hidden' }}>
-          <button onClick={() => setSinDiaOpen(o => !o)} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', border: 'none', background: 'transparent', padding: '10px 14px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 14px', flexWrap: 'wrap' }}>
             <span style={{ font: '700 10px var(--font-ui)', letterSpacing: '.1em', textTransform: 'uppercase', color: 'rgba(20,35,61,0.55)' }}>Sin día</span>
             <span style={{ font: '800 11px var(--font-ui)', color: '#A87A2C' }}>{sinDia.length}</span>
-            <span style={{ fontSize: 11, color: 'rgba(20,35,61,0.45)' }}>· mándalas a un día con 📅 (van a la 1ª semana) o arrástralas</span>
-            <span style={{ marginLeft: 'auto', fontSize: 12, color: 'rgba(20,35,61,0.45)', transform: sinDiaOpen ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }}>▾</span>
-          </button>
+            <span className="ep-sem-nota" style={{ fontSize: 11, color: 'rgba(20,35,61,0.45)' }}>· mándalas a un día con 📅 (van a la 1ª semana) o arrástralas</span>
+            <span style={{ marginLeft: 'auto' }}><BotonPlegar abierta={sinDiaOpen} onClick={() => alternarSinDia()} nombre="Sin día" /></span>
+          </div>
           {sinDiaOpen && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: '0 14px 12px' }}>{sinDia.slice(0, 60).map(x => ajusteChip(x, firstWeekDays, null))}</div>}
         </div>
       )}
@@ -781,7 +793,7 @@ export function useVistaSemana(datos: EpicasDatos, acciones: AccionesTarea, fila
         const isThisWeek = wm === thisMon
         return (
           <div key={wm} style={{ marginBottom: 14, border: `1px solid ${isThisWeek ? 'rgba(194,147,58,0.35)' : 'rgba(15,35,64,0.08)'}`, borderRadius: 16, overflow: 'hidden' }}>
-            <button onClick={() => setSprintCollapsed(s => { const n = new Set(s); if (n.has(wm)) n.delete(wm); else n.add(wm); return n })} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', cursor: 'pointer', border: 'none', background: isThisWeek ? 'rgba(194,147,58,0.08)' : '#FBFAF6', padding: '11px 14px' }}>
+            <button aria-expanded={!collapsed} aria-label={`${collapsed ? 'Abrir' : 'Cerrar'} la semana ${weekRangeLabel(wm)}`} onClick={() => setSprintCollapsed(s => { const n = new Set(s); if (n.has(wm)) n.delete(wm); else n.add(wm); return n })} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', cursor: 'pointer', border: 'none', background: isThisWeek ? 'rgba(194,147,58,0.08)' : '#FBFAF6', padding: '11px 14px' }}>
               <span className="serif" style={{ fontSize: 16, fontWeight: 600, color: '#10233F' }}>{weekRangeLabel(wm)}</span>
               {isThisWeek && <span style={{ font: '700 9px var(--font-ui)', letterSpacing: '.1em', textTransform: 'uppercase', color: '#A87A2C', border: '1px solid rgba(194,147,58,0.4)', borderRadius: 99, padding: '1px 7px' }}>Esta semana</span>}
               <span style={{ fontSize: 11.5, color: 'rgba(20,35,61,0.55)' }}>{uniqWN} act · {uniqWPend} pend · <b style={{ color: '#A87A2C' }}>~{hmw(wMin)}</b></span>
@@ -899,7 +911,7 @@ export function useVistaSemana(datos: EpicasDatos, acciones: AccionesTarea, fila
                   <span style={{ height: 16, padding: '0 6px', borderRadius: 99, display: 'inline-flex', alignItems: 'center', font: '700 9.5px/1 var(--font-ui)', background: allDone ? 'rgba(62,142,142,0.14)' : 'rgba(194,147,58,0.14)', color: allDone ? '#2E6E6E' : '#A87A2C' }}>{allDone ? '✓' : `${done}/${items.length}`}</span>
                 )}
                 <span style={{ flex: 1 }} />
-                <button onClick={() => newTaskForDay(hasToday ? today : mon)} aria-label={`Nueva tarea la semana de ${weekRangeLabel(mon)}`} title="Nueva tarea esta semana"
+                <button onClick={() => newTaskForDay(hasToday ? today : mon)} className="ep-tocar" aria-label={`Nueva tarea la semana de ${weekRangeLabel(mon)}`} title="Nueva tarea esta semana"
                   style={{ height: 22, width: 22, borderRadius: 6, cursor: 'pointer', border: '1px solid rgba(15,35,64,0.12)', background: '#fff', color: 'rgba(20,35,61,0.55)', fontSize: 14, lineHeight: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>+</button>
               </div>
 
@@ -940,7 +952,7 @@ export function useVistaSemana(datos: EpicasDatos, acciones: AccionesTarea, fila
                               style={{ background: '#fff', border: '1px solid rgba(15,35,64,0.09)', borderLeft: `3px solid ${tdone ? '#2E6E6E' : ps.accent}`, borderRadius: 9, padding: '7px 9px', cursor: dragging ? 'grabbing' : 'grab', touchAction: 'none', userSelect: 'none', boxShadow: dragging ? '0 16px 26px -16px rgba(15,35,64,0.5)' : '0 1px 2px rgba(15,35,64,0.04)', opacity: sprintDrag && !dragging ? 0.5 : 1, transform: dragging ? 'rotate(-1.5deg)' : 'none', transition: 'opacity .15s, box-shadow .15s' }}>
                               <div style={{ display: 'flex', alignItems: 'flex-start', gap: 7 }}>
                                 <button onClick={ev => { ev.stopPropagation(); if (!tdone) completeFromPlan(e, i); else uncompleteFromPlan(e, i) }} onPointerDown={ev => ev.stopPropagation()}
-                                  aria-label={tdone ? 'Marcar sin terminar' : 'Marcar terminada'} title={tdone ? 'Marcar sin terminar' : 'Marcar terminada'}
+                                  className="ep-tocar" aria-label={tdone ? 'Marcar sin terminar' : 'Marcar terminada'} title={tdone ? 'Marcar sin terminar' : 'Marcar terminada'}
                                   style={{ flexShrink: 0, marginTop: 1, height: 18, width: 18, borderRadius: 99, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', border: tdone ? 'none' : '1.5px solid rgba(15,35,64,0.25)', background: tdone ? '#2E6E6E' : '#fff', color: '#fff' }}>
                                   {tdone && <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M20 6 9 17l-5-5" /></svg>}
                                 </button>
@@ -952,7 +964,7 @@ export function useVistaSemana(datos: EpicasDatos, acciones: AccionesTarea, fila
                                 {t.due && <span style={{ font: '700 9.5px var(--font-ui)', color: dt.c, background: dt.bg, border: `1px solid ${dt.border}`, borderRadius: 99, padding: '1px 6px' }}>{fmtDue(t.due)}</span>}
                                 {t.repeat && <span title={`Se repite ${repeatLabel(t.repeat)}`} style={{ font: '700 9.5px var(--font-ui)', color: REPEAT_TONE.c }}>↻</span>}
                                 <button onClick={ev => { ev.stopPropagation(); cycleDifficulty(e, i) }} onPointerDown={ev => ev.stopPropagation()}
-                                  title={t.difficulty ? `Dificultad: ${difStyle(t.difficulty).label} · clic para cambiar` : 'Poner dificultad'}
+                                  title={t.difficulty ? `Dificultad: ${difStyle(t.difficulty).label} · clic para cambiar` : 'Poner dificultad'} aria-label={t.difficulty ? `Dificultad ${difStyle(t.difficulty).label}: cambiar` : 'Poner dificultad'} className="ep-tocar"
                                   style={{ display: 'inline-flex', alignItems: 'center', gap: 3, cursor: 'pointer', border: 'none', borderRadius: 99, padding: t.difficulty ? '1px 6px' : '1px 3px', background: t.difficulty ? difStyle(t.difficulty).bg : 'transparent', color: t.difficulty ? difStyle(t.difficulty).c : 'rgba(20,35,61,0.4)' }}>
                                   <DifDots d={t.difficulty} size={9} />{t.difficulty && <span style={{ font: '700 9.5px var(--font-ui)' }}>{difStyle(t.difficulty).label}</span>}
                                 </button>

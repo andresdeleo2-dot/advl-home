@@ -38,6 +38,9 @@ export function useEditorEpica(datos: EpicasDatos, ui: UiEditorEpica) {
   const [edTaskRow, setEdTaskRow] = useState<number | null>(null)  // fila de tarea expandida en el editor
   const edSavingRef = useRef(false)
   const [edSaving, setEdSaving] = useState(false)
+  // Cómo estaba el borrador al abrir (por sesión): para saber si cerrar con Escape o tocando afuera tiraría algo escrito.
+  const baseRef = useRef<{ ses: unknown; json: string } | null>(null)
+  const clicFuera = useRef(false)
   const closeEdit = () => { setEditing(null); setEditMode(null); setEditInline(false); setEdTasksOpen(false); setEdTaskRow(null) }
   const patchDraft = (fn: (d: EpicDraft) => EpicDraft) => setEditing(d => (d ? fn(clone(d)) : d))
   async function save() {
@@ -240,6 +243,19 @@ export function useEditorEpica(datos: EpicasDatos, ui: UiEditorEpica) {
   function renderEditor(inline = false) {
     if (!editing) return null
     const d = editing
+    if (baseRef.current?.ses !== edSessionRef.current) baseRef.current = { ses: edSessionRef.current, json: JSON.stringify(d) }
+    // Escape y tocar afuera cierran el editor; si hay cambios sin guardar, primero preguntan. Guardando, no cierran.
+    const cerrarSiSeLoPiden = () => {
+      if (edSaving) return
+      if (JSON.stringify(d) !== baseRef.current?.json && !window.confirm('Tienes cambios sin guardar. ¿Descartarlos?')) return
+      closeEdit()
+    }
+    const alTeclear = (ev: React.KeyboardEvent) => {
+      // Lo que ya atendió Escape adentro (lista de épicas, nombre de un Feature) lo marca con preventDefault.
+      if (ev.key !== 'Escape' || ev.defaultPrevented) return
+      ev.preventDefault()   // el Escape global de la página no cierra otra vez
+      cerrarSiSeLoPiden()
+    }
     const isEdit = editMode === 'edit'
     // Crea un Feature dentro del BORRADOR local (no escribe al servidor todavía — se guarda junto
     // con todo lo demás al picar "Guardar"). Para la lista de Tareas de este mismo editor.
@@ -267,7 +283,7 @@ export function useEditorEpica(datos: EpicasDatos, ui: UiEditorEpica) {
             <input autoFocus value={featQuickName} onChange={ev => setFeatQuickName(ev.target.value)}
               onKeyDown={ev => {
                 if (ev.key === 'Enter') { const id = addFeatureToDraft(featQuickName); setFeatQuickAdd(false); setFeatQuickName(''); if (id) onPick(id) }
-                if (ev.key === 'Escape') { setFeatQuickAdd(false); setFeatQuickName('') }
+                if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); setFeatQuickAdd(false); setFeatQuickName('') }
               }}
               placeholder="Nombre" style={{ border: '1px solid rgba(15,35,64,0.2)', borderRadius: 99, padding: '5px 9px', fontSize: 11, outline: 'none', width: 110 }} />
             <button type="button" title="Crear" onClick={() => { const id = addFeatureToDraft(featQuickName); setFeatQuickAdd(false); setFeatQuickName(''); if (id) onPick(id) }} style={{ cursor: 'pointer', border: 'none', borderRadius: 99, padding: '5px 8px', fontSize: 11, fontWeight: 800, background: '#10233F', color: '#fff' }}>✓</button>
@@ -635,9 +651,10 @@ export function useEditorEpica(datos: EpicasDatos, ui: UiEditorEpica) {
       </>
     )
     // Embebido en el panel (usa todo el ancho) o como modal centrado
-    if (inline) return <div style={{ background: '#fff', borderRadius: 20, overflow: 'hidden' }}>{content}</div>
+    if (inline) return <div onKeyDown={alTeclear} style={{ background: '#fff', borderRadius: 20, overflow: 'hidden' }}>{content}</div>
     return (
-      <div onClick={closeEdit} style={{ position: 'fixed', inset: 0, zIndex: 60, background: 'rgba(10,22,42,0.55)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '28px 20px', overflow: 'auto' }}>
+      // Sólo cierra si el clic empezó y terminó en el fondo: arrastrar para seleccionar texto del campo hasta afuera ya no lo cierra.
+      <div onMouseDown={ev => { clicFuera.current = ev.target === ev.currentTarget }} onClick={ev => { if (clicFuera.current && ev.target === ev.currentTarget) cerrarSiSeLoPiden(); clicFuera.current = false }} onKeyDown={alTeclear} style={{ position: 'fixed', inset: 0, zIndex: 60, background: 'rgba(10,22,42,0.55)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '28px 20px', overflow: 'auto' }}>
         <div role="dialog" aria-modal="true" aria-label="Editar épica" onClick={e => e.stopPropagation()} className="ep-modal" style={{ width: '100%', maxWidth: 660, background: '#fff', borderRadius: 22, boxShadow: '0 50px 90px -30px rgba(8,18,36,.75)', overflow: 'hidden' }}>{content}</div>
       </div>
     )

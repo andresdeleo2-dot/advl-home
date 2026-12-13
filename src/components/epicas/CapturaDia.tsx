@@ -18,8 +18,9 @@ const CD_CSS = `
 .cd-x{min-height:24px;min-width:24px}
 .cd-x:focus-visible,.cd-btn:focus-visible{outline:2px solid #C2933A;outline-offset:2px}
 @media (max-width:640px){
-  .cd-chip,.cd-btn{min-height:34px}
-  .cd-x{min-height:34px;min-width:34px}
+  .cd-chip{min-height:34px}
+  .cd-btn{min-height:40px}
+  .cd-x{min-height:40px;min-width:40px}
 }
 `
 // Tocar un chip o "Agregar" no le quita el foco al input (en celular, tampoco el teclado).
@@ -36,6 +37,7 @@ export default function CapturaDia({ epicas, hoy, dia, epicaFiltro, featureFiltr
   const [foco, setFoco] = useState(false)
   const [aviso, setAviso] = useState<string | null>(null)
   const [nota, setNota] = useState<NotaCaptura | null>(null)
+  const [borrado, setBorrado] = useState<string | null>(null)   // lo último que se borró con Esc o ×, para recuperarlo
   const inputRef = useRef<HTMLInputElement>(null)
   useEffect(() => {
     if (!nota || nota.error) return
@@ -88,9 +90,10 @@ export default function CapturaDia({ epicas, hoy, dia, epicaFiltro, featureFiltr
       priority: cap.prioridad, estMin: cap.estMin, due: cap.due,
     }, alFallar)
     if (!res) { setAviso('No se pudo crear la tarea.'); return }
-    setTexto(''); setAviso(null); setNota({ ...res, texto: enviado })
+    setTexto(''); setAviso(null); setBorrado(null); setNota({ ...res, texto: enviado })
   }
-  const limpiar = () => { setTexto(''); setAviso(null); setNota(n => (n?.error ? null : n)) }
+  const limpiar = () => { if (texto.trim()) setBorrado(texto); setTexto(''); setAviso(null); setNota(n => (n?.error ? null : n)) }
+  const recuperar = () => { if (borrado == null) return; setTexto(borrado); setBorrado(null); inputRef.current?.focus() }
   // Deshacer regresa la línea al input (si está vacío) para corregir un @/# mal resuelto.
   const deshacer = () => {
     if (!nota) return
@@ -119,7 +122,7 @@ export default function CapturaDia({ epicas, hoy, dia, epicaFiltro, featureFiltr
       <div style={{ position: 'relative' }}>
         <span aria-hidden="true" style={{ position: 'absolute', left: 13, top: '50%', transform: 'translateY(-50%)', font: '800 17px/1 var(--font-ui)', color: '#C2933A', pointerEvents: 'none' }}>+</span>
         <input ref={inputRef} className="cd-input" value={texto}
-          onChange={ev => { setTexto(ev.target.value); if (aviso) setAviso(null) }}
+          onChange={ev => { setTexto(ev.target.value); if (aviso) setAviso(null); if (borrado != null) setBorrado(null) }}
           onKeyDown={ev => {
             if (ev.key !== 'Escape') return
             // Escape sólo limpia (o suelta) este campo: no debe llegar a los Escape globales que cierran capas.
@@ -192,6 +195,13 @@ export default function CapturaDia({ epicas, hoy, dia, epicaFiltro, featureFiltr
           })}
         </div>
       </>)}
+      {borrado != null && !hayTexto && !nota && (
+        <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6, fontSize: 12, fontWeight: 700, color: 'rgba(20,35,61,0.55)' }}>
+          <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>Se borró lo que escribías.</span>
+          <button type="button" className="cd-btn" onMouseDown={sinBlurCaptura} onClick={recuperar}
+            style={{ ...chipBtn, padding: '0 8px', color: '#16365F', fontSize: 12, fontWeight: 800, textDecoration: 'underline', textUnderlineOffset: 2 }}>Recuperar</button>
+        </div>
+      )}
       {aviso && <div role="status" style={{ marginTop: 6, fontSize: 12, fontWeight: 700, color: '#B0522E' }}>{aviso}</div>}
       {nota && (
         <div role="status" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '2px 6px', marginTop: 6, fontSize: 12, fontWeight: 700, color: nota.error ? '#B0522E' : '#2E6E5A' }}>

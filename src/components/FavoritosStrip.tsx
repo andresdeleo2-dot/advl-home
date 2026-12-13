@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { Item } from '@/lib/supabase'
 import { CONFIG } from '@/lib/config'
 import FavoriteTile from './FavoriteTile'
+import { useAbierta, BotonPlegar } from './epicas/plegar'
 
 /* Cinta de "Accesos rápidos" (los favoritos del home) reutilizable.
    Va debajo del header en TODAS las secciones (SiteHeader y el TopBar de Épicas); en Accesos (/)
@@ -13,16 +14,18 @@ const KEY = 'advl_favstrip_open'
 
 const bySort = (a: Item, b: Item) => (a.fav_order ?? 1e9) - (b.fav_order ?? 1e9)
 
-export default function FavoritosStrip() {
+/** `clave`: dónde recuerda el navegador si está abierta (por omisión la de todas las páginas).
+ *  `inicialAbierta`: cómo empieza la primera vez, antes de que la hayas abierto o cerrado.
+ *  `compacto`: menos aire arriba (Épicas, que necesita el espacio para lo de hoy). */
+export default function FavoritosStrip({ clave = KEY, inicialAbierta = true, compacto = false }: { clave?: string; inicialAbierta?: boolean; compacto?: boolean } = {}) {
   const [favorites, setFavorites] = useState<Item[]>([])
-  const [open, setOpen] = useState(true)
+  const [open, alternar] = useAbierta(clave, inicialAbierta)
   const [dragId, setDragId] = useState<string | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const [canLeft, setCanLeft] = useState(false)
   const [canRight, setCanRight] = useState(false)
 
   useEffect(() => {
-    try { const v = localStorage.getItem(KEY); if (v === '0') setOpen(false) } catch { /* noop */ }
     fetch('/api/items')
       .then(r => r.json())
       .then(j => { if (j?.ok) setFavorites((j.data as Item[]).filter(i => i.featured).sort(bySort).slice(0, CONFIG.maxFavorites)) })
@@ -52,8 +55,6 @@ export default function FavoritosStrip() {
     }
   }
 
-  const toggle = () => setOpen(o => { const n = !o; try { localStorage.setItem(KEY, n ? '1' : '0') } catch { /* noop */ } return n })
-
   // ¿hay contenido oculto a izquierda/derecha? (para mostrar u ocultar las flechas)
   const updateArrows = useCallback(() => {
     const el = scrollRef.current
@@ -76,15 +77,16 @@ export default function FavoritosStrip() {
   if (favorites.length === 0) return null
 
   return (
-    <section className="favstrip-wrap" style={{ maxWidth: 1404, margin: '16px auto 0', padding: '0 22px' }}>
-      <button onClick={toggle} aria-expanded={open}
-        className="mb-2.5 flex items-center gap-2"
-        style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: 0 }}>
-        <span className="eyebrow" style={{ color: 'rgba(15,35,64,0.4)' }}>Accesos rápidos</span>
-        <span style={{ fontSize: 10, fontWeight: 700, color: 'rgba(20,35,61,0.35)' }}>{favorites.length}</span>
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
-          style={{ color: 'rgba(20,35,61,0.4)', transform: open ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }}><path d="m6 9 6 6 6-6" /></svg>
-      </button>
+    <section className="favstrip-wrap" style={{ maxWidth: 1404, margin: compacto ? '10px auto 0' : '16px auto 0', padding: '0 22px' }}>
+      <div className={open ? 'mb-2.5' : undefined} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <button type="button" onClick={() => alternar()} aria-expanded={open}
+          className="flex items-center gap-2"
+          style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: '6px 0', minHeight: 32 }}>
+          <span className="eyebrow" style={{ color: 'rgba(15,35,64,0.4)' }}>Accesos rápidos</span>
+          <span style={{ fontSize: 10, fontWeight: 700, color: 'rgba(20,35,61,0.35)' }}>{favorites.length}</span>
+        </button>
+        <BotonPlegar abierta={open} onClick={() => alternar()} nombre="Accesos rápidos" />
+      </div>
       {open && (
         <div className="relative animate-fade">
           {/* Flechas de desplazamiento: sólo aparecen si hay algo oculto de ese lado */}

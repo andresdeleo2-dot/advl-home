@@ -1,6 +1,13 @@
 import type { Metadata, Viewport } from "next";
 import { Hanken_Grotesk, Cormorant_Garamond } from 'next/font/google'
 import "./globals.css";
+import "@/styles/epicas/hoy.css";
+import "@/styles/epicas/semana.css";
+import "@/styles/epicas/backlog.css";
+import "@/styles/epicas/epica.css";
+import "@/styles/epicas/frentes.css";
+import "@/styles/epicas/ficha.css";
+import "@/styles/epicas/cierres.css";
 import PWARegister from '@/components/PWARegister'
 import DictadoGlobal from '@/components/DictadoGlobal'
 
