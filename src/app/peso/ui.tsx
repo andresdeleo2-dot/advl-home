@@ -4,6 +4,7 @@
 // Sin 'use client' a propósito: page.tsx (servidor) lee COLOR y BTN para el aviso de lectura fallida, y los
 // valores de un módulo de cliente no se pueden leer desde el servidor. Nada aquí usa hooks ni APIs del navegador.
 
+import PanelPlegable from './panel-plegable'
 import type { CSSProperties, ReactNode } from 'react'
 
 export const COLOR = {
@@ -40,12 +41,17 @@ export function Eyebrow({ children, color = COLOR.goldText, className = '' }: { 
 /** Tarjeta de sección: barra de acento arriba, eyebrow + título serif opcional, slot derecho.
  *  `dark` = navy como los paneles oscuros del Panel; `flush` = sin padding interno (tablas, iframes). */
 export function Panel({
-  eyebrow, title, subtitle, icon, accent = COLOR.gold, dark = false, right, children, flush = false, className = '', id, style,
+  eyebrow, title, subtitle, icon, accent = COLOR.gold, dark = false, right, children, flush = false, className = '', id, style, plegar,
 }: {
   eyebrow?: string; title?: ReactNode; subtitle?: ReactNode; icon?: string; accent?: string; dark?: boolean
   right?: ReactNode; children?: ReactNode; flush?: boolean; className?: string; id?: string; style?: CSSProperties
+  /** Clave con la que se recuerda si está cerrado (botón ▾). Por omisión sale del eyebrow; `false` = no se pliega. */
+  plegar?: string | false
 }) {
   const hasHeader = !!(eyebrow || title || right)
+  const nombre = typeof title === 'string' ? title : eyebrow ?? ''
+  const clave = plegar === false || !hasHeader || !(eyebrow || title) ? null
+    : plegar ?? (eyebrow ? eyebrow.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-') : null)
   return (
     <section
       id={id}
@@ -59,6 +65,25 @@ export function Panel({
       }}
     >
       <div style={{ height: 3, background: accent }} />
+      {clave ? (
+        <PanelPlegable
+          clave={clave} nombre={nombre} right={right} cuerpoClase={flush ? '' : 'px-5 sm:px-6 pb-5 pt-3'}
+          cabecera={(
+            <>
+              {eyebrow && (
+                <div className="flex items-center gap-1.5">
+                  {icon && <span aria-hidden style={{ fontSize: 13 }}>{icon}</span>}
+                  <Eyebrow color={dark ? COLOR.onDarkMuted : COLOR.goldText}>{eyebrow}</Eyebrow>
+                </div>
+              )}
+              {title && <h2 className="serif mt-1" style={{ fontSize: 24, lineHeight: 1.15, fontWeight: 600, color: dark ? COLOR.onDark : COLOR.navy }}>{title}</h2>}
+              {subtitle && <p className="mt-1" style={{ fontSize: 12.5, color: dark ? COLOR.onDarkMuted : COLOR.muted }}>{subtitle}</p>}
+            </>
+          )}
+        >
+          {children}
+        </PanelPlegable>
+      ) : <>
       {hasHeader && (
         <div className="flex items-start justify-between gap-3 flex-wrap px-5 sm:px-6 pt-4 pb-1">
           <div className="min-w-0">
@@ -77,6 +102,7 @@ export function Panel({
         </div>
       )}
       <div className={flush ? '' : 'px-5 sm:px-6 pb-5 pt-3'}>{children}</div>
+      </>}
     </section>
   )
 }

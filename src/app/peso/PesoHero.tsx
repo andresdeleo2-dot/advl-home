@@ -271,7 +271,7 @@ function SiguientePaso({ paso, onMedir, onIrA }: { paso: Paso; onMedir: () => vo
       )}
       {accion?.tipo === 'tab' && onIrA && (
         <button
-          type="button" onClick={() => onIrA(accion.tab)}
+          type="button" onClick={() => onIrA(accion.tab, /meta/i.test(accion.label) ? 'meta' : undefined)}
           className={`${BTN.base} band-glass band-glass-hover ${FOCO} px-4 py-2.5 text-sm min-h-[44px] w-full sm:w-auto`}
           style={{ color: COLOR.onDark }}
         >

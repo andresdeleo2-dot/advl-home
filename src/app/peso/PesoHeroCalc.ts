@@ -203,35 +203,35 @@ function elegirPaso(c: {
     return {
       icono: '🏁', tono: 'ok', titulo: meta.tipo === 'meta' ? '¡Meta alcanzada!' : 'Tu IMC está en rango saludable',
       detalle: 'Ahora toca mantener: sigue midiéndote cada semana' + (meta.tipo === 'meta' ? ' y define una nueva meta si quieres ir por más.' : '.'),
-      accion: meta.tipo === 'meta' ? { tipo: 'tab', tab: 'resumen', label: 'Ajustar meta' } : null,
+      accion: meta.tipo === 'meta' ? { tipo: 'tab', tab: 'progreso', label: 'Ajustar meta' } : null,
     }
   }
   if (plan?.meta_peso == null && meta.rumbo === 'bajar') {
     return {
       icono: '🎯', tono: 'info', titulo: 'Ponte una meta con fecha',
       detalle: `Para llegar a IMC 25 (${meta.objetivoKg} kg) te faltan ${meta.restanteKg} kg. Con una fecha, la app calcula el ritmo que necesitas.`,
-      accion: { tipo: 'tab', tab: 'resumen', label: 'Definir meta' },
+      accion: { tipo: 'tab', tab: 'progreso', label: 'Definir meta' },
     }
   }
   if (meta.fechaMeta && meta.diasParaMeta != null && meta.diasParaMeta <= 0) {
     return {
       icono: '📅', tono: 'warn', titulo: 'Tu fecha meta ya pasó',
       detalle: `Aún te faltan ${meta.restanteKg} kg. Mueve la fecha a una realista (0.25–0.75 kg/semana es sostenible) o ajusta la meta.`,
-      accion: { tipo: 'tab', tab: 'resumen', label: 'Ajustar meta' },
+      accion: { tipo: 'tab', tab: 'progreso', label: 'Ajustar meta' },
     }
   }
   if (meta.rumbo === 'bajar' && meta.ritmoNecesario != null && meta.ritmoNecesario > 1 && meta.fechaMeta) {
     return {
       icono: '⚡', tono: 'warn', titulo: 'Tu fecha pide un ritmo exigente',
       detalle: `Para llegar el ${fmtCorta(meta.fechaMeta, meta.fechaMeta.slice(0, 4) !== hoy.slice(0, 4))} necesitas bajar ${meta.ritmoNecesario} kg por semana; lo sostenible es 0.25–0.75. Considera mover la fecha.`,
-      accion: { tipo: 'tab', tab: 'resumen', label: 'Ajustar meta' },
+      accion: { tipo: 'tab', tab: 'progreso', label: 'Ajustar meta' },
     }
   }
   if (tendencia.veredicto === 'empeora' && tendencia.slope != null) {
     return {
       icono: '⚠️', tono: 'warn', titulo: 'Tu tendencia va contra tu objetivo',
       detalle: `En los últimos 90 días tu peso ${tendencia.slope > 0 ? 'sube' : 'baja'} ${Math.abs(tendencia.slope).toFixed(2)} kg por semana. Revisa tu rutina y tu dieta, y mantén la medición semanal.`,
-      accion: { tipo: 'tab', tab: 'planes', label: 'Ver mi plan' },
+      accion: { tipo: 'tab', tab: 'rutina', label: 'Ver mi rutina' },
     }
   }
   if (tendencia.veredicto === 'mejora' && tendencia.slope != null) {
@@ -239,7 +239,7 @@ function elegirPaso(c: {
     return {
       icono: '✅', tono: 'ok', titulo: 'Vas en la dirección correcta',
       detalle: `Tu peso ${tendencia.slope > 0 ? 'sube' : 'baja'} ${Math.abs(tendencia.slope).toFixed(2)} kg por semana en 90 días.${ritmo} Próxima medición sugerida: ${fmtLarga(proxima)}.`,
-      accion: { tipo: 'tab', tab: 'progreso', label: 'Ver progreso' },
+      accion: { tipo: 'tab', tab: 'progreso', label: 'Ver análisis' },
     }
   }
   return {
@@ -247,7 +247,7 @@ function elegirPaso(c: {
     detalle: tendencia.slope == null
       ? `Con 3 mediciones en 90 días aparece tu tendencia (llevas ${tendencia.n}). Próxima medición sugerida: ${fmtLarga(proxima)}.`
       : `Tu peso está estable en los últimos 90 días. Próxima medición sugerida: ${fmtLarga(proxima)}.`,
-    accion: { tipo: 'tab', tab: 'progreso', label: 'Ver progreso' },
+    accion: { tipo: 'tab', tab: 'progreso', label: 'Ver análisis' },
   }
 }
 

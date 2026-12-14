@@ -29,14 +29,26 @@ const pendientes: Partial<Record<DocId, Doc>> = {}
 
 type Aviso = { tipo: 'ok' | 'error'; texto: string } | null
 
-export default function PlanesNativos({ carga, data, hoy, onCarga, docInicial = null, diario = null, onDiario, onMedir }: {
+const TITULOS: Record<VistaPlanes, { titulo: string; sub: string }> = {
+  rutina: { titulo: 'Tu rutina', sub: 'Qué entrenas cada día, con la ilustración de cada ejercicio.' },
+  dieta: { titulo: 'Tu dieta', sub: 'Qué comes en cada comida, las reglas y la lista del súper.' },
+  plan: { titulo: 'Tu plan', sub: 'La meta, el ritmo y el peso que toca cada viernes.' },
+  diario: { titulo: 'Mi diario', sub: 'Anota lo que comes y entrenas, y mira cuánto ganas o pierdes.' },
+}
+
+export default function PlanesNativos({ carga, data, hoy, onCarga, docInicial = null, fijo = null, diario = null, onDiario, onMedir }: {
   carga: ContenidoCarga; data: PesoRecord[]; hoy: string; onCarga: (c: ContenidoCarga) => void; docInicial?: VistaPlanes | null
+  /** Pestaña de un solo documento (Rutina, Dieta, Plan o Mi diario): sin selector y con una barra chica para editar. */
+  fijo?: VistaPlanes | null
   /** El diario (lo que anotas cada día). Sin él, la pestaña solo ofrece la rutina, la dieta y el plan. */
   diario?: DiarioCarga | null; onDiario: (f: (prev: DiarioCarga) => DiarioCarga) => void; onMedir: () => void
 }) {
-  const pendiente = (Object.keys(pendientes) as DocId[])[0] ?? null
+  const pendiente = fijo
+    ? (fijo !== 'diario' && pendientes[fijo] ? fijo : null)
+    : (Object.keys(pendientes) as DocId[])[0] ?? null
+  if (fijo) docInicial = fijo
   // `verDiario` es una vista aparte de los tres documentos: no se edita con «Editar», tiene su propio formulario por día.
-  const [verDiario, setVerDiario] = useState(!pendiente && !!diario && (docInicial === 'diario' || hayBorradorDiario()))
+  const [verDiario, setVerDiario] = useState(fijo ? fijo === 'diario' : !pendiente && !!diario && (docInicial === 'diario' || hayBorradorDiario()))
   const [docSel, setDocSel] = useState<DocId>(pendiente ?? (docInicial && docInicial !== 'diario' ? docInicial : 'rutina'))
   const [borrador, setBorrador] = useState<Doc | null>(pendiente ? pendientes[pendiente] ?? null : null)
   const [ocupado, setOcupado] = useState<'guardar' | 'restaurar' | 'revisar' | null>(null)
@@ -97,7 +109,7 @@ export default function PlanesNativos({ carga, data, hoy, onCarga, docInicial = 
 
   async function restaurar() {
     if (ocupado) return
-    if (!window.confirm(`¿Volver al original? Se borra tu versión de «${original.titulo}» y regresa la que venía con tu plan de octubre.`)) return
+    if (!window.confirm(`¿Volver al original? Se borra tu versión de «${original.titulo}» y regresa la que venía de fábrica (plan de diciembre 2026).`)) return
     setOcupado('restaurar'); setAviso(null)
     const r = await restaurarDocumento(docSel)
     setOcupado(null)
@@ -137,25 +149,8 @@ export default function PlanesNativos({ carga, data, hoy, onCarga, docInicial = 
 
   const guardado = carga.guardados[docSel]
 
-  return (
-    <div ref={raiz} className="space-y-5" style={{ scrollMarginTop: 70 }}>
-      <Panel
-        eyebrow="Tu plan" icon="🏋️" title="Rutinas y dietas"
-        subtitle={verDiario ? 'Anota lo que comes y entrenas, y mira cuánto ganas o pierdes.' : 'Todo está aquí mismo y se cambia aquí mismo: toca «Editar», haz tus cambios y guarda.'}
-        right={!editando && !verDiario ? (
-          <>
-            {guardado && <button type="button" disabled={!!ocupado} onClick={() => void restaurar()} className={`${BTN.base} ${BTN.ghost} min-h-10`}>{ocupado === 'restaurar' ? 'Restaurando…' : 'Volver al original'}</button>}
-            <button type="button" onClick={empezar} disabled={!carga.disponible || sinLeer} title={sinLeer ? 'No se pudo leer lo que tenías guardado' : carga.disponible ? 'Editar este documento' : 'Falta crear la tabla para guardar cambios'} className={`${BTN.base} ${BTN.gold} min-h-10`}>✏️ Editar</button>
-          </>
-        ) : undefined}
-      >
-        <div className="flex flex-wrap items-center gap-3">
-          <Segmented<VistaPlanes> ariaLabel="Documento" value={verDiario ? 'diario' : docSel} onChange={cambiarDoc} options={diario ? OPCIONES : OPCIONES.filter(o => o.value !== 'diario')} />
-          {!verDiario && (editando
-            ? <Pill color={COLOR.warn}>✏️ Editando{sucio ? ' · cambios sin guardar' : ''}</Pill>
-            : <Pill color={guardado ? COLOR.good : COLOR.muted}>{guardado ? '✓ Tu versión' : 'Original del plan de octubre'}</Pill>)}
-        </div>
-
+  const avisosDoc = (
+    <>
         {!verDiario && sinLeer && (
           <div role="alert" className="mt-4 rounded-xl px-4 py-3" style={{ background: '#FEF2F1', border: `1px solid ${COLOR.line}`, borderLeft: `4px solid ${COLOR.bad}` }}>
             <p style={{ fontSize: 13.5, lineHeight: 1.55, color: '#7F1D1D' }}>
@@ -184,9 +179,43 @@ export default function PlanesNativos({ carga, data, hoy, onCarga, docInicial = 
             </p>
           )}
         </div>
-      </Panel>
+    </>
+  )
 
-      {verDiario && diario ? (
+  return (
+    <div ref={raiz} className="space-y-5" style={{ scrollMarginTop: 70 }}>
+      {fijo === 'diario' ? null : fijo ? (
+        <BarraDoc
+          titulo={TITULOS[fijo].titulo} sub={TITULOS[fijo].sub} editando={editando} sucio={sucio} guardado={guardado}
+          ocupado={ocupado} puedeEditar={carga.disponible && !sinLeer} onEditar={empezar} onRestaurar={() => void restaurar()}
+        >
+          {avisosDoc}
+        </BarraDoc>
+      ) : (
+      <Panel
+        eyebrow="Tu plan" icon="🏋️" title="Rutinas y dietas"
+        subtitle={verDiario ? 'Anota lo que comes y entrenas, y mira cuánto ganas o pierdes.' : 'Todo está aquí mismo y se cambia aquí mismo: toca «Editar», haz tus cambios y guarda.'}
+        right={!editando && !verDiario ? (
+          <>
+            {guardado && <button type="button" disabled={!!ocupado} onClick={() => void restaurar()} className={`${BTN.base} ${BTN.ghost} min-h-10`}>{ocupado === 'restaurar' ? 'Restaurando…' : 'Volver al original'}</button>}
+            <button type="button" onClick={empezar} disabled={!carga.disponible || sinLeer} title={sinLeer ? 'No se pudo leer lo que tenías guardado' : carga.disponible ? 'Editar este documento' : 'Falta crear la tabla para guardar cambios'} className={`${BTN.base} ${BTN.gold} min-h-10`}>✏️ Editar</button>
+          </>
+        ) : undefined}
+      >
+        <div className="flex flex-wrap items-center gap-3">
+          <Segmented<VistaPlanes> ariaLabel="Documento" value={verDiario ? 'diario' : docSel} onChange={cambiarDoc} options={diario ? OPCIONES : OPCIONES.filter(o => o.value !== 'diario')} />
+          {!verDiario && (editando
+            ? <Pill color={COLOR.warn}>✏️ Editando{sucio ? ' · cambios sin guardar' : ''}</Pill>
+            : <Pill color={guardado ? COLOR.good : COLOR.muted}>{guardado ? '✓ Tu versión' : 'Original · plan de diciembre'}</Pill>)}
+        </div>
+
+        {avisosDoc}
+      </Panel>
+      )}
+
+      {verDiario && !diario && fijo === 'diario' ? (
+        <Panel title="Mi diario"><p style={{ fontSize: 13.5, color: COLOR.muted }}>No se pudo cargar el diario. Recarga la página.</p></Panel>
+      ) : verDiario && diario ? (
         <DiarioVista carga={diario} onCarga={onDiario} data={data} hoy={hoy} contenido={carga} onMedir={onMedir} />
       ) : (
         <ProveedorDoc doc={visible} editando={editando} onCambio={cambiar}>
@@ -205,6 +234,36 @@ export default function PlanesNativos({ carga, data, hoy, onCarga, docInicial = 
           </span>
         </div>
       )}
+    </div>
+  )
+}
+
+/** Barra chica de una pestaña de documento: título, si es tu versión y los botones de editar. */
+function BarraDoc({ titulo, sub, editando, sucio, guardado, ocupado, puedeEditar, onEditar, onRestaurar, children }: {
+  titulo: string; sub: string; editando: boolean; sucio: boolean; guardado: boolean
+  ocupado: 'guardar' | 'restaurar' | 'revisar' | null; puedeEditar: boolean
+  onEditar: () => void; onRestaurar: () => void; children?: React.ReactNode
+}) {
+  return (
+    <div className="px-1">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="min-w-0">
+          <h2 className="serif" style={{ fontSize: 26, lineHeight: 1.15, fontWeight: 600, color: COLOR.navy }}>{titulo}</h2>
+          <p className="mt-0.5" style={{ fontSize: 13, color: COLOR.muted }}>{sub}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {editando
+            ? <Pill color={COLOR.warn}>✏️ Editando{sucio ? ' · cambios sin guardar' : ''}</Pill>
+            : <Pill color={guardado ? COLOR.good : COLOR.muted}>{guardado ? '✓ Tu versión' : 'Plan de diciembre 2026'}</Pill>}
+          {!editando && guardado && (
+            <button type="button" disabled={!!ocupado} onClick={onRestaurar} className={`${BTN.base} ${BTN.ghost} min-h-10`}>{ocupado === 'restaurar' ? 'Restaurando…' : 'Volver al original'}</button>
+          )}
+          {!editando && (
+            <button type="button" onClick={onEditar} disabled={!puedeEditar} title={puedeEditar ? 'Editar' : 'No se puede editar ahora'} className={`${BTN.base} ${BTN.ghost} min-h-10`}>✏️ Editar</button>
+          )}
+        </div>
+      </div>
+      {children}
     </div>
   )
 }

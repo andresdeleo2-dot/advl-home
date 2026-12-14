@@ -4,18 +4,34 @@
 import type { PesoRecord, PesoPlan, PesoAnalisisGuardado } from '@/lib/peso'
 import type { PesoPlanMeta } from '@/lib/peso-planes'
 
-export type PesoTab = 'resumen' | 'progreso' | 'planes' | 'historial' | 'perfil'
+// 2026-12-14: «Rutinas y dietas» se partió en Rutina · Dieta · Plan · Mi diario (cada una su pestaña) y lo explicativo
+// (IA, meta, escalas, escenarios, tendencia) se juntó en «Análisis». «Hoy» queda corto: tu historial y lo que te toca.
+export type PesoTab = 'resumen' | 'rutina' | 'dieta' | 'plan' | 'diario' | 'progreso' | 'historial' | 'perfil'
 
 export const PESO_TABS: { id: PesoTab; label: string; icon: string }[] = [
-  { id: 'resumen', label: 'Resumen', icon: '📊' },
-  { id: 'progreso', label: 'Progreso', icon: '📈' },
-  { id: 'planes', label: 'Rutinas y dietas', icon: '🏋️' },
-  { id: 'historial', label: 'Historial', icon: '🗂️' },
+  { id: 'resumen', label: 'Hoy', icon: '☀️' },
+  { id: 'rutina', label: 'Rutina', icon: '🏋️' },
+  { id: 'dieta', label: 'Dieta', icon: '🍽️' },
+  { id: 'plan', label: 'Plan', icon: '🎯' },
+  { id: 'diario', label: 'Mi diario', icon: '📓' },
+  { id: 'progreso', label: 'Análisis', icon: '📈' },
+  { id: 'historial', label: 'Mediciones', icon: '🗂️' },
   { id: 'perfil', label: 'Mi perfil', icon: '👤' },
 ]
 
+/** Pestaña de la URL (?tab= o #hash), con los nombres viejos que pueden venir de enlaces guardados. */
+export function aliasTab(v: string | null | undefined): PesoTab | null {
+  if (!v) return null
+  if (v === 'planes') return 'rutina'
+  return PESO_TABS.find(t => t.id === v)?.id ?? null
+}
+/** Pestañas que pintan uno de los documentos nativos (o el diario). */
+export const TABS_DOC = ['rutina', 'dieta', 'plan', 'diario'] as const
+export type TabDoc = typeof TABS_DOC[number]
+export const esTabDoc = (t: PesoTab): t is TabDoc => (TABS_DOC as readonly string[]).includes(t)
+
 /** Franja de estado al tope (siempre visible, encima de las pestañas). */
-export type PesoHeroProps = { data: PesoRecord[]; plan: PesoPlan | null; onMedir: () => void; onIrA?: (tab: PesoTab) => void }
+export type PesoHeroProps = { data: PesoRecord[]; plan: PesoPlan | null; onMedir: () => void; onIrA?: (tab: PesoTab, destino?: 'meta') => void }
 
 /** Análisis con IA (pestaña Resumen). `perfilConfigurado` = PerfilEstado.configurado (hay una fila guardada; sin él se
  *  trata como perfil sin completar). `perfilSinLeer` = la lectura del perfil falló y no hay uno bueno en memoria: el pie

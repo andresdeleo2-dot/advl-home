@@ -16,7 +16,6 @@ const DORADO_TEXTO = COLOR.goldText
  *  dieta» (como el nombre de la pestaña), no «plan» ni «archivo». */
 function unidadContador(t: PesoTab, n: number): string {
   if (t === 'historial') return n === 1 ? ' medición' : ' mediciones'
-  if (t === 'planes') return n === 1 ? ' rutina o dieta' : ' rutinas o dietas'
   return ''   // Resumen, Progreso y Mi perfil no llevan contador
 }
 

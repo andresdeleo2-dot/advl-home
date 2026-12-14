@@ -9,7 +9,7 @@ import type { ContenidoCarga } from '@/lib/peso-contenido'
 import { cargarDiario } from '@/lib/peso-diario-server'
 import type { DiarioCarga } from '@/lib/peso-diario'
 import SiteHeader from '@/components/SiteHeader'
-import { PESO_TABS, type PesoTab } from './contratos'
+import { aliasTab, type PesoTab } from './contratos'
 import PesoClient from './PesoClient'
 import { BTN, COLOR, Eyebrow, Panel } from './ui'
 
@@ -169,8 +169,8 @@ export default async function PesoPage({ searchParams }: { searchParams: Promise
   const planParam = primero(sp.plan)
   const planInicial = planParam && UUID.test(planParam) ? planParam : null
   const tabParam = primero(sp.tab)
-  const tabValida = PESO_TABS.find(t => t.id === tabParam)?.id
-  const tabInicial: PesoTab = tabValida ?? (planInicial ? 'planes' : 'resumen')
+  const tabValida = aliasTab(tabParam)
+  const tabInicial: PesoTab = tabValida ?? (planInicial ? 'plan' : 'resumen')
 
   if (fallo) {
     // Reintentar conserva a dónde iba la persona (el uuid y la pestaña ya están validados arriba).

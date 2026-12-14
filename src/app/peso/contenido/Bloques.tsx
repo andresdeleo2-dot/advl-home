@@ -425,7 +425,7 @@ export function Secciones({ especial }: { especial: (tipo: TipoSeccion, i: numbe
     <>
       {secs.map((s: SeccionDoc, i: number) => (
         <Panel
-          key={s.id} id={idSeccion(doc.id, s)} style={{ scrollMarginTop: MARGEN }}
+          key={s.id} id={idSeccion(doc.id, s)} style={{ scrollMarginTop: MARGEN }} plegar={`doc.${doc.id}.${s.id}`}
           eyebrow={editando ? undefined : s.kicker}
           title={editando ? undefined : s.titulo}
           subtitle={editando ? undefined : s.intro}

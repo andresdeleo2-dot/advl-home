@@ -14,7 +14,7 @@ import type { ContenidoCarga } from '@/lib/peso-contenido'
 import type { DiarioCarga, VistaPlanes } from '@/lib/peso-diario'
 import { PERFIL_DEFAULT, type PerfilEstado, type PesoPerfil as PerfilDatos } from '@/lib/peso-perfil'
 import { deleteRegistro } from './actions'
-import { PESO_TABS, type PesoTab } from './contratos'
+import { aliasTab, esTabDoc, type PesoTab } from './contratos'
 import { PerfilProvider } from './perfil-context'
 import { BTN, COLOR, Eyebrow, Panel } from './ui'
 import PesoHero from './PesoHero'
@@ -30,6 +30,7 @@ import PesoPerfil from './PesoPerfil'
 import InvitacionPerfil from './perfil/Invitacion'
 import PlanesEnUso from './planes/EnUso'
 import ResumenNativo from './contenido/ResumenNativo'
+import HistoriaPeso from './HistoriaPeso'
 import { PLANES_EVENTO } from './planes/util'
 import { conImcDelPerfil } from './perfil/util'
 
@@ -42,7 +43,6 @@ import { conImcDelPerfil } from './perfil/util'
 const MARGEN_BARRA = 62
 const ID_META = 'peso-meta'
 
-const esTab = (v: string): v is PesoTab => PESO_TABS.some(t => t.id === v)
 
 // Constante a nivel de módulo: un `= []` en los parámetros crearía un arreglo nuevo en cada render.
 const SIN_PLANES: PesoPlanMeta[] = []
@@ -66,7 +66,7 @@ function CargandoPestana({ nombre }: { nombre: string }) {
 // Pestañas pesadas con carga diferida: Progreso trae recharts (el único archivo de la app que lo usa) y
 // Rutinas y dietas trae todo el visor/subida de HTML. La mayoría de las visitas aterriza en Resumen y no
 // las necesita. Con ssr activo, un enlace ?tab=progreso sigue pintándose ya desde el servidor.
-const PesoProgreso = dynamic(() => import('./PesoProgreso'), { loading: () => <CargandoPestana nombre="el progreso" /> })
+const PesoProgreso = dynamic(() => import('./PesoProgreso'), { loading: () => <CargandoPestana nombre="la gráfica" /> })
 const PesoPlanes = dynamic(() => import('./PesoPlanes'), { loading: () => <CargandoPestana nombre="tus documentos en HTML" /> })
 const PesoContenido = dynamic(() => import('./contenido/PlanesNativos'), { loading: () => <CargandoPestana nombre="tus rutinas y dietas" /> })
 
@@ -77,7 +77,7 @@ function sincronizarUrl(t: PesoTab) {
     const u = new URL(window.location.href)
     if (t === 'resumen') { u.searchParams.delete('tab'); u.hash = '' }
     else { u.searchParams.set('tab', t); u.hash = t }
-    if (t !== 'planes') u.searchParams.delete('plan')
+    if (t !== 'plan') u.searchParams.delete('plan')
     const destino = u.pathname + u.search + u.hash
     if (destino !== window.location.pathname + window.location.search + window.location.hash) {
       // `null` y no `window.history.state`: Next ignora un replaceState que trae su propio estado interno (__NA),
@@ -156,7 +156,7 @@ function OtrosHtml({ abiertoInicial, ...props }: { abiertoInicial: boolean; inic
 
 const Contenido = memo(function Contenido({
   tab, data, datosVista, plan, analisis, persistencia, firma, planes, planesDisponible, planesError, planSel, deletingId,
-  perfilEstado, perfilError, contenido, diario, docAtajo, hoy, onContenido, onDiario, onMedir, onEdit, onDelete, onVerPlan, onIrAPlanes, onIrADoc, onIrAPerfil, onPerfilGuardado,
+  perfilEstado, perfilError, contenido, diario, hoy, onContenido, onDiario, onMedir, onEdit, onDelete, onVerPlan, onIrAPlanes, onIrADoc, onIrAPerfil, onPerfilGuardado,
 }: {
   tab: PesoTab
   /** Las mediciones tal como están guardadas (lo que marcó la báscula): Historial, formulario y números base. */
@@ -177,8 +177,6 @@ const Contenido = memo(function Contenido({
   perfilError: string | null
   contenido: ContenidoCarga | null
   diario: DiarioCarga | null
-  /** Qué abrir al entrar a «Rutinas y dietas» (atajo del Resumen): un documento o el diario. */
-  docAtajo: VistaPlanes | null
   hoy: string
   onContenido: (c: ContenidoCarga) => void
   onDiario: (f: (prev: DiarioCarga) => DiarioCarga) => void
@@ -193,41 +191,53 @@ const Contenido = memo(function Contenido({
   onPerfilGuardado: (perfil: PerfilDatos, estado?: PerfilEstado) => void
 }) {
   if (tab === 'perfil') return <PesoPerfil estado={perfilEstado} data={data} onGuardado={onPerfilGuardado} error={perfilError} />
-  if (tab === 'progreso') return <PesoProgreso data={datosVista} plan={plan} />
   if (tab === 'historial') return <PesoHistorial data={data} onEdit={onEdit} onDelete={onDelete} deletingId={deletingId} />
-  if (tab === 'planes') {
+  if (esTabDoc(tab)) {
+    if (!contenido) return <CargandoPestana nombre="tus rutinas y dietas" />
     return (
       <>
-        {contenido && <PesoContenido carga={contenido} data={data} hoy={hoy} onCarga={onContenido} docInicial={docAtajo} diario={diario} onDiario={onDiario} onMedir={onMedir} />}
-        {/* Con la tabla de HTML sin crear y sin documentos no hay nada que mostrar: la sección solo aparece si sirve. */}
-        {(!contenido || planesDisponible || !!planSel) && (
-          <OtrosHtml abiertoInicial={!contenido || !!planSel} inicial={planes} disponible={planesDisponible} data={data} plan={plan} seleccionInicial={planSel} error={planesError} />
+        {/* key: cada pestaña tiene su propia instancia (su modo de edición no se cruza con la de otra pestaña). */}
+        <PesoContenido key={tab} fijo={tab} carga={contenido} data={data} hoy={hoy} onCarga={onContenido} diario={diario} onDiario={onDiario} onMedir={onMedir} />
+        {tab === 'plan' && (
+          <>
+            {/* Con la tabla de HTML sin crear y sin documentos no hay nada que mostrar: la sección solo aparece si sirve. */}
+            {(planesDisponible || !!planSel) && (
+              <OtrosHtml abiertoInicial={!!planSel} inicial={planes} disponible={planesDisponible} data={data} plan={plan} seleccionInicial={planSel} error={planesError} />
+            )}
+            <PesoPlanTexto plan={plan} />
+          </>
         )}
-        <PesoPlanTexto plan={plan} />
       </>
     )
   }
-  // Orden del Resumen: primero lo que más se consulta tras el peso (grasa, músculo, visceral con su cambio
-  // a 30 días; en móvil el hero solo muestra peso e IMC), luego la lectura de la IA y, al final, lo explicativo.
+  if (tab === 'progreso') {
+    // Análisis: todo lo que explica (la lectura de la IA, la meta, las escalas, de dónde vino el cambio, escenarios) y
+    // la gráfica con todas las métricas. Antes vivía en el Resumen y lo hacía larguísimo.
+    return (
+      <>
+        <PesoIA
+          firma={firma} inicial={analisis} persistencia={persistencia} nMediciones={data.length}
+          perfilConfigurado={perfilEstado.configurado} perfilSinLeer={!!perfilError && !perfilEstado.configurado}
+        />
+        {/* El hero salta aquí cuando el siguiente paso es definir o ajustar la meta */}
+        <div id={ID_META} style={{ scrollMarginTop: MARGEN_BARRA }}>
+          <PesoMeta plan={plan} data={datosVista} />
+        </div>
+        <PesoProgreso data={datosVista} plan={plan} />
+        <PesoVisuales data={datosVista} plan={plan} />
+      </>
+    )
+  }
+  // «Hoy»: lo que más se consulta, corto. Tu peso de siempre en una gráfica, lo que te toca hoy y cómo está tu cuerpo.
   return (
     <>
-      <PesoTiles data={datosVista} />
-      {/* Debajo de las tarjetas y no encima: aparece tras montar (lee localStorage) y así no empuja lo que ya se está leyendo. */}
-      {!perfilEstado.configurado && !perfilError && <InvitacionPerfil onCompletar={onIrAPerfil} />}
-      <PesoIA
-        firma={firma} inicial={analisis} persistencia={persistencia} nMediciones={data.length}
-        perfilConfigurado={perfilEstado.configurado} perfilSinLeer={!!perfilError && !perfilEstado.configurado}
-      />
-      {/* PlanesEnUso recibe TODOS los planes: él elige el activo de cada tipo y cuenta los guardados
-          para decidir entre "Elegir una en uso" y "Subir la primera". */}
+      <HistoriaPeso data={datosVista} />
       {contenido
         ? <ResumenNativo carga={contenido} diario={diario} data={data} hoy={hoy} onIr={onIrADoc} />
         : planesDisponible && <PlanesEnUso planes={planes} error={planesError} onVer={onVerPlan} onIrAPlanes={onIrAPlanes} />}
-      {/* El hero salta aquí cuando el siguiente paso es definir o ajustar la meta */}
-      <div id={ID_META} style={{ scrollMarginTop: MARGEN_BARRA }}>
-        <PesoMeta plan={plan} data={datosVista} />
-      </div>
-      <PesoVisuales data={datosVista} plan={plan} />
+      <PesoTiles data={datosVista} />
+      {/* Debajo de las tarjetas y no encima: aparece tras montar (lee localStorage) y así no empuja lo que ya se está leyendo. */}
+      {!perfilEstado.configurado && !perfilError && <InvitacionPerfil onCompletar={onIrAPerfil} />}
     </>
   )
 })
@@ -341,7 +351,6 @@ export default function PesoClient({
   const [contenido, setContenido] = useState<ContenidoCarga | null>(contenidoServidor)
   // Si la lectura falló, el servidor manda los originales: no se pisa con ellos una versión buena que ya está en memoria.
   useEffect(() => { setContenido(local => (contenidoServidor?.error && local && !local.error ? local : contenidoServidor)) }, [contenidoServidor])
-  const [docAtajo, setDocAtajo] = useState<VistaPlanes | null>(null)
 
   // El diario: igual que el contenido. Si la lectura falló, el servidor manda la lista vacía: no se pisa con ella lo que ya había en memoria.
   const [diario, setDiario] = useState<DiarioCarga | null>(diarioServidor)
@@ -397,10 +406,10 @@ export default function PesoClient({
     if (t !== previa) {
       tabRef.current = t
       setTab(t)
-      if (t !== 'planes') setPlanSel(null)
-      // Al salir de "Rutinas y dietas" pudo haber subidas, cambios de "en uso" o borrados: se
-      // refresca el servidor para que el contador y "Planes en uso" del Resumen no queden viejos.
-      if (previa === 'planes') router.refresh()
+      if (t !== 'plan') setPlanSel(null)
+      // Al salir de «Plan» pudo haber subidas, cambios de "en uso" o borrados de documentos HTML: se
+      // refresca el servidor para que "Planes en uso" de Hoy no quede viejo.
+      if (previa === 'plan') router.refresh()
       sincronizarUrl(t)
     }
     const modo = o.scroll ?? 'auto'
@@ -420,8 +429,7 @@ export default function PesoClient({
   // Al abrir: el #hash manda (enlaces como /peso#planes). Mientras está abierto: responde a hashchange.
   useEffect(() => {
     const leer = () => {
-      const h = window.location.hash.slice(1)
-      return esTab(h) ? h : null
+      return aliasTab(window.location.hash.slice(1))
     }
     const h0 = leer()
     if (h0 && h0 !== tabRef.current) cambiarTab(h0, { scroll: 'no' })
@@ -531,12 +539,12 @@ export default function PesoClient({
 
   // ── Enlaces entre pestañas ─────────────────────────────────────────────────
 
-  const irDesdeHero = useCallback((t: PesoTab) => {
-    cambiarTab(t, { scroll: 'forzar', destino: t === 'resumen' ? ID_META : undefined })
+  const irDesdeHero = useCallback((t: PesoTab, destino?: 'meta') => {
+    cambiarTab(t, { scroll: 'forzar', destino: destino === 'meta' ? ID_META : undefined })
   }, [cambiarTab])
-  const verPlan = useCallback((id: string) => { setPlanSel(id); cambiarTab('planes', { scroll: 'forzar' }) }, [cambiarTab])
-  const irAPlanes = useCallback(() => { setPlanSel(null); setDocAtajo(null); cambiarTab('planes', { scroll: 'forzar' }) }, [cambiarTab])
-  const irADoc = useCallback((id: VistaPlanes) => { setPlanSel(null); setDocAtajo(id); cambiarTab('planes', { scroll: 'forzar' }) }, [cambiarTab])
+  const verPlan = useCallback((id: string) => { setPlanSel(id); cambiarTab('plan', { scroll: 'forzar' }) }, [cambiarTab])
+  const irAPlanes = useCallback(() => { setPlanSel(null); cambiarTab('rutina', { scroll: 'forzar' }) }, [cambiarTab])
+  const irADoc = useCallback((id: VistaPlanes) => { setPlanSel(null); cambiarTab(id, { scroll: 'forzar' }) }, [cambiarTab])
   const irAPerfil = useCallback(() => cambiarTab('perfil', { scroll: 'forzar' }), [cambiarTab])
   const cerrarAviso = useCallback(() => setAviso(null), [])
 
@@ -639,7 +647,7 @@ export default function PesoClient({
             tab={tab} data={initialData} datosVista={datosVista} plan={initialPlan} analisis={initialAnalisis} persistencia={persistencia} firma={firma}
             planes={planes} planesDisponible={planesDisponible} planesError={errorPlanes}
             planSel={planSel} deletingId={deletingId} perfilEstado={perfilEstado} perfilError={perfilError}
-            contenido={contenido} diario={diario} docAtajo={docAtajo} hoy={hoy} onContenido={setContenido} onDiario={f => setDiario(prev => (prev ? f(prev) : prev))} onMedir={medirHoy}
+            contenido={contenido} diario={diario} hoy={hoy} onContenido={setContenido} onDiario={f => setDiario(prev => (prev ? f(prev) : prev))} onMedir={medirHoy}
             onEdit={abrirEditar} onDelete={borrar} onVerPlan={verPlan} onIrAPlanes={irAPlanes} onIrADoc={irADoc}
             onIrAPerfil={irAPerfil} onPerfilGuardado={alGuardarPerfil}
           />

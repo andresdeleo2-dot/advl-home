@@ -116,7 +116,7 @@ function DiaChip({ d, sel, esHoy, onSel }: { d: DiaRutina; sel: boolean; esHoy: 
       </span>
       <span className="block mt-1.5 truncate" style={{ fontSize: 13, fontWeight: 700 }}>{d.foco}</span>
       <span className="block mt-0.5 tabular-nums" style={{ fontSize: 11.5, opacity: sel ? 0.92 : 0.8 }}>
-        {[series > 0 ? `${series} series` : '', bici > 0 ? `${bici} min bici` : ''].filter(Boolean).join(' · ') || c.icono}
+        {[series > 0 ? `${series} series` : '', bici > 0 ? `${bici} min cardio` : ''].filter(Boolean).join(' · ') || c.icono}
       </span>
     </button>
   )
@@ -129,7 +129,7 @@ function ResumenSemana({ dias }: { dias: DiaRutina[] }) {
   const datos = [
     { v: String(entrenos), l: 'días de entreno' },
     { v: String(series), l: 'series en la semana' },
-    { v: String(bici), l: 'min de bici' },
+    { v: String(bici), l: 'min de cardio' },
   ]
   return (
     <ul className="grid grid-cols-3 gap-2" aria-label="Resumen de la semana">
@@ -227,7 +227,7 @@ function DetalleDia({ i, onFicha, esHoy }: { i: number; onFicha: (id: string) =>
         <p className="mt-2 tabular-nums" style={{ fontSize: 13, color: COLOR.ink }}>
           {series > 0 && <><strong>{series} series</strong>{sumandos.length > 1 && <span style={{ color: COLOR.muted }}> ({sumandos.join(' + ')})</span>}</>}
           {series > 0 && bici > 0 && ' · '}
-          {bici > 0 && <><strong>{bici} min</strong> de bici</>}
+          {bici > 0 && <><strong>{bici} min</strong> de cardio</>}
         </p>
       )}
       {d.tipo === 'circuito' && d.circuito && (

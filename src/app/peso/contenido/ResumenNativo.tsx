@@ -43,17 +43,32 @@ export default function ResumenNativo({ carga, diario = null, data, hoy, onIr }:
   const bici = dia ? minutosBici(dia) : 0
 
   return (
-    <Panel eyebrow="Tu plan de hoy" icon="🏋️" title={fechaLarga(hoy) || 'Hoy'} subtitle="Sale de tu rutina, tu dieta y tu plan: cámbialos desde Rutinas y dietas.">
-      <div className="grid gap-3 md:grid-cols-3">
+    <Panel eyebrow="Tu plan de hoy" icon="🏋️" title={fechaLarga(hoy) || 'Hoy'} subtitle="Sale de tu rutina, tu dieta y tu plan; cada uno tiene su pestaña arriba." plegar="hoy-plan">
+      <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-[1.25fr_1.1fr_0.9fr]">
         <Tarjeta rotulo="Rutina" titulo={dia ? `${dia.foco}` : 'Sin rutina para hoy'} onVer={() => onIr('rutina')} verTxt="Ver la rutina">
           {dia ? (<>
-            <p>{dia.nombre} · {dia.resumen}</p>
-            {(series > 0 || bici > 0) && <p className="tabular-nums" style={{ color: COLOR.muted }}>{[series > 0 ? `${series} series` : '', bici > 0 ? `${bici} min de bici` : ''].filter(Boolean).join(' · ')}</p>}
+            <p style={{ color: COLOR.muted }}>{dia.nombre}{(series > 0 || bici > 0) ? ` · ${[series > 0 ? `${series} series` : '', bici > 0 ? `${bici} min de cardio` : ''].filter(Boolean).join(' · ')}` : ''}</p>
+            {dia.circuito && <p style={{ color: COLOR.muted, fontSize: 12.5 }}>{dia.circuito}</p>}
+            <ul className="mt-1.5 space-y-1">
+              {dia.filas.map((f, i) => (
+                <li key={i} className="flex items-baseline justify-between gap-2" style={{ borderTop: i ? `1px dashed ${COLOR.line}` : undefined, paddingTop: i ? 4 : 0 }}>
+                  <span className="min-w-0">{f.cardio ? '🚴 ' : ''}{f.nombre}</span>
+                  <span className="shrink-0 tabular-nums" style={{ fontWeight: 700, color: COLOR.navy, fontSize: 12.5 }}>{f.series}</span>
+                </li>
+              ))}
+            </ul>
           </>) : <p style={{ color: COLOR.muted }}>Tu rutina no tiene un día para hoy.</p>}
         </Tarjeta>
         <Tarjeta rotulo="Dieta" titulo={`~${fmtNum(tot.kcal)} kcal`} onVer={() => onIr('dieta')} verTxt="Ver la dieta">
-          <p className="tabular-nums">{fmtNum(tot.prot)} g de proteína · {dieta.comidas.length} comidas</p>
-          <p style={{ color: COLOR.muted }}>{dieta.comidas.map(c => c.hora).join(' · ')}</p>
+          <p className="tabular-nums" style={{ color: COLOR.muted }}>{fmtNum(tot.prot)} g de proteína · {dieta.comidas.length} comidas</p>
+          <ul className="mt-1.5 space-y-1">
+            {dieta.comidas.map((c, i) => (
+              <li key={c.id} className="flex items-baseline justify-between gap-2" style={{ borderTop: i ? `1px dashed ${COLOR.line}` : undefined, paddingTop: i ? 4 : 0 }}>
+                <span className="min-w-0"><span className="tabular-nums" style={{ color: COLOR.muted, fontSize: 12 }}>{c.hora}</span> · {c.nombre}</span>
+                <span className="shrink-0 tabular-nums" style={{ fontSize: 12.5, color: COLOR.muted }}>{fmtNum(c.kcal)} kcal · {c.prot} g</span>
+              </li>
+            ))}
+          </ul>
         </Tarjeta>
         <Tarjeta rotulo="Plan" titulo={sem ? `Meta ${kg(sem.meta)} kg` : 'Sin metas'} onVer={() => onIr('plan')} verTxt="Ver el plan">
           {sem ? (<>
