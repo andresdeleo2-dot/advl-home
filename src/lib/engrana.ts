@@ -17,10 +17,11 @@ export type Costo = { id: string; nombre: string; monto: number; moneda: 'MXN' |
 export type EstadoModulo = 'sin_revisar' | 'detalles' | 'listo'
 export type Lugar = 'primero' | 'despues' | 'no' | null
 export type Modulo = { slug: string; nombre: string; falta: number | null; estado: EstadoModulo; nota: string | null; revisado_el: string | null; sergio: Lugar; fraustro: Lugar }
-export type Decision = { id: string; titulo: string; contexto: string | null; sugerencia: string | null; decision: string | null; decidida_el: string | null }
+export type Decision = { id: string; titulo: string; contexto: string | null; sugerencia: string | null; decision: string | null; decidida_el: string | null; en_boveda: boolean }
+export type Platica = { id: string; con: 'sergio' | 'fraustro' | 'otro'; fecha: string; texto: string; en_nota: boolean }
 export type Tarea = { id: string; titulo: string; estado: string; prioridad: string | null; plan: string | null; vence: string | null; feature_id: string | null; subtasks: { id?: string; t: string; done: boolean }[] }
 export type Frente = { id: string; t: string; estado: string | null }
-export type Datos = { hoy: string; clientes: Cliente[]; pagos: Pago[]; costos: Costo[]; modulos: Modulo[]; decisiones: Decision[]; tareas: Tarea[]; frentes: Frente[] }
+export type Datos = { hoy: string; clientes: Cliente[]; pagos: Pago[]; costos: Costo[]; modulos: Modulo[]; decisiones: Decision[]; platicas: Platica[]; tareas: Tarea[]; frentes: Frente[] }
 
 export const PASOS: { id: string; t: string }[] = [
   { id: 'app', t: 'Usa la app suelta' },

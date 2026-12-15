@@ -9,16 +9,17 @@ const hoyMx = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico
 const mal = (error: string, status = 400) => NextResponse.json({ ok: false, error }, { status })
 
 async function cargar(): Promise<Datos> {
-  const [cli, pag, cos, mod, dec, tar, fea] = await Promise.all([
+  const [cli, pag, cos, mod, dec, tar, fea, pla] = await Promise.all([
     supabase.from('engrana_clientes').select('*').order('orden'),
     supabase.from('engrana_pagos').select('id, cliente_id, mes, monto, pagado_el, forma').order('mes'),
     supabase.from('engrana_costos').select('id, nombre, monto, moneda, cada').order('created_at'),
     supabase.from('engrana_modulos').select('slug, nombre, falta, estado, nota, revisado_el, sergio, fraustro').order('orden'),
-    supabase.from('engrana_decisiones').select('id, titulo, contexto, sugerencia, decision, decidida_el').order('orden').order('created_at'),
+    supabase.from('engrana_decisiones').select('id, titulo, contexto, sugerencia, decision, decidida_el, en_boveda').order('orden').order('created_at'),
     supabase.from('tareas').select('id, titulo, estado, prioridad, plan, vence, feature_id, subtasks').eq('epica_id', EPICA_ENGRANA).order('orden').limit(1000),
     supabase.from('features').select('id, t, estado').eq('epica_id', EPICA_ENGRANA).order('orden'),
+    supabase.from('engrana_platicas').select('id, con, fecha, texto, en_nota').eq('oculta', false).order('fecha', { ascending: false }).order('created_at', { ascending: false }).limit(1000),
   ])
-  for (const r of [cli, pag, cos, mod, dec, tar, fea]) if (r.error) throw new Error(r.error.message)
+  for (const r of [cli, pag, cos, mod, dec, tar, fea, pla]) if (r.error) throw new Error(r.error.message)
   const clientes = await Promise.all((cli.data || []).map(async fila => {
     const { uso_org, ...c } = fila
     if (uso_org) {
@@ -29,7 +30,7 @@ async function cargar(): Promise<Datos> {
     return c as Cliente
   }))
   return {
-    hoy: hoyMx(), clientes, pagos: pag.data || [], costos: cos.data || [], modulos: mod.data || [], decisiones: dec.data || [],
+    hoy: hoyMx(), clientes, pagos: pag.data || [], costos: cos.data || [], modulos: mod.data || [], decisiones: dec.data || [], platicas: pla.data || [],
     tareas: (tar.data || []).map(t => ({ ...t, estado: t.estado || 'Por hacer', subtasks: Array.isArray(t.subtasks) ? t.subtasks : [] })), frentes: fea.data || [],
   } as Datos
 }
@@ -103,13 +104,22 @@ export async function POST(req: Request) {
     case 'vivo': ({ error } = await supabase.rpc('engrana_subtarea', { p_tarea: TAREA_VIVO, p_sub: id, p_hecha: !!b.hecho })); break
     case 'decidir': {
       const decision = texto(b.decision)
-      ;({ error } = await supabase.from('engrana_decisiones').update({ decision, decidida_el: decision ? hoyMx() : null }).eq('id', id)); break
+      ;({ error } = await supabase.from('engrana_decisiones').update({ decision, decidida_el: decision ? hoyMx() : null, en_boveda: false }).eq('id', id)); break
     }
     case 'decision_nueva': {
       const titulo = texto(b.titulo, 200)
       if (!titulo) return mal('Escribe la decisión')
       ;({ error } = await supabase.from('engrana_decisiones').insert({ titulo })); break
     }
+    case 'platica': {
+      const t = texto(b.texto, 8000)
+      if (!t) return mal('Escribe qué hablaron')
+      if (!['sergio', 'fraustro', 'otro'].includes(String(b.con)) || !esFecha(b.fecha)) return mal('Falta con quién o cuándo')
+      // Un renglón por plática: así cabe en la lista de la nota de Obsidian y engrana-sync.mjs la reconoce.
+      ;({ error } = await supabase.from('engrana_platicas').insert({ con: b.con, fecha: b.fecha, texto: t.replace(/\s+/g, ' ') })); break
+    }
+    // No se borra de verdad: así engrana-sync.mjs sabe que también la quita de la nota.
+    case 'quitar_platica': ({ error } = await supabase.from('engrana_platicas').update({ oculta: true }).eq('id', id)); break
     default: return mal('Acción desconocida')
   }
   if (error) return mal(error.message, 500)

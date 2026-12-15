@@ -172,6 +172,16 @@ export function useEpicas({ initialEpics, ficha, setFeaturedId }: {
       })
       changes = { ...changes, tasks: nextTasks }
     }
+    // Deshacer trae la foto de ANTES del cambio, con su sello viejo: si ese sello llega al estado, el server ve
+    // la tarea como «cambiada en otra pestaña» y descarta el deshacer. Se queda siempre el sello más nuevo.
+    if (nextTasks) {
+      const sellos = new Map((prevEpic?.tasks || []).map(t => [t.id, t.updatedAt]))
+      nextTasks = nextTasks.map(t => {
+        const s = t.id ? sellos.get(t.id) : undefined
+        return s && t.updatedAt && s > t.updatedAt ? { ...t, updatedAt: s } : t
+      })
+      changes = { ...changes, tasks: nextTasks }
+    }
     setEpics(list => list.map(e => (e.id === id ? { ...e, ...changes } : e)))
     // Serializa la parte de RED por épica: la 2ª escritura espera a la 1ª (y a su sellado de
     // updated_at). Así dos ediciones rapidísimas a la misma tarea no chocan entre sí ni se

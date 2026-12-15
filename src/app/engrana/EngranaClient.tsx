@@ -4,9 +4,12 @@ import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } 
 import Link from 'next/link'
 import SiteHeader from '@/components/SiteHeader'
 import { useAbierta, BotonPlegar } from '@/components/epicas/plegar'
+import { notaUrl } from '@/lib/boveda'
+import NOTAS from '@/lib/engrana-notas.json'
+import Tareas from './Tareas'
 import {
   PASOS, TAREA_VIVO, abierta, alCorriente, avisos, diasEntre, fecha, hechoPaso, ligaTarea, loQueToca, mesesSinPagar, nombreMes, pagoDe, pesos, porCobrar, sumarMes, usaErp,
-  type Cliente, type Datos, type Decision, type EstadoModulo, type Lugar, type Modulo, type Tarea, type UsoApp,
+  type Cliente, type Datos, type Decision, type EstadoModulo, type Lugar, type Modulo, type Platica, type Tarea, type UsoApp,
 } from '@/lib/engrana'
 import './engrana.css'
 
@@ -48,13 +51,45 @@ export default function EngranaClient() {
       <SiteHeader title="Engrana" subtitle="Tablero de la épica" seccion="epicas" />
       <main className="eng" aria-busy={guardando}>
         {err && <div className="eng-error" role="alert">{err} <button type="button" onClick={cargar}>Reintentar</button></div>}
-        {!d ? (!err && <p className="eng-nota">Cargando…</p>) : <Tablero d={d} mandar={mandar} versiones={versiones} />}
+        {!d ? (!err && <p className="eng-nota">Cargando…</p>) : <Pestanas d={d} mandar={mandar} versiones={versiones} recargar={cargar} />}
       </main>
     </>
   )
 }
 
-function Tablero({ d, mandar, versiones }: { d: Datos; mandar: Mandar; versiones: Versiones | null }) {
+type Vista = 'resumen' | 'tareas' | 'obsidian'
+/** La pestaña va en el # de la dirección: se puede guardar la liga y «Atrás» regresa a la anterior. */
+const vistaDe = (h: string): Vista => (h === '#tareas' ? 'tareas' : h === '#obsidian' || h === '#decisiones' || h === '#platicas' ? 'obsidian' : 'resumen')
+
+function Pestanas({ d, mandar, versiones, recargar }: { d: Datos; mandar: Mandar; versiones: Versiones | null; recargar: () => void }) {
+  const [vista, setVista] = useState<Vista>('resumen')
+  const [abrir, setAbrir] = useState<string | null>(null)
+  const [frente, setFrente] = useState<string | null>(null)
+  useEffect(() => {
+    const leer = () => setVista(vistaDe(window.location.hash))
+    leer()
+    window.addEventListener('hashchange', leer)
+    return () => window.removeEventListener('hashchange', leer)
+  }, [])
+  const ir = (v: Vista) => { window.location.hash = v; window.scrollTo({ top: 0 }) }
+  const abrirTarea = (id: string) => { setAbrir(id); ir('tareas') }
+  const abierto = useCallback(() => setAbrir(null), [])
+  const decidir = d.decisiones.filter(x => !x.decision).length
+  return (
+    <>
+      <nav className="eng-tabs" aria-label="Partes del tablero">
+        {([['resumen', 'Resumen', 0], ['tareas', 'Tareas', d.tareas.filter(abierta).length], ['obsidian', 'Obsidian', 0]] as const).map(([v, t, n]) => (
+          <a key={v} href={`#${v}`} aria-current={vista === v ? 'page' : undefined} onClick={() => { if (v === 'tareas') setFrente(null) }}>{t}{n > 0 && <span>{n}</span>}</a>
+        ))}
+      </nav>
+      {vista === 'resumen' && <Tablero d={d} mandar={mandar} versiones={versiones} abrirTarea={abrirTarea} verFrente={id => { setFrente(id); ir('tareas') }} decidir={decidir} />}
+      {vista === 'tareas' && <Tareas abrir={abrir} frente={frente} onAbierta={abierto} onCambio={recargar} />}
+      {vista === 'obsidian' && <Boveda d={d} mandar={mandar} />}
+    </>
+  )
+}
+
+function Tablero({ d, mandar, versiones, abrirTarea, verFrente, decidir }: { d: Datos; mandar: Mandar; versiones: Versiones | null; abrirTarea: (id: string) => void; verFrente: (id: string) => void; decidir: number }) {
   const total = d.clientes.length
   const usan = d.clientes.filter(usaErp).length, pagan = d.clientes.filter(c => alCorriente(d, c)).length
   const deben = d.clientes.reduce((s, c) => s + porCobrar(d, c), 0)
@@ -74,20 +109,22 @@ function Tablero({ d, mandar, versiones }: { d: Datos; mandar: Mandar; versiones
 
       <div className="eng-dos">
         <Seccion id="ahora" titulo="Lo que toca ahora">
-          {toca.slice(0, 3).map((t, i) => <FilaTarea key={t.id} t={t} hoy={d.hoy} n={i + 1} />)}
-          {toca.length > 3 && <Mas texto={`Ver las otras ${toca.length - 3}`}>{toca.slice(3).map(t => <FilaTarea key={t.id} t={t} hoy={d.hoy} />)}</Mas>}
+          {toca.slice(0, 3).map((t, i) => <FilaTarea key={t.id} t={t} hoy={d.hoy} n={i + 1} abrir={abrirTarea} />)}
+          {toca.length > 3 && <Mas texto={`Ver las otras ${toca.length - 3}`}>{toca.slice(3).map(t => <FilaTarea key={t.id} t={t} hoy={d.hoy} abrir={abrirTarea} />)}</Mas>}
         </Seccion>
-        <Seccion id="avisos" titulo="Ojo con esto" cuenta={av.length}>
-          {av.length === 0 && <p className="eng-nota">Nada por ahora.</p>}
+        <Seccion id="avisos" titulo="Ojo con esto" cuenta={av.length + (decidir ? 1 : 0)}>
+          {av.length === 0 && !decidir && <p className="eng-nota">Nada por ahora.</p>}
           {av.map(a => (
             <div key={a.t} className="eng-aviso">
               {a.href?.startsWith('/') ? <Link href={a.href}>{a.t}</Link> : a.href ? <a href={a.href}>{a.t}</a> : <b>{a.t}</b>}
               {a.detalle && <span>{a.detalle}</span>}
             </div>
           ))}
+          {decidir > 0 && <div className="eng-aviso"><a href="#decisiones">{decidir} decisiones por tomar</a><span>Casi todas traen una sugerencia.</span></div>}
         </Seccion>
       </div>
 
+      <Frentes d={d} ver={verFrente} />
       <Seccion id="clientes" titulo="Los dos clientes">
         <div className="eng-dos">{d.clientes.map(c => <TarjetaCliente key={c.id} c={c} d={d} mandar={mandar} />)}</div>
       </Seccion>
@@ -95,8 +132,6 @@ function Tablero({ d, mandar, versiones }: { d: Datos; mandar: Mandar; versiones
       <Cobro d={d} mandar={mandar} />
       <Vivo d={d} mandar={mandar} />
       <Modulos d={d} mandar={mandar} versiones={versiones} />
-      <Decisiones d={d} mandar={mandar} />
-      <Frentes d={d} />
     </>
   )
 }
@@ -125,15 +160,15 @@ function Mas({ texto, children }: { texto: string; children: ReactNode }) {
   return <>{ver && children}<button type="button" className="eng-liga" aria-expanded={ver} onClick={() => setVer(v => !v)}>{ver ? 'Ver menos' : texto}</button></>
 }
 
-function FilaTarea({ t, hoy, n }: { t: Tarea; hoy: string; n?: number }) {
+function FilaTarea({ t, hoy, n, abrir }: { t: Tarea; hoy: string; n?: number; abrir: (id: string) => void }) {
   const atras = t.plan && t.plan < hoy
   const hechas = t.subtasks.filter(s => s.done).length
   return (
-    <Link href={ligaTarea(t.id)} className="eng-tarea">
+    <button type="button" onClick={() => abrir(t.id)} className="eng-tarea">
       {n && <i>{n}</i>}
       <span className="eng-tarea-t">{t.titulo}{t.subtasks.length > 0 && <small>{hechas} de {t.subtasks.length} pasos</small>}</span>
       <span className={atras ? 'eng-cuando is-atras' : 'eng-cuando'}>{t.plan === hoy ? 'hoy' : t.plan ? (atras ? `era el ${fecha(t.plan)}` : fecha(t.plan)) : 'sin fecha'}</span>
-    </Link>
+    </button>
   )
 }
 
@@ -393,7 +428,7 @@ function FilaModulo({ m, v, mandar }: { m: Modulo; v?: Record<string, string | n
   )
 }
 
-/* ─── Decisiones y frentes ───────────────────────────────── */
+/* ─── Decisiones y avance por frente ───────────────────────────────── */
 
 function Decisiones({ d, mandar }: { d: Datos; mandar: Mandar }) {
   const abiertas = d.decisiones.filter(x => !x.decision), cerradas = d.decisiones.filter(x => x.decision)
@@ -437,18 +472,76 @@ function FilaDecision({ x, mandar }: { x: Decision; mandar: Mandar }) {
   )
 }
 
-function Frentes({ d }: { d: Datos }) {
-  const grupos = [...d.frentes, { id: '', t: 'Sin frente', estado: null }]
-    .map(f => { const ts = d.tareas.filter(t => (t.feature_id || '') === f.id && t.estado !== 'Archivada'); return { ...f, ts, ab: ts.filter(abierta) } })
-    .filter(g => g.id ? true : g.ab.length > 0)
+/** Cuánto falta por frente. El detalle vive en la pestaña Tareas. */
+function Frentes({ d, ver }: { d: Datos; ver: (id: string) => void }) {
+  const grupos = [...d.frentes, { id: '', t: 'Sin frente', estado: null }].map(f => {
+    const ts = d.tareas.filter(t => (t.feature_id || '') === f.id && t.estado !== 'Archivada'), ab = ts.filter(abierta)
+    return { ...f, total: ts.length, ab: ab.length, curso: ab.filter(t => t.estado === 'En curso').length }
+  }).filter(g => (g.id ? g.total : g.ab) > 0)
   return (
-    <Seccion id="frentes" titulo="Frentes y tareas" cuenta={`${d.tareas.filter(abierta).length} abiertas`}>
+    <Seccion id="frentes" titulo="Avance por frente">
       {grupos.map(g => (
-        <details key={g.id || 'sin'} className="eng-frente">
-          <summary><b>{g.t}</b>{g.estado === 'en_pausa' && <em>en pausa</em>}<span>{g.ab.length} abiertas · {g.ts.length - g.ab.length} hechas</span></summary>
-          {g.ab.map(t => <FilaTarea key={t.id} t={t} hoy={d.hoy} />)}
-        </details>
+        <button type="button" key={g.id || 'sin'} className="eng-frente" onClick={() => ver(g.id)}>
+          <b>{g.t}{g.estado === 'en_pausa' && <em>en pausa</em>}</b>
+          <i aria-hidden="true"><span style={{ width: `${Math.round(((g.total - g.ab) / g.total) * 100)}%` }} /></i>
+          <small>{g.total - g.ab} de {g.total} hechas{g.curso > 0 && ` · ${g.curso} en curso`}</small>
+        </button>
       ))}
+    </Seccion>
+  )
+}
+
+/* ─── Obsidian: decisiones, pláticas y notas ─────────────── */
+
+const NOTA_TABLERO = '03-proyectos/engrana/engrana-tablero'
+const CON: { id: Platica['con']; t: string }[] = [{ id: 'sergio', t: 'Sergio' }, { id: 'fraustro', t: 'Fraustro' }, { id: 'otro', t: 'Alguien más' }]
+
+function Boveda({ d, mandar }: { d: Datos; mandar: Mandar }) {
+  return (
+    <>
+      <section className="eng-sec eng-obs">
+        <div><h2>Engrana en Obsidian</h2><p>Las mismas decisiones y pláticas están en la nota «engrana-tablero». Lo que escribas en un lado pasa al otro cada madrugada.</p></div>
+        <a className="eng-btn" href={notaUrl(NOTA_TABLERO)}>Abrir en Obsidian</a>
+      </section>
+      <Decisiones d={d} mandar={mandar} />
+      <Platicas d={d} mandar={mandar} />
+      <Seccion id="notas" titulo="Notas">
+        <div className="eng-notas">{NOTAS.map(g => (
+          <div key={g.grupo}><h3>{g.grupo}</h3>{g.notas.map(n => <a key={n.ruta} href={notaUrl(n.ruta)}>{n.t}</a>)}</div>
+        ))}</div>
+      </Seccion>
+    </>
+  )
+}
+
+function Platicas({ d, mandar }: { d: Datos; mandar: Mandar }) {
+  const [con, setCon] = useState<Platica['con']>('sergio')
+  const [cuando, setCuando] = useState(d.hoy)
+  const [txt, setTxt] = useState('')
+  const [quien, setQuien] = useState<Platica['con'] | ''>('')
+  const lista = d.platicas.filter(p => !quien || p.con === quien)
+  const fila = (p: Platica) => (
+    <div key={p.id} className="eng-platica">
+      <span>{fecha(p.fecha)}<b>{CON.find(c => c.id === p.con)?.t}</b></span>
+      <p>{p.texto}</p>
+      <button type="button" className="eng-liga" aria-label={`Quitar la plática del ${fecha(p.fecha)}`} onClick={() => { if (window.confirm('¿Quitar esta plática? También se quita de la nota de Obsidian.')) mandar({ accion: 'quitar_platica', id: p.id }) }}>Quitar</button>
+    </div>
+  )
+  return (
+    <Seccion id="platicas" titulo="Lo que se ha hablado" cuenta={d.platicas.length}>
+      <form className="eng-forma" onSubmit={async e => { e.preventDefault(); if (txt.trim() && await mandar({ accion: 'platica', con, fecha: cuando || d.hoy, texto: txt })) setTxt('') }}>
+        <label>Con<select value={con} onChange={e => setCon(e.target.value as Platica['con'])}>{CON.map(c => <option key={c.id} value={c.id}>{c.t}</option>)}</select></label>
+        <label>Cuándo<input type="date" value={cuando} max={d.hoy} onChange={e => setCuando(e.target.value)} /></label>
+        <label className="eng-ancho">Qué hablaron<textarea rows={2} value={txt} onChange={e => setTxt(e.target.value)} /></label>
+        <button className="eng-btn" disabled={!txt.trim()}>Guardar</button>
+      </form>
+      <div className="eng-filtros" role="group" aria-label="Con quién">
+        <button type="button" aria-pressed={!quien} onClick={() => setQuien('')}>Todas</button>
+        {CON.filter(c => d.platicas.some(p => p.con === c.id)).map(c => <button type="button" key={c.id} aria-pressed={quien === c.id} onClick={() => setQuien(c.id)}>{c.t}</button>)}
+      </div>
+      {lista.length === 0 && <p className="eng-nota">Nada anotado todavía.</p>}
+      {lista.slice(0, 8).map(fila)}
+      {lista.length > 8 && <Mas texto={`Ver las otras ${lista.length - 8}`}>{lista.slice(8).map(fila)}</Mas>}
     </Seccion>
   )
 }

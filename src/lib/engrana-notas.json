@@ -1,0 +1,35 @@
+[
+  { "grupo": "Saber cómo va", "notas": [
+    { "t": "Estado del ERP y lo que sigue", "ruta": "03-proyectos/engrana-erp/engrana-erp" },
+    { "t": "Qué le falta a cada módulo", "ruta": "03-proyectos/engrana-erp/engrana-erp-modulos" },
+    { "t": "Clientes como CRM, con sus preguntas", "ruta": "03-proyectos/engrana-erp/engrana-erp-clientes-crm" }
+  ] },
+  { "grupo": "Enseñar el ERP", "notas": [
+    { "t": "Qué hace cada módulo, en sencillo", "ruta": "03-proyectos/engrana-erp/engrana-erp-guia-modulos" }
+  ] },
+  { "grupo": "Sergio", "notas": [
+    { "t": "Su ficha", "ruta": "07-personas/sergio-caballero-hernandez" },
+    { "t": "Asistencia, la app que usa", "ruta": "03-proyectos/asistencia/asistencia" },
+    { "t": "Precio y acuerdos", "ruta": "03-proyectos/asistencia/asistencia-comercial" }
+  ] },
+  { "grupo": "Fraustro", "notas": [
+    { "t": "Su ficha", "ruta": "07-personas/rodolfo-esteban-fraustro-zuniga" },
+    { "t": "Instalaciones, la app que usa", "ruta": "03-proyectos/deco-luz/deco-luz" },
+    { "t": "Precio y acuerdos", "ruta": "03-proyectos/deco-luz/deco-luz-comercial" }
+  ] },
+  { "grupo": "Cuánto y cómo cobrar", "notas": [
+    { "t": "Resumen de precios y competencia", "ruta": "03-proyectos/engrana-erp/engrana-erp-comercial" },
+    { "t": "Lo platicado con Claude", "ruta": "03-proyectos/engrana-erp/engrana-erp-precios-claude" },
+    { "t": "Lo platicado con ChatGPT, con costos", "ruta": "03-proyectos/engrana-erp/engrana-erp-precios-chatgpt" }
+  ] },
+  { "grupo": "Lo ya decidido", "notas": [
+    { "t": "Decisiones del ERP, por fecha", "ruta": "03-proyectos/engrana-erp/engrana-erp-decisiones" },
+    { "t": "Marca y posicionamiento", "ruta": "03-proyectos/engrana/engrana-decisiones" },
+    { "t": "Funciones nuevas y lo que quedó abierto", "ruta": "03-proyectos/engrana-erp/engrana-erp-funciones-nuevas" }
+  ] },
+  { "grupo": "Técnico, para Claude", "notas": [
+    { "t": "Cómo se publica y qué falta aplicar", "ruta": "03-proyectos/engrana-erp/engrana-erp-operacion" },
+    { "t": "Cómo está hecho", "ruta": "03-proyectos/engrana-erp/engrana-erp-arquitectura" },
+    { "t": "Cambios publicados", "ruta": "03-proyectos/engrana-erp/engrana-erp-cambios" }
+  ] }
+]
