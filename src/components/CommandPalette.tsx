@@ -18,6 +18,7 @@ const SECCIONES = [
   { id: 'dia', nombre: 'Mi día', href: '/dia', buscar: 'mi dia hoy agenda' },
   { id: 'tiempo', nombre: 'Tiempo', href: '/tiempo', buscar: 'tiempo foco sesiones' },
   { id: 'epicas', nombre: 'Épicas', href: '/epicas', buscar: 'epicas frentes areas' },
+  { id: 'engrana', nombre: 'Engrana', href: '/engrana', buscar: 'engrana erp tablero sergio fraustro cobro modulos' },
   { id: 'roadmap', nombre: 'Roadmap', href: '/roadmap', buscar: 'roadmap calendario trimestres' },
   { id: 'ideas', nombre: 'Ideas', href: '/ideas', buscar: 'ideas' },
   { id: 'peso', nombre: 'Peso', href: '/peso', buscar: 'peso dieta rutina' },
