@@ -500,7 +500,7 @@ function Boveda({ d, mandar }: { d: Datos; mandar: Mandar }) {
   return (
     <>
       <section className="eng-sec eng-obs">
-        <div><h2>Engrana en Obsidian</h2><p>Las mismas decisiones y pláticas están en la nota «engrana-tablero». Lo que escribas en un lado pasa al otro cada madrugada.</p></div>
+        <div><h2>Engrana en Obsidian</h2><p>Las mismas decisiones y pláticas están en la nota «engrana-tablero». Lo que escribas en un lado pasa al otro cada 10 minutos, con la Mac prendida y Obsidian abierto.</p></div>
         <a className="eng-btn" href={notaUrl(NOTA_TABLERO)}>Abrir en Obsidian</a>
       </section>
       <Decisiones d={d} mandar={mandar} />
