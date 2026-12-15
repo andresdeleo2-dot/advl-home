@@ -4,6 +4,7 @@
 // desde la Mac; aquí se pide GET /api/tableros una sola vez (promesa compartida en el módulo).
 import { useEffect, useState } from 'react'
 import { useAbierta, BotonPlegar } from './plegar'
+import { notaUrl } from '@/lib/boveda'
 
 type Ficha = {
   url?: string; actualizado?: string; casoActualizado?: string; resumen?: string
@@ -12,8 +13,13 @@ type Ficha = {
   proximas?: { id?: string; titulo?: string; fecha?: string; quien?: string }[]
   cifras?: { t?: string; v?: number; u?: string }[]
   semaforo?: 'verde' | 'amarillo' | 'rojo'
+  obsidian?: string // ruta en la bóveda de la nota-tablero del asunto (la manda el tablero)
 }
 type Fila = { tablero: string; epica_id: string | null; nombre: string | null; url: string | null; ficha: Ficha | null; actualizado: string | null }
+
+// Nota-tablero de cada asunto en Obsidian, por si la ficha guardada todavía no la trae.
+const NOTA_OBSIDIAN: Record<string, string> = { eugenia: '04-finanzas/inmuebles/eugenia' }
+const btnTop = { fontSize: 11.5, fontWeight: 700, color: '#16365F', textDecoration: 'none', border: '1px solid rgba(15,35,64,0.18)', borderRadius: 8, padding: '4px 9px', background: '#fff', display: 'inline-flex', alignItems: 'center' }
 
 let cache: Promise<Fila[]> | null = null
 function cargarFichas(): Promise<Fila[]> {
@@ -77,6 +83,7 @@ export default function FichaTablero({ epicaId }: { epicaId: string }) {
   const vacia = Object.keys(f).length === 0
   const nombre = fila.nombre || 'Tablero'
   const url = [f.url, fila.url].find(u => typeof u === 'string' && u.startsWith('https://'))
+  const notaObs = (typeof f.obsidian === 'string' && /^[^:?#]+$/.test(f.obsidian) ? f.obsidian : '') || NOTA_OBSIDIAN[fila.tablero] || ''
   const sem = f.semaforo ? SEMAFORO[f.semaforo] : undefined
   const cuando = hace(f.actualizado || fila.actualizado || undefined)
   const ahora = (Array.isArray(f.ahora) ? f.ahora : []).slice(0, 5)
@@ -91,7 +98,8 @@ export default function FichaTablero({ epicaId }: { epicaId: string }) {
         <span style={{ ...lbl, color: '#16365F' }}>Del tablero · {nombre}</span>
         {cuando && !vacia && <span style={{ fontSize: 11, color: 'rgba(20,35,61,0.5)' }}>actualizado {cuando}</span>}
         <span style={{ flex: 1 }} />
-        {url && <a href={url} target="_blank" rel="noopener" className="ep-dest-btn" style={{ fontSize: 11.5, fontWeight: 700, color: '#16365F', textDecoration: 'none', border: '1px solid rgba(15,35,64,0.18)', borderRadius: 8, padding: '4px 9px', background: '#fff', display: 'inline-flex', alignItems: 'center' }}>Abrir tablero ↗</a>}
+        {notaObs && <a href={notaUrl(notaObs)} className="ep-dest-btn" title="Abre en Obsidian el tablero con todas las notas del asunto" style={btnTop}>Obsidian ↗</a>}
+        {url && <a href={url} target="_blank" rel="noopener" className="ep-dest-btn" style={btnTop}>Abrir tablero ↗</a>}
         <BotonPlegar abierta={abierta} onClick={() => alternar()} nombre="Del tablero" />
       </div>
 
