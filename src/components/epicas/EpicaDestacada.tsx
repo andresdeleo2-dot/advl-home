@@ -5,7 +5,7 @@ import SiguientePaso, { MarcaSinPaso, SiguientePasoStyles } from './SiguientePas
 import { MAX_FEATURE_LINKS } from '@/lib/features'
 import { PencilIcon, DbIcon, goldBtn, ArrowIcon, RefreshIcon } from './ui'
 import { abrirPaso, dateInp, renderPlazoChip, objEyebrow, inpNarrow, UNIT_OPTS, tipoChip, INICIATIVA_ESTADOS, inpSmall, OBJ_TASK_COLS, addBtn, renderQuickAddRow, objChip } from './estilos'
-import { type EpicDraft, clone, mondayISO, todayISO, milestoneDone, uid, duracionLabel, plazoLabel, hexA, fmtDue, milestoneProgress, ARCHIVED, iniciativaStyle, taskStyle, dueTone, PICK_STATUSES, prioStyle, PrioBars, difStyle, DifDots, WEEK_EST_MIN, GripIcon, clickable, safeUrl, linkTarget, isObsidianUrl, popoverStyle, addDays, featureStyle, primaryDash, typeColor, weekRangeLabel, getRoutineWeek, DAYNAMES, dayNum, DAYS, pendCount, statusStyle, pctOf, doneCount, taskCount, TS_ORDER, obsidianNota, obsidianPista } from './core'
+import { type EpicDraft, clone, mondayISO, todayISO, milestoneDone, uid, duracionLabel, plazoLabel, hexA, fmtDue, milestoneProgress, ARCHIVED, iniciativaStyle, taskStyle, dueTone, PICK_STATUSES, prioStyle, PrioBars, difStyle, DifDots, WEEK_EST_MIN, GripIcon, clickable, safeUrl, linkTarget, isObsidianUrl, tableroObsidian, popoverStyle, addDays, featureStyle, primaryDash, typeColor, weekRangeLabel, getRoutineWeek, DAYNAMES, dayNum, DAYS, pendCount, statusStyle, pctOf, doneCount, taskCount, TS_ORDER, obsidianNota, obsidianPista } from './core'
 import { createPortal } from 'react-dom'
 import { linkDomain, LinkPillRow, FeatureLinksStrip } from './FeatureLinks'
 import { reordenarSubconjunto } from '@/lib/ordenTareas'
@@ -1026,6 +1026,13 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
                   </button>
                 </>)}
                 <span style={{ flex: 1 }} />
+                {/* El tablero de la épica en Obsidian, a la vista (antes era una pastilla más entre las notas). */}
+                {(() => {
+                  const o = tableroObsidian(featured)
+                  return o ? (
+                    <a href={o} title="Abre en Obsidian el tablero de esta épica: todas sus notas en tarjetas, por grupo" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', fontSize: 11.5, fontWeight: 800, borderRadius: 9, textDecoration: 'none', color: '#fff', background: 'linear-gradient(135deg,#8B5CF6,#6D3FD1)', boxShadow: '0 10px 20px -10px rgba(109,63,209,.9)' }}>Notas en Obsidian <ArrowIcon /></a>
+                  ) : null
+                })()}
                 {(() => {
                   const u = safeUrl(primaryDash(featured))
                   return u === '#' ? null : (
@@ -1167,7 +1174,8 @@ export function useEpicaDestacada(datos: EpicasDatos, acciones: AccionesTarea, f
               {(() => {
                 const links = (featured.links || []).filter(l => safeUrl(l.url) !== '#')
                 if (!links.length) return null
-                const notas = links.filter(l => isObsidianUrl(l.url))
+                const tab = tableroObsidian(featured)   // ya tiene su botón arriba
+                const notas = links.filter(l => isObsidianUrl(l.url) && (l.url || '').trim() !== tab)
                 const web = links.filter(l => !isObsidianUrl(l.url)).sort((a, b) => Number(!!b.primary) - Number(!!a.primary))
                 const TOPE = 7
                 const eb: CSSProperties = { flexShrink: 0, width: 44, font: '700 9.5px/1 var(--font-ui)', letterSpacing: '.12em', textTransform: 'uppercase', color: 'rgba(15,35,64,0.45)' }

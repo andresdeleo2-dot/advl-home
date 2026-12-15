@@ -431,6 +431,11 @@ export function obsidianPista(u?: string | null): string {
   if (!isObsidianUrl(u)) return ''
   return /^obsidian:\/\/search/i.test((u || '').trim()) ? `busca (⌘⇧F) «${obsidianRuta(u)}»` : `⌘O «${obsidianNota(u)}»`
 }
+/** Liga al tablero de la épica en Obsidian (la nota que enseña todas sus notas en tarjetas): la que se llama «Tablero en Obsidian». '' si no tiene. */
+export function tableroObsidian(e?: { links?: Epica['links'] } | null): string {
+  const l = (e?.links || []).find(x => isObsidianUrl(x.url) && /^tablero en obsidian$/i.test((x.l || '').trim()))
+  return l ? (l.url || '').trim() : ''
+}
 /** target del <a>: pestaña nueva solo para la web; obsidian://, mailto: y tel: abren su app. */
 export const linkTarget = (u?: string | null) => (/^https?:/i.test((u || '').trim()) ? '_blank' : undefined)
 export type ObsidianHeredada = { label: string; url: string; de: string }
