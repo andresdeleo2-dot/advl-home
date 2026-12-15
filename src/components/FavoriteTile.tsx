@@ -84,18 +84,20 @@ export default function FavoriteTile({
   useEffect(() => {
     if (!open) return
     const close = () => setOpen(false)
+    // El scroll dentro de la tarjeta (texto largo) no la cierra.
+    const onScroll = (e: Event) => { if (!popRef.current?.contains(e.target as Node)) setOpen(false) }
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
     const onDown = (e: PointerEvent) => {
       const t = e.target as Node
       if (tileRef.current?.contains(t) || popRef.current?.contains(t)) return
       setOpen(false)
     }
-    window.addEventListener('scroll', close, true)
+    window.addEventListener('scroll', onScroll, true)
     window.addEventListener('resize', close)
     window.addEventListener('keydown', onKey)
     window.addEventListener('pointerdown', onDown)
     return () => {
-      window.removeEventListener('scroll', close, true)
+      window.removeEventListener('scroll', onScroll, true)
       window.removeEventListener('resize', close)
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('pointerdown', onDown)
@@ -151,7 +153,7 @@ export default function FavoriteTile({
               </span>
               <a href={item.url} target="_blank" rel="noopener noreferrer" onClick={() => onOpen?.(item)}
                 className="min-w-0 flex-1 no-underline">
-                <p className="clamp-1 font-semibold text-[#10233F]" style={{ fontSize: 13.5, lineHeight: 1.2 }}>{item.title}</p>
+                <p className="font-semibold text-[#10233F] [overflow-wrap:anywhere]" style={{ fontSize: 13.5, lineHeight: 1.2 }}>{item.title}</p>
                 <span className="mt-1 flex items-center gap-1.5 text-[10.5px] text-[rgba(20,35,61,0.48)]">
                   <span className="h-1.5 w-1.5 flex-shrink-0 rounded-full" style={{ background: dot }} />
                   {item.subcategory || item.section}
@@ -163,7 +165,7 @@ export default function FavoriteTile({
             </div>
 
             {desc.text && (
-              <p className="clamp-2 mt-2.5 text-[11px] leading-snug text-[rgba(20,35,61,0.52)]">{desc.text}</p>
+              <p className="mt-2.5 max-h-[45vh] overflow-y-auto whitespace-pre-line text-[11px] leading-snug text-[rgba(20,35,61,0.52)] [overflow-wrap:anywhere]">{desc.text}</p>
             )}
 
             {desc.links.length > 0 && (
