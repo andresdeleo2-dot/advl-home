@@ -1,7 +1,7 @@
 'use client'
 // Ficha del tablero externo conectado a una épica («Del tablero · Caso Eugenia») y la insignia
-// «↗ tablero» de las tareas que vienen de él. Solo lectura: las fichas las llena tablero_sync()
-// desde la Mac; aquí se pide GET /api/tableros una sola vez (promesa compartida en el módulo).
+// «↗ tablero» de las tareas que vienen de él. Solo lectura: unas fichas las manda su tablero
+// y otras las arma la API al momento (`vivo`); aquí se pide GET /api/tableros una sola vez (promesa compartida en el módulo).
 import { useEffect, useState } from 'react'
 import { useAbierta, BotonPlegar } from './plegar'
 import { notaUrl } from '@/lib/boveda'
@@ -13,6 +13,7 @@ type Ficha = {
   proximas?: { id?: string; titulo?: string; fecha?: string; quien?: string }[]
   cifras?: { t?: string; v?: number; u?: string }[]
   semaforo?: 'verde' | 'amarillo' | 'rojo'
+  vivo?: boolean // la arma la API al momento (src/lib/fichasVivas.ts): no es una copia guardada
   obsidian?: string // ruta en la bóveda de la nota-tablero del asunto (la manda el tablero)
 }
 type Fila = { tablero: string; epica_id: string | null; nombre: string | null; url: string | null; ficha: Ficha | null; actualizado: string | null }
@@ -54,6 +55,13 @@ const hace = (iso?: string) => {
   return d === 1 ? 'hace 1 día' : `hace ${d} días`
 }
 const mxn = new Intl.NumberFormat('es-MX', { maximumFractionDigits: 0 })
+const decimal = new Intl.NumberFormat('es-MX', { maximumFractionDigits: 1 })
+/** Solo el dinero (MXN, USD) lleva $; lo demás es una cuenta con su unidad: «4», «0 de 20», «92.9 kg». */
+const cifra = (v: number, u?: string) => {
+  if (u !== 'MXN' && u !== 'USD') return `${decimal.format(v)}${u ? ` ${u}` : ''}`
+  const a = Math.abs(v)
+  return `${v < 0 ? '−' : ''}$${a >= 1e6 ? `${(a / 1e6).toFixed(2)} M` : mxn.format(a)}${u === 'USD' ? ' USD' : ''}`
+}
 const lbl = { font: '700 9.5px/1 var(--font-ui)', letterSpacing: '.14em', textTransform: 'uppercase' as const, color: 'rgba(20,35,61,0.5)' }
 const btnLink = { cursor: 'pointer', border: 'none', background: 'transparent', padding: 0, color: '#A87A2C', fontSize: 11.5, fontWeight: 700 }
 
@@ -85,7 +93,8 @@ export default function FichaTablero({ epicaId }: { epicaId: string }) {
   const url = [f.url, fila.url].find(u => typeof u === 'string' && u.startsWith('https://'))
   const notaObs = (typeof f.obsidian === 'string' && /^[^:?#]+$/.test(f.obsidian) ? f.obsidian : '') || NOTA_OBSIDIAN[fila.tablero] || ''
   const sem = f.semaforo ? SEMAFORO[f.semaforo] : undefined
-  const cuando = hace(f.actualizado || fila.actualizado || undefined)
+  const hace_ = hace(f.actualizado || fila.actualizado || undefined)
+  const cuando = f.vivo ? 'en vivo' : hace_ && `actualizado ${hace_}`
   const ahora = (Array.isArray(f.ahora) ? f.ahora : []).slice(0, 5)
   const alertas = Array.isArray(f.alertas) ? f.alertas.filter(a => typeof a === 'string') : []
   const cifras = (Array.isArray(f.cifras) ? f.cifras : []).filter(c => typeof c?.v === 'number').slice(0, 3)
@@ -96,7 +105,7 @@ export default function FichaTablero({ epicaId }: { epicaId: string }) {
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         {sem && <span title={sem.l} aria-label={sem.l} style={{ width: 9, height: 9, borderRadius: 99, background: sem.c, flexShrink: 0 }} />}
         <span style={{ ...lbl, color: '#16365F' }}>Del tablero · {nombre}</span>
-        {cuando && !vacia && <span style={{ fontSize: 11, color: 'rgba(20,35,61,0.5)' }}>actualizado {cuando}</span>}
+        {cuando && !vacia && <span style={{ fontSize: 11, color: 'rgba(20,35,61,0.5)' }}>{cuando}</span>}
         <span style={{ flex: 1 }} />
         {notaObs && <a href={notaUrl(notaObs)} className="ep-dest-btn" title="Abre en Obsidian el tablero con todas las notas del asunto" style={btnTop}>Obsidian ↗</a>}
         {url && <a href={url} target="_blank" rel="noopener" className="ep-dest-btn" style={btnTop}>Abrir tablero ↗</a>}
@@ -145,9 +154,9 @@ export default function FichaTablero({ epicaId }: { epicaId: string }) {
         {cifras.length > 0 && (
           <div style={{ marginTop: 11, display: 'grid', gridTemplateColumns: `repeat(${cifras.length}, minmax(0, 1fr))`, gap: 8 }}>
             {cifras.map((c, i) => (
-              <div key={i} style={{ padding: '8px 10px', borderRadius: 10, background: '#fff', border: '1px solid rgba(15,35,64,0.08)' }}>
-                <div style={{ fontSize: 10.5, color: 'rgba(20,35,61,0.55)', marginBottom: 3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.t}</div>
-                <div style={{ fontSize: 15, fontWeight: 700, color: '#10233F' }}>${mxn.format(c.v as number)}{c.u && c.u !== 'MXN' ? ` ${c.u}` : ''}</div>
+              <div key={i} style={{ padding: '8px 10px', borderRadius: 10, background: '#fff', border: '1px solid rgba(15,35,64,0.08)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+                <div style={{ fontSize: 10.5, lineHeight: 1.3, color: 'rgba(20,35,61,0.55)', marginBottom: 3 }}>{c.t}</div>
+                <div style={{ fontSize: 15, fontWeight: 700, color: '#10233F' }}>{cifra(c.v as number, c.u)}</div>
               </div>
             ))}
           </div>
